@@ -14,7 +14,7 @@
 </picture>
 </a>
 
-<img src="docs/readme/marquee.svg" width="100%" alt="Now showing: Orvix v0.7.9 stable. Coming attraction: v0.7.10-beta.4 public beta.">
+<img src="docs/readme/marquee.svg" width="100%" alt="Release channels, December 2026. Now showing: Orvix v0.7.9 stable, released 11 Oct 2026 with all ten files on all five platforms. In preview: v0.7.10-beta.4 public beta, released 14 Oct 2026 with the Android TV redesign and rebuilt updater.">
 
 <a href="https://github.com/ish4ra/Orvix/releases/latest"><img alt="Latest stable release" src="https://img.shields.io/github/v/release/ish4ra/Orvix?display_name=tag&style=for-the-badge&label=stable&labelColor=0B0F0C&color=B9FF45"></a>
 <a href="https://github.com/ish4ra/Orvix/releases"><img alt="Newest release including betas" src="https://img.shields.io/github/v/release/ish4ra/Orvix?include_prereleases&display_name=tag&style=for-the-badge&label=newest%20incl.%20beta&labelColor=0B0F0C&color=FFC857"></a>
@@ -242,7 +242,7 @@ Releases published before signing is in place report `NotSigned`. Full details: 
 
 ## Everything Orvix does
 
-*Twelve parts of one experience. Everything here ships in stable v0.7.9 unless it is marked otherwise; each card's top-right tag shows where it runs.*
+*Fourteen parts of one experience. Each card's top-right tag shows its status or where it runs: everything ships in stable v0.7.9 except AI Sinhala Subtitles, which ships as a beta, and Watch Party, which is still in development and not yet released.*
 
 <p align="center">
 <img src="docs/readme/posters/01-discover.svg" width="396" alt="Discover: instant search, seasons and episodes, cast and artwork, IMDb charts.">
@@ -251,12 +251,14 @@ Releases published before signing is in place report `NotSigned`. Full details: 
 <img src="docs/readme/posters/04-clouds.svg" width="396" alt="Clouds and debrid: PikPak, TorBox, Real-Debrid and Premiumize.">
 <img src="docs/readme/posters/05-p2p.svg" width="396" alt="Free P2P: torrent playback without a cloud account on Android, Android TV and Windows.">
 <img src="docs/readme/posters/06-playback.svg" width="396" alt="Native playback: MPV everywhere and ExoPlayer on Android.">
-<img src="docs/readme/posters/07-subtitles.svg" width="396" alt="Subtitles: embedded, local and OpenSubtitles tracks matched to the right file.">
-<img src="docs/readme/posters/08-ai-sinhala.svg" width="396" alt="AI Sinhala (beta): English subtitles translated to natural Sri Lankan Sinhala.">
-<img src="docs/readme/posters/09-skip.svg" width="396" alt="Skip the intro: IntroDB intro, recap and outro timestamps.">
-<img src="docs/readme/posters/10-account.svg" width="396" alt="Orvix account: optional, local-first sync with QR sign-in for Android TV.">
-<img src="docs/readme/posters/11-tv.svg" width="396" alt="Android TV: a dedicated build with its own D-pad focus system.">
-<img src="docs/readme/posters/12-updates.svg" width="396" alt="In-app updates: the right file for every device.">
+<img src="docs/readme/posters/07-picture.svg" width="396" alt="Smart picture fit: Fit, Fill and Zoom in MPV and ExoPlayer, with automatic black-bar crop on Android phones.">
+<img src="docs/readme/posters/08-subtitles.svg" width="396" alt="Subtitles: embedded, local and OpenSubtitles tracks matched to the right file.">
+<img src="docs/readme/posters/09-ai-sinhala.svg" width="396" alt="AI Sinhala Subtitles (beta): any English subtitle in natural Sri Lankan Sinhala, timed by the video itself.">
+<img src="docs/readme/posters/10-watch-party.svg" width="396" alt="Watch Party (in development): private rooms with synchronized playback and text chat, each viewer using their own source.">
+<img src="docs/readme/posters/11-skip.svg" width="396" alt="Skip the intro: IntroDB intro, recap and outro timestamps.">
+<img src="docs/readme/posters/12-account.svg" width="396" alt="Orvix account: optional, local-first sync with QR sign-in for Android TV.">
+<img src="docs/readme/posters/13-tv.svg" width="396" alt="Android TV: a dedicated build with its own D-pad focus system.">
+<img src="docs/readme/posters/14-updates.svg" width="396" alt="In-app updates: the right file for every device.">
 </p>
 
 ### The full feature map
@@ -468,6 +470,33 @@ flowchart TD
 </details>
 
 <details>
+<summary><b>Deep dive: smart picture fit</b></summary>
+<br>
+
+- **Fit, Fill and Zoom.** Both the MPV player and the Android ExoPlayer screen offer *Fit* (the whole picture), *Fill* (stretch to the screen) and *Zoom* (cover the screen), from the player's *Video size* control. The v0.7.10 beta adds Fit / Fill / Zoom without stretching on the Android TV ExoPlayer screen.
+- **Automatic black-bar crop on Android phones.** Many releases are 16:9 encodes with a wider picture and black bars burned into the video. On Android Mobile, the MPV player detects that letterbox inside the decoded frame (a few passes after playback starts) and covers the encoded frame so only the redundant bars are trimmed at the screen edge, never real picture.
+- **Your choice wins.** As soon as you pick a video size yourself, automatic detection stops for that playback.
+
+</details>
+
+<details>
+<summary><b>Deep dive: Watch Party (in development)</b></summary>
+<br>
+
+> [!NOTE]
+> **Watch Party is not in any release yet.** It is a feature-flagged Phase 1 MVP in the open draft pull request [ish4ra/Orvix#97](https://github.com/ish4ra/Orvix/pull/97), built on the v0.7.10-beta.4 code and not merged into `develop`. It is compiled out unless a build sets `--dart-define=ORVIX_WATCH_PARTY=true`, and its backend migration has not been applied to production. Everything below describes that pull request.
+
+- **Watch together, each from your own source.** A room shares only the catalog id, the play position and chat. Every participant plays the title from their own source or debrid account; no stream URLs, sources, provider credentials or tokens are sent anywhere.
+- **Private rooms.** Up to ten people per room, joined with unpredictable 8-character invite codes; joins are rate-limited, and rooms expire after 12 hours or 30 minutes idle.
+- **Synchronized playback.** The host's play, pause and seek are published with server-assigned sequence numbers (late and duplicate commands are rejected). Each player is kept on the room's timeline with a small speed nudge for small gaps and a seek for large ones, with back-off so a slow source cannot loop; it falls back to polling without Realtime and recovers after a disconnect. Players are observed, not hooked, with adapters for media_kit and ExoPlayer.
+- **Room text chat** with ordering, retry de-duplication, validation, rate limits and a 200-message cap, plus presence on heartbeats and host hand-over.
+- **Screens.** A lobby with host controls and chat, a separate Android TV layout with D-pad navigation, and status and chat inside the player. Today the entry point sits in Settings; a first-class navigation entry is tracked in [ish4ra/Orvix#98](https://github.com/ish4ra/Orvix/issues/98).
+- **Backend.** RPC-only Supabase tables behind `watch_party_*` functions, with events delivered on a private Realtime Broadcast topic that only active participants may listen to.
+- **Not built or not proven yet.** Voice chat is designed but not built (the plan in [ish4ra/Orvix#87](https://github.com/ish4ra/Orvix/issues/87) is sync playback, then text chat, then optional voice). Sync has not been tested with real playback, videos without a catalog id are not synchronized, and on Android TV chat is written in the lobby.
+
+</details>
+
+<details>
 <summary><b>Deep dive: Home, Library, Watchlist and Continue Watching</b></summary>
 <br>
 
@@ -650,16 +679,18 @@ Depending on the feature, you can connect a supported cloud/debrid provider, con
 | OpenSubtitles · SubDL | ● | ● | ● | ● | ● |
 | AI Sinhala subtitles ⁴ | β | β | β | β | — |
 | Skip intro / recap (IntroDB) | ● | ● | ● | ● | ● |
+| Watch Party ⁶ | dev | dev | dev | dev | — |
 | Orvix account and sync | ● | ● QR sign-in | ● | ● | ● |
 | In-app updates | ● APK | ● APK | ● installer | ● ZIP | manual ⁵ |
 | Distribution | APK (universal + 3 ABIs) | APK | installer + ZIP | ZIP | 2 unsigned IPAs |
 
-<sub>● available · ○ optional · β beta, with limits · — not available.<br>
+<sub>● available · ○ optional · β beta, with limits · dev in development, not released · — not available.<br>
 ¹ The desktop torrent engine looks for a bundled stream server; the macOS release job does not bundle one, so Free P2P is not packaged for macOS today.<br>
 ² "Built-in local Free P2P is not included on iOS yet."<br>
 ³ In v0.7.9, *Auto* uses MPV on Android Mobile and Android TV (ExoPlayer is used when chosen explicitly) until ExoPlayer startup is device-tested. The v0.7.10 public beta makes ExoPlayer the Android TV default; phones keep MPV.<br>
 ⁴ Needs an Orvix account and your own Gemini API key, and is currently limited to Free P2P playback.<br>
-⁵ iOS does not let apps install their own updates; from v0.7.10-beta.4 the updater opens the release page.</sub>
+⁵ iOS does not let apps install their own updates; from v0.7.10-beta.4 the updater opens the release page.<br>
+⁶ In development in draft pull request #97 (media_kit and ExoPlayer adapters, Android TV layout, macOS and Windows test builds); not in any release and compiled out by default.</sub>
 
 <details>
 <summary><b>Platform by platform: packaging, distribution and updates</b></summary>
@@ -707,7 +738,7 @@ Back in the v0.5 era the README said Windows was the only shipping target and th
 ## Project status
 
 <p align="center">
-<img src="docs/readme/status-board.svg" width="100%" alt="Production board: shipped in v0.7.9, in public beta v0.7.10-beta.4, in production, on the horizon and known limits.">
+<img src="docs/readme/status-board.svg" width="100%" alt="Production board: shipped in v0.7.9, in public beta v0.7.10-beta.4, in production (including Watch Party in draft PR #97), on the horizon and known limits.">
 </p>
 
 Orvix is actively developed by a single maintainer, with a fast prerelease cadence: more than 190 public releases so far, most of them betas. Orvix is still beta software, but the release process is intentionally moving toward repeatable validation rather than manual-only builds.
@@ -747,12 +778,14 @@ Orvix is actively developed by a single maintainer, with a fast prerelease caden
 - **Exact-file embedded subtitles:** the stream-server mod is validated on Windows first; Android keeps its existing Stremio native library until the behavior is proven.
 - **Backend portability:** existing Supabase-backed account code moves behind Orvix service boundaries as it is touched, rather than in one large rewrite.
 - **Supporters contract migration:** released apps still read the supporters table directly; that compatibility path will be retired.
+- **Watch Party Phase 1:** private rooms, synchronized playback and text chat in draft pull request [ish4ra/Orvix#97](https://github.com/ish4ra/Orvix/pull/97), compiled out by default; next come staging and real-device sync testing and a first-class navigation entry ([ish4ra/Orvix#98](https://github.com/ish4ra/Orvix/issues/98)).
 
 #### Planned and not yet available
 - Built-in Free P2P on iOS, and embedded subtitle extraction plus the AI audio fallback on iOS
 - Free P2P packaging for macOS
 - Signed Windows releases (only after SignPath approval and a verified signed release)
 - Linux desktop (listed as planned in the earlier README; not started)
+- Watch Party in a release, followed by optional voice chat ([ish4ra/Orvix#87](https://github.com/ish4ra/Orvix/issues/87))
 - Roadmap items the code does not show yet: richer transfer/task management, cloud-provider health indicators, player mini controls, background transfers, Android media session / picture-in-picture, and an in-app analytics opt-out
 - Archiving or removing the legacy Go prototype once it is no longer useful for reference
 
@@ -886,6 +919,8 @@ The roadmap is intentionally fluid while the cross-platform playback architectur
 **Near-term** (from the September 2026 README): improve Android TV navigation and focus behavior *(TV interface rebuilt in v0.7.9, redesigned in the v0.7.10 beta)*; continue P2P reliability work *(ongoing)*; improve source playability scoring *(live-first ranking shipped)*; harden ExoPlayer ↔ MPV fallback *(ongoing)*; improve startup and failure recovery *(patient startup shipped)*; make subtitle selection and timing more reliable; improve exact OpenSubtitles release matching; stabilize AI Sinhala translation without sacrificing sync; reduce metadata/source-loading latency; improve episode/season UI consistency; continue Windows/Android/macOS release automation *(iOS added)*.
 
 **Medium-term:** a stronger provider abstraction; richer cloud/debrid status and task management across PikPak, TorBox, Real-Debrid and Premiumize; more robust cross-device state *(account sync and provider credential sync shipped)*; improved subtitle styling *(styled subtitles in the v0.7.10 TV beta)*; a download/background-transfer strategy where appropriate; Android media-session integration; picture-in-picture research; better telemetry/log export for debugging without exposing user secrets *(redacted playback reports shipped)*.
+
+**Watch Party:** Phase 1 (rooms, synchronized playback, text chat) is in draft pull request #97; the backlog in issue #87 then adds optional voice chat, after player playback and cross-platform reliability are stable.
 
 **Long-term:** a stable cross-platform v1; a cleaner automatic update strategy *(rebuilt update checker in the v0.7.10 beta)*; macOS parity and packaging hardening; deeper automated testing; a broader provider ecosystem beyond PikPak, TorBox, Real-Debrid and Premiumize; a production-quality TV experience.
 

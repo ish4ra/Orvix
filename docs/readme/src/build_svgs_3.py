@@ -160,7 +160,7 @@ def build(g):
     cols = [
         ('SHIPPED', 'stable v0.7.9', LIME, ['Five builds + iOS sideload', 'Free P2P overhaul', 'Account recovery, deletion', 'Provider credential sync', 'Android TV UI rebuild', 'Supabase hardening']),
         ('PUBLIC BETA', 'v0.7.10-beta.4', AMBER, ['ExoPlayer default on TV', 'TV source picker redesign', 'Phone QR sign-in scanner', 'Clearer provider sync', 'Rebuilt update checker', '"Later" remembered 24 h']),
-        ('IN PRODUCTION', 'ongoing', SKY, ['Real-device validation', 'Free P2P on real devices', 'SignPath code signing', 'ExoPlayer on phones', 'Exact-file subs, Android', 'Backend portability']),
+        ('IN PRODUCTION', 'ongoing', SKY, ['Real-device validation', 'Free P2P on real devices', 'SignPath code signing', 'ExoPlayer on phones', 'Exact-file subs, Android', 'Backend portability', 'Watch Party (draft PR #97)']),
         ('ON THE HORIZON', 'planned', VIOLET, ['Free P2P on iOS', 'Free P2P on macOS', 'Signed Windows releases', 'Media session / PiP', 'Linux desktop target', 'Stable cross-platform v1']),
         ('KNOWN LIMITS', 'today', CORAL, ['Unsigned Win + macOS', 'iOS re-sign every 7 days', 'PikPak API undocumented', 'P2P relies on the swarm', 'AI Sinhala: Free P2P only', 'Analytics always on']),
     ]
@@ -177,7 +177,7 @@ def build(g):
 """
     for i, (t, sub, c, items) in enumerate(cols):
         x = 24 + i * 232
-        board += (f'<rect x="{x}" y="160" width="222" height="330" rx="14" fill="#0B1209" stroke="{c}" stroke-opacity=".5"/>'
+        board += (f'<rect x="{x}" y="160" width="222" height="372" rx="14" fill="#0B1209" stroke="{c}" stroke-opacity=".5"/>'
                   f'<rect x="{x}" y="160" width="222" height="46" rx="14" fill="{c}" fill-opacity=".14"/>'
                   f'<text x="{x + 16}" y="183" class="mono" font-size="13" font-weight="800" letter-spacing="2" fill="{c}">{t}</text>'
                   f'<text x="{x + 16}" y="200" class="mono" font-size="11" fill="{MUTED}">{e(sub)}</text>')
@@ -187,8 +187,8 @@ def build(g):
                       f'<text x="{x + 32}" y="{y}" class="sans" font-size="13.5" fill="{INK}" fill-opacity=".92">{e(it)}</text></g>')
     css = ('.clap { transform-origin: 0 54px; animation: clap 6s ease-in-out infinite both; } @keyframes clap { 0%,8%,100% { transform: rotate(0); } 4% { transform: rotate(-4deg); } }'
            '.it { animation: it 10.5s ease-in-out infinite both; } @keyframes it { 0%,100% { opacity: .82; } 5% { opacity: 1; } 12% { opacity: .82; } }')
-    out.append(write('status-board.svg', doc(1200, 520, board, 'Orvix production board',
-                                             'Shipped in stable v0.7.9, in public beta v0.7.10-beta.4, in production (ongoing), on the horizon (planned) and known limits, as of December 2026.', css)))
+    out.append(write('status-board.svg', doc(1200, 562, board, 'Orvix production board',
+                                             'Shipped in stable v0.7.9, in public beta v0.7.10-beta.4, in production (ongoing, including Watch Party in draft PR #97), on the horizon (planned) and known limits, as of December 2026.', css)))
 
     # ---------------------------------------------------------- timeline ---
     eras = [('v0.2', 'Go prototype', 'Pikora roots'), ('v0.3', 'Flutter MVP', 'PikPak + libmpv'), ('v0.4', 'Library &', 'custom Home'),

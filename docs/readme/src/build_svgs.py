@@ -149,36 +149,53 @@ def nav_ticket(num, label):
 
 # ------------------------------------------------------------- marquee ---
 def marquee():
+    """Release status panel: two channels side by side, hairline borders, one quiet light."""
     w, h = 1200, 210
-    bulbs = []
-    k = 0
-    step = 26
-    for x in range(20, w - 10, step):
-        for y in (14, h - 14):
-            bulbs.append((x, y, k % 3)); k += 1
-    for y in range(14 + step, h - 14, step):
-        for x in (14, w - 14):
-            bulbs.append((x, y, k % 3)); k += 1
-    b = ''.join(f'<circle cx="{x}" cy="{y}" r="4.2" class="bulb b{g}"/>' for x, y, g in bulbs)
     body = f"""
-<rect width="{w}" height="{h}" fill="#070B06"/>
-<rect x="30" y="30" width="{w - 60}" height="{h - 60}" rx="14" fill="url(#board)" stroke="{LIME}" stroke-opacity=".35"/>
-{''.join(f'<line x1="44" x2="{w - 44}" y1="{y}" y2="{y}" stroke="{LIME}" stroke-opacity=".07"/>' for y in (78, 128))}
-<g filter="url(#soft)" opacity=".9">{b.replace('class="bulb', 'class="halo')}</g>
-{b}
-<text x="600" y="70" text-anchor="middle" class="mono" font-size="15" letter-spacing="7" font-weight="700" fill="{LIME}">★  NOW SHOWING  ★</text>
-<text x="600" y="120" text-anchor="middle" class="disp" font-size="42" font-weight="800" letter-spacing="1" fill="{INK}">ORVIX v0.7.9 · STABLE</text>
-<text x="600" y="160" text-anchor="middle" class="mono" font-size="16" letter-spacing="3" fill="{AMBER}">COMING ATTRACTION · v0.7.10-beta.4 · PUBLIC BETA</text>
+<rect width="{w}" height="{h}" fill="url(#base)"/>
+<rect width="{w}" height="{h}" fill="url(#grain)" opacity=".5"/>
+<rect x="0" y="0" width="{w}" height="1.5" fill="url(#topline)"/>
+<rect x="0" y="0" width="{w}" height="{h}" fill="url(#lift)"/>
+
+<text x="48" y="50" class="mono" font-size="12.5" font-weight="700" letter-spacing="4.2" fill="{DIM}">RELEASE CHANNELS</text>
+<text x="{w - 48}" y="50" text-anchor="end" class="mono" font-size="12" letter-spacing="2.4" fill="{DIM}">SNAPSHOT · DECEMBER 2026</text>
+<line x1="48" y1="66" x2="{w - 48}" y2="66" stroke="{LIME}" stroke-opacity=".12"/>
+
+<g transform="translate(48 0)">
+  <circle cx="7" cy="104" r="5" fill="{LIME}"/>
+  <circle cx="7" cy="104" r="5" fill="none" stroke="{LIME}" stroke-width="1.5" class="ring"/>
+  <text x="24" y="109" class="mono" font-size="13" font-weight="700" letter-spacing="3.4" fill="{LIME}">NOW SHOWING</text>
+  <text x="0" y="158" class="disp" font-size="46" font-weight="760" letter-spacing="-1.4" fill="{INK}">Orvix v0.7.9</text>
+  <rect x="430" y="89" width="84" height="30" rx="15" fill="{LIME}" fill-opacity=".12" stroke="{LIME}" stroke-opacity=".55"/>
+  <text x="472" y="109" text-anchor="middle" class="mono" font-size="12.5" font-weight="800" letter-spacing="2" fill="{LIME}">STABLE</text>
+  <text x="0" y="188" class="sans" font-size="15" fill="{MUTED}">Released 11 Oct 2026 · all ten files, all five platforms</text>
+</g>
+
+<line x1="604" y1="88" x2="604" y2="190" stroke="{LIME}" stroke-opacity=".14"/>
+
+<g transform="translate(646 0)">
+  <circle cx="7" cy="104" r="5" fill="none" stroke="{AMBER}" stroke-width="1.6"/>
+  <text x="24" y="109" class="mono" font-size="13" font-weight="700" letter-spacing="3.4" fill="{AMBER}">IN PREVIEW</text>
+  <text x="0" y="158" class="disp" font-size="46" font-weight="760" letter-spacing="-1.4" fill="{INK}">v0.7.10-beta.4</text>
+  <rect x="378" y="89" width="128" height="30" rx="15" fill="{AMBER}" fill-opacity=".10" stroke="{AMBER}" stroke-opacity=".55"/>
+  <text x="442" y="109" text-anchor="middle" class="mono" font-size="12.5" font-weight="800" letter-spacing="2" fill="{AMBER}">PUBLIC BETA</text>
+  <text x="0" y="188" class="sans" font-size="15" fill="{MUTED}">Released 14 Oct 2026 · Android TV redesign, rebuilt updater</text>
+</g>
+<rect x="0" y="0" width="420" height="{h}" fill="url(#sheen)" class="sheen"/>
 """
     css = f"""
-.bulb {{ fill: {LIME3}; animation: chase 1.2s steps(1) infinite both; }}
-.halo {{ fill: {LIME}; animation: chase 1.2s steps(1) infinite both; }}
-.b1 {{ animation-delay: -.4s; }} .b2 {{ animation-delay: -.8s; }}
-@keyframes chase {{ 0% {{ opacity: 1; }} 33% {{ opacity: .28; }} 66% {{ opacity: .55; }} }}
+.ring {{ transform-box: fill-box; transform-origin: center; animation: ring 4s ease-out infinite both; }}
+@keyframes ring {{ 0% {{ transform: scale(1); opacity: .7; }} 70%,100% {{ transform: scale(2.6); opacity: 0; }} }}
+.sheen {{ animation: sheen 14s ease-in-out infinite both; }}
+@keyframes sheen {{ 0%,70% {{ transform: translateX(-460px); }} 100% {{ transform: translateX(1260px); }} }}
 """
-    defs = f'<linearGradient id="board" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111C0D"/><stop offset="1" stop-color="#080D07"/></linearGradient>'
-    return doc(w, h, body, 'Now showing: Orvix v0.7.9 stable; coming attraction: v0.7.10-beta.4 public beta',
-               'Cinema marquee with chasing bulbs. Channel snapshot as of December 2026.', css, defs, radius=20, bg=False)
+    defs = (f'<linearGradient id="base" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0D160B"/><stop offset="1" stop-color="#070B06"/></linearGradient>'
+            f'<linearGradient id="topline" x1="0" x2="1"><stop offset="0" stop-color="{LIME}" stop-opacity="0"/><stop offset=".5" stop-color="{LIME}" stop-opacity=".7"/><stop offset="1" stop-color="{LIME}" stop-opacity="0"/></linearGradient>'
+            f'<radialGradient id="lift" cx=".25" cy="0" r=".8"><stop offset="0" stop-color="{LIME}" stop-opacity=".07"/><stop offset="1" stop-color="{LIME}" stop-opacity="0"/></radialGradient>'
+            '<linearGradient id="sheen" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".025"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>')
+    return doc(w, h, body, 'Now showing: Orvix v0.7.9 stable; in preview: v0.7.10-beta.4 public beta',
+               'Release status panel. Stable v0.7.9 released 11 October 2026 with all ten files on all five platforms; public beta v0.7.10-beta.4 released 14 October 2026 with the Android TV redesign and rebuilt updater. Snapshot as of December 2026.',
+               css, defs, radius=20)
 
 
 # -------------------------------------------------------- chapter cards ---

@@ -1,5 +1,6 @@
 """Feature posters for the Orvix README (imported by build_svgs.py)."""
 import math
+import os
 
 
 def build(g):
@@ -95,17 +96,57 @@ def build(g):
 <g class="mono" font-size="10" font-weight="700" fill="{LIME}"><text x="76" y="58">SRT · VTT · ASS · SSA · PGS</text></g>"""
 
     def ill_ai():
+        cue, (cw, ch) = g['png_data_uri'](os.path.join(os.path.dirname(__file__), 'sinhala-cue.png'))
+        w_ = 250
+        h_ = w_ * ch / cw
         return f"""
-<rect x="62" y="78" width="96" height="70" rx="16" fill="#132010" stroke="{LIME}" stroke-opacity=".5"/>
-<text x="110" y="124" text-anchor="middle" class="disp" font-size="30" font-weight="800" fill="{INK}">EN</text>
-<rect x="242" y="78" width="96" height="70" rx="16" fill="url(#si)"/>
-<text x="290" y="124" text-anchor="middle" class="disp" font-size="30" font-weight="800" fill="{BG0}">SI</text>
-<path d="M170 113 H230" stroke="{LIME}" stroke-width="3" stroke-dasharray="6 6" class="flow"/>
-<path d="M222 105 L232 113 L222 121" fill="none" stroke="{LIME}" stroke-width="3" stroke-linecap="round"/>
-<g class="spark" fill="{AMBER}"><path d="M200 70 l4 10 l10 4 l-10 4 l-4 10 l-4 -10 l-10 -4 l10 -4 z"/>
-<path d="M232 52 l2 5 l5 2 l-5 2 l-2 5 l-2 -5 l-5 -2 l5 -2 z"/><path d="M172 150 l2 5 l5 2 l-5 2 l-2 5 l-2 -5 l-5 -2 l5 -2 z"/></g>
-<text x="200" y="196" text-anchor="middle" class="mono" font-size="11" letter-spacing="2" fill="{DIM}">ENGLISH TIMING → SINHALA CUES</text>
-<defs><linearGradient id="si" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{AMBER}"/><stop offset="1" stop-color="#F59E0B"/></linearGradient></defs>"""
+<rect x="48" y="46" width="304" height="150" rx="14" fill="#0A1208" stroke="{AMBER}" stroke-opacity=".55"/>
+<rect x="48" y="46" width="304" height="150" rx="14" fill="url(#sky)"/>
+<path d="M48 158 L110 120 L156 144 L214 110 L262 136 L306 116 L352 148 V182 a14 14 0 0 1 -14 14 H62 a14 14 0 0 1 -14 -14 Z" fill="#0B1A07"/>
+<circle cx="276" cy="100" r="20" fill="{AMBER}" opacity=".55" filter="url(#soft)"/>
+<rect x="49" y="47" width="302" height="14" rx="13" fill="#000" opacity=".55"/><rect x="49" y="181" width="302" height="14" rx="13" fill="#000" opacity=".55"/>
+<g class="en"><text x="200" y="170" text-anchor="middle" class="sans" font-size="17" font-weight="600" fill="#fff" stroke="#000" stroke-opacity=".6" stroke-width="3" paint-order="stroke">Where are you going?</text></g>
+<g class="si"><image x="{200 - w_ / 2:.1f}" y="{164 - h_ / 2 - 6:.1f}" width="{w_}" height="{h_:.1f}" href="{cue}"/></g>
+<rect x="62" y="70" width="78" height="20" rx="10" fill="{AMBER}"/>
+<text x="101" y="84" text-anchor="middle" class="mono" font-size="10.5" font-weight="800" fill="{BG0}">EN → SI · AI</text>
+<g class="spark" fill="{AMBER}"><path d="M326 72 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 l7 -3 z"/></g>
+<text x="200" y="222" text-anchor="middle" class="mono" font-size="11" letter-spacing="2" fill="{DIM}">THE VIDEO'S OWN TIMING · SINHALA WORDS</text>
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0E2A22" stop-opacity=".9"/><stop offset=".7" stop-color="#5C6E12" stop-opacity=".55"/><stop offset="1" stop-color="{AMBER}" stop-opacity=".25"/></linearGradient></defs>"""
+
+    def ill_party():
+        av = [(110, 84, LIME), (200, 64, SKY), (290, 84, VIOLET)]
+        people = ''.join(f'<circle cx="{x}" cy="{y}" r="17" fill="#0E1A12" stroke="{c}" stroke-width="2"/>'
+                         f'<circle cx="{x}" cy="{y - 4}" r="6" fill="{c}"/><path d="M{x - 10} {y + 11} a10 8 0 0 1 20 0" fill="{c}"/>' for x, y, c in av)
+        links = ''.join(f'<path d="M{x} {y + 18} L200 120" stroke="{c}" stroke-opacity=".5" stroke-width="1.6" stroke-dasharray="4 5" class="flow"/>' for x, y, c in av)
+        return f"""
+{links}
+<rect x="130" y="112" width="140" height="80" rx="10" fill="#0A1208" stroke="{LIME}" stroke-width="2"/>
+<rect x="138" y="120" width="124" height="56" rx="5" fill="url(#pscr)"/>
+<path d="M192 136 L212 148 L192 160 Z" fill="{LIME}"/>
+<rect x="146" y="182" width="108" height="3" rx="1.5" fill="#2A3D1F"/><rect x="146" y="182" width="58" height="3" rx="1.5" fill="{LIME}"/>
+{people}
+<g class="bubble"><rect x="282" y="128" width="78" height="34" rx="12" fill="#132010" stroke="{LIME}" stroke-opacity=".6"/>
+<path d="M292 162 l-6 10 l14 -10 z" fill="#132010" stroke="{LIME}" stroke-opacity=".6"/>
+<rect x="292" y="139" width="46" height="4" rx="2" fill="{INK}" opacity=".7"/><rect x="292" y="148" width="30" height="4" rx="2" fill="{INK}" opacity=".45"/></g>
+<g class="mono" font-size="11" font-weight="800"><rect x="40" y="134" width="80" height="24" rx="8" fill="none" stroke="{VIOLET}" stroke-dasharray="3 3"/>
+<text x="80" y="150" text-anchor="middle" fill="{VIOLET}" letter-spacing="1.5">K7Q2-M9XA</text></g>
+<text x="200" y="216" text-anchor="middle" class="mono" font-size="11" letter-spacing="2" fill="{DIM}">SAME TITLE · SAME MOMENT · OWN SOURCES</text>
+<defs><radialGradient id="pscr" cx=".5" cy=".4" r=".7"><stop offset="0" stop-color="#2C5211"/><stop offset="1" stop-color="#050905"/></radialGradient></defs>"""
+
+    def ill_picture():
+        return f"""
+<rect x="70" y="46" width="260" height="156" rx="12" fill="#050805" stroke="{LIME}" stroke-opacity=".45"/>
+<rect x="71" y="47" width="258" height="30" rx="11" fill="#000"/><rect x="71" y="171" width="258" height="30" rx="11" fill="#000"/>
+<g clip-path="url(#pf)"><g class="crop"><rect x="70" y="77" width="260" height="94" fill="url(#pic)"/>
+<path d="M70 158 L130 120 L170 142 L226 108 L280 136 L330 116 V171 H70 Z" fill="#0F2309"/>
+<circle cx="258" cy="104" r="13" fill="{LIME3}" opacity=".7"/></g></g>
+<g stroke="{LIME}" stroke-width="3" fill="none" stroke-linecap="round" class="marks">
+<path d="M80 86 v-12 h12"/><path d="M320 86 v-12 h-12"/><path d="M80 162 v12 h12"/><path d="M320 162 v12 h-12"/></g>
+<g class="mono" font-size="11" font-weight="800">
+<rect x="104" y="212" width="52" height="22" rx="11" fill="{LIME}"/><text x="130" y="227" text-anchor="middle" fill="{BG0}">FIT</text>
+<rect x="164" y="212" width="72" height="22" rx="11" fill="none" stroke="{LIME}"/><text x="200" y="227" text-anchor="middle" fill="{LIME}">FILL</text>
+<rect x="244" y="212" width="56" height="22" rx="11" fill="none" stroke="{LIME}"/><text x="272" y="227" text-anchor="middle" fill="{LIME}">ZOOM</text></g>
+<defs><clipPath id="pf"><rect x="71" y="47" width="258" height="154" rx="11"/></clipPath><linearGradient id="pic" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E4A3A"/><stop offset="1" stop-color="#7FA31E"/></linearGradient></defs>"""
 
     def ill_skip():
         return f"""
@@ -179,6 +220,12 @@ def build(g):
 .focus {{ animation: focus 6s steps(1) infinite both; }}
 @keyframes focus {{ 0% {{ transform: translate(0,0); }} 25% {{ transform: translate(54px,0); }} 50% {{ transform: translate(108px,44px); }} 75% {{ transform: translate(162px,0); }} }}
 .drop {{ animation: drop 2.4s ease-in-out infinite both; }} @keyframes drop {{ 0%,100% {{ transform: translateY(-6px); }} 50% {{ transform: translateY(6px); }} }}
+.en {{ opacity: 0; animation: en 6s ease-in-out infinite both; }} @keyframes en {{ 0%,32% {{ opacity: 1; }} 42%,92% {{ opacity: 0; }} 100% {{ opacity: 1; }} }}
+.si {{ animation: si 6s ease-in-out infinite both; }} @keyframes si {{ 0%,34% {{ opacity: 0; }} 46%,88% {{ opacity: 1; }} 96%,100% {{ opacity: 0; }} }}
+.bubble {{ animation: bubble 4s ease-in-out infinite both; }} @keyframes bubble {{ 0%,100% {{ transform: translateY(0); }} 50% {{ transform: translateY(-4px); }} }}
+.crop {{ transform-box: fill-box; transform-origin: center; animation: crop 6s ease-in-out infinite both; }}
+@keyframes crop {{ 0%,30% {{ transform: scale(1); }} 50%,85% {{ transform: scale(1.34); }} 100% {{ transform: scale(1); }} }}
+.marks {{ animation: marks 6s ease-in-out infinite both; }} @keyframes marks {{ 0%,30% {{ opacity: .35; }} 50%,85% {{ opacity: 1; }} 100% {{ opacity: .35; }} }}
 """
 
     POSTERS = [
@@ -210,18 +257,28 @@ def build(g):
         ('playback', 'PLAYBACK', 'Native playback', 'Two engines, tuned for each platform.',
          ['media_kit / libmpv everywhere, with pinned Debrify patches',
           'ExoPlayer on Android as a selectable engine',
-          'Tracks, speed, resume, fullscreen, Fit / Fill / Zoom'],
+          'Tracks, speed, resume, fullscreen and next episode'],
          'MPV · EXOPLAYER · FFMPEG', ('ALL PLATFORMS', LIME), ill_playback),
+        ('picture', 'PICTURE', 'Smart picture fit', 'The real picture, edge to edge.',
+         ['Fit, Fill and Zoom in both MPV and ExoPlayer',
+          'Detects black bars burned into the video on phones',
+          'Crops only the bars; your manual choice always wins'],
+         'AUTOMATIC BLACK-BAR CROP ON ANDROID PHONES', ('FIT · FILL · ZOOM', LIME), ill_picture),
         ('subtitles', 'SUBTITLES', 'Subtitles', 'The right track, matched to the right file.',
          ['Embedded text and PGS tracks, local subtitle files',
           'OpenSubtitles v3 in your preferred language',
           'Exact-file hash matching with a SubDL fallback'],
          'OPENSUBTITLES · SUBDL · FFMPEGKIT · NOTO SANS SINHALA', ('ALL PLATFORMS', LIME), ill_subtitles),
-        ('ai-sinhala', 'AI SINHALA', 'AI Sinhala', 'English subtitles in natural Sri Lankan Sinhala.',
+        ('ai-sinhala', 'AI SINHALA', 'AI Sinhala Subtitles', 'Any English subtitle, in natural Sri Lankan Sinhala.',
          ['Timing taken from the video\'s own English track',
-          'A sliding translation window that follows seeks',
+          'Matched by dialogue, translated in a sliding window',
           'Needs an Orvix account and your own Gemini key'],
-         'TRANSLATED WITH GOOGLE GEMINI VIA THE ORVIX BACKEND', ('BETA', AMBER), ill_ai),
+         'TRANSLATED WITH GOOGLE GEMINI VIA THE ORVIX BACKEND', ('SIGNATURE · BETA', AMBER), ill_ai),
+        ('watch-party', 'WATCH PARTY', 'Watch Party', 'Watch together, each from your own source.',
+         ['Private rooms for up to ten people, 8-character invites',
+          'The host\'s play, pause and seek keep everyone in sync',
+          'Room text chat; voice chat is designed, not built yet'],
+         'PHASE 1 · DRAFT PR #97 · OFF BY DEFAULT · NOT RELEASED', ('IN DEVELOPMENT', VIOLET), ill_party),
         ('skip', 'SKIP & RESUME', 'Skip the intro', 'Community timestamps, one press away.',
          ['Skip intro, recap and outro with IntroDB',
           'On by default, switchable in Settings',
@@ -270,7 +327,7 @@ def build(g):
 {tl}{bl}
 <line x1="28" y1="{h - 62}" x2="{w - 28}" y2="{h - 62}" stroke="{LIME}" stroke-opacity=".14"/>
 """ + ''.join(f'<text x="{w / 2}" y="{h - 40 + k * 15}" text-anchor="middle" class="mono" font-size="10" font-weight="700" letter-spacing="1.1" fill="{DIM}">{e(l)}</text>' for k, l in enumerate(wrap(credits, 44)))
-        defs = f'<radialGradient id="stage" cx=".5" cy=".45" r=".6"><stop offset="0" stop-color="{LIME}" stop-opacity=".16"/><stop offset="1" stop-color="{LIME}" stop-opacity="0"/></radialGradient>'
+        defs = f'<radialGradient id="stage" cx=".5" cy=".45" r=".6"><stop offset="0" stop-color="{scol}" stop-opacity=".16"/><stop offset="1" stop-color="{scol}" stop-opacity="0"/></radialGradient>'
         return doc(w, h, body, f'{title}: {tagline}', f'{kicker}. {tagline} ' + ' '.join(bullets) + f' {credits}.', ILL_CSS, defs, radius=22)
 
     out = []

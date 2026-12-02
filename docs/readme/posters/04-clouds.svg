@@ -33,6 +33,12 @@
 .focus { animation: focus 6s steps(1) infinite both; }
 @keyframes focus { 0% { transform: translate(0,0); } 25% { transform: translate(54px,0); } 50% { transform: translate(108px,44px); } 75% { transform: translate(162px,0); } }
 .drop { animation: drop 2.4s ease-in-out infinite both; } @keyframes drop { 0%,100% { transform: translateY(-6px); } 50% { transform: translateY(6px); } }
+.en { opacity: 0; animation: en 6s ease-in-out infinite both; } @keyframes en { 0%,32% { opacity: 1; } 42%,92% { opacity: 0; } 100% { opacity: 1; } }
+.si { animation: si 6s ease-in-out infinite both; } @keyframes si { 0%,34% { opacity: 0; } 46%,88% { opacity: 1; } 96%,100% { opacity: 0; } }
+.bubble { animation: bubble 4s ease-in-out infinite both; } @keyframes bubble { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.crop { transform-box: fill-box; transform-origin: center; animation: crop 6s ease-in-out infinite both; }
+@keyframes crop { 0%,30% { transform: scale(1); } 50%,85% { transform: scale(1.34); } 100% { transform: scale(1); } }
+.marks { animation: marks 6s ease-in-out infinite both; } @keyframes marks { 0%,30% { opacity: .35; } 50%,85% { opacity: 1; } 100% { opacity: .35; } }
 </style>
 <g clip-path="url(#frame)">
 <rect width="400" height="600" fill="url(#panel)"/><rect width="400" height="600" fill="url(#grain)" opacity=".55"/>
