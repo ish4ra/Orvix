@@ -11,6 +11,20 @@ published history of each repository's main line.
 
 Both tags are annotated and carry this manifest's path list in their message.
 
+**Tag status.** The tags were created and verified (each resolves to the
+commit above) in the working clones used for V2, but pushing them to GitHub
+was refused by the session's Git access (HTTP 403), so they may not exist on
+GitHub. The backup does not depend on them: both commits are on the
+published `develop` and `main` histories. To publish the tags, run in each
+repository:
+
+```sh
+git tag -a control-center-v1-backup-2026-12-03 <commit from the table> \
+  -m "Control Center V1 backup (pre-V2)"
+git push origin refs/tags/control-center-v1-backup-2026-12-03
+git rev-parse control-center-v1-backup-2026-12-03^{commit}   # must print the commit above
+```
+
 ## V1 paths
 
 `ish4ra/Orvix` at `8eb26ed`:
@@ -33,6 +47,11 @@ Both tags are annotated and carry this manifest's path list in their message.
 - `orvix/console/index.html`, `orvix/console/app.js`,
   `orvix/console/vendor/supabase-js/2.45.4/` — the live V1 page. Byte-identical
   to `supabase/functions/orvix-admin/web/` at `8eb26ed`.
+
+Where V2 lives: `supabase/functions/orvix-admin/` (rebuilt),
+`supabase/migrations/20261203120000_control_center_v2_analytics.sql` (new),
+`control-center/web/` (the page; V1's `orvix-admin/web/` moved here), and
+`docs/control-center/ARCHITECTURE.md`.
 - `orvix/admin/index.html` — a 404 stub; there is no public admin page.
 
 ## Restoring V1
@@ -43,6 +62,13 @@ Backend (Orvix):
 git checkout control-center-v1-backup-2026-12-03 -- supabase/functions/orvix-admin
 supabase functions deploy orvix-admin --no-verify-jwt
 ```
+
+This restores the V1 function files next to the V2 ones (V1 had flat
+modules, V2 has `core/`, `data/`, `domains/`, `http/`); `index.ts` decides
+what is deployed, and the restored V1 `index.ts` imports only V1 modules.
+For a clean tree, restore into a fresh checkout of the tag instead:
+`git worktree add ../orvix-v1 control-center-v1-backup-2026-12-03` and deploy
+from there. The V2 migration only adds functions and can stay.
 
 Website:
 
