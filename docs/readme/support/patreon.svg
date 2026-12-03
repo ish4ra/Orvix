@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 88" width="340" height="88" role="img" aria-label="Join on Patreon (patreon.com/ish4ra)">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1C1C1C"/><stop offset="1" stop-color="#050505"/></linearGradient><linearGradient id="hl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="shine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><clipPath id="c"><rect width="340" height="88" rx="22"/></clipPath></defs><style>
+.sans { font-family: Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .disp { font-family: 'Inter Display', Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'Cascadia Code', Menlo, Consolas, monospace; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } .motion { display: none; } }
+.shine { animation: s 5s ease-in-out infinite both; } @keyframes s { 0%,65% { transform: translateX(-90px) skewX(-18deg); } 100% { transform: translateX(400px) skewX(-18deg); } }</style>
+<g clip-path="url(#c)">
+<rect width="340" height="88" rx="22" fill="url(#bg)"/>
+<rect x="1" y="1" width="338" height="86" rx="21" fill="url(#hl)"/>
+<circle cx="50" cy="44" r="29" fill="#FFFFFF"/>
+<circle cx="50" cy="44" r="29" fill="none" stroke="#FF424D" stroke-opacity=".35" stroke-width="2"/>
+<path transform="translate(36 30) scale(1.1667)" d="M22.957 7.21c-.004-3.064-2.391-5.576-5.191-6.482-3.478-1.125-8.064-.962-11.384.604C2.357 3.231 1.093 7.391 1.046 11.54c-.039 3.411.302 12.396 5.369 12.46 3.765.047 4.326-4.804 6.068-7.141 1.24-1.662 2.836-2.132 4.801-2.618 3.376-.836 5.678-3.501 5.673-7.031Z" fill="#000000"/>
+<text x="96" y="42" class="sans" font-size="21" font-weight="750" letter-spacing="-.2" fill="#FFFFFF">Join on Patreon</text>
+<text x="96" y="64" class="mono" font-size="13" fill="#C9C9C9">patreon.com/ish4ra</text>
+<path d="M300 34 l10 10 l-10 10" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+<rect x="0" y="0" width="70" height="88" fill="url(#shine)" class="shine"/>
+</g></svg>

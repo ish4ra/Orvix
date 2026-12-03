@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-labelledby="t d">
+  <title id="t">Orvix release timeline</title>
+  <desc id="d">From the v0.2 Go prototype to the Flutter MVP in v0.3, Library and custom Home in v0.4, the Orvix rebrand with TorBox in v0.5, free streaming ranking in v0.5.9, accounts and local-first sync in v0.6, AI Sinhala subtitles beta in v0.7.0, the first stable release with Android and Android TV in v0.7.5, the new identity and macOS in v0.7.7, the current stable v0.7.9 adding iPhone and iPad, and the v0.7.10 public beta in progress.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1200" height="340" rx="26"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0A110A"/><stop offset="1" stop-color="#050806"/></linearGradient>
+    <linearGradient id="track" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3E6B1A"/><stop offset="0.8" stop-color="#9BDB25"/><stop offset="1" stop-color="#CBFF75"/></linearGradient>
+  </defs>
+  <style>
+    .sans { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace; }
+    .v { font-size: 15px; font-weight: 700; fill: #B9FF45; }
+    .c1 { font-size: 15px; font-weight: 600; fill: #EEF5DC; }
+    .c2 { font-size: 14px; fill: #9FB293; }
+    .draw { stroke-dasharray: 1000; animation: draw 3.4s cubic-bezier(.4,.1,.2,1) .2s both; }
+    .node { animation: pop .6s ease-out both; }
+    .ring { transform-box: fill-box; transform-origin: center; animation: ring 2.4s ease-out 3.6s infinite both; }
+    @keyframes draw { from { stroke-dashoffset: 1000; } to { stroke-dashoffset: 0; } }
+    @keyframes pop { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes ring { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(1.9); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .draw { animation: none; } .node { animation: none; } .ring { display: none; } }
+  </style>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="340" fill="url(#bg)"/>
+    <text x="30" y="36" class="mono" font-size="13" letter-spacing="2.2" font-weight="600" fill="#B9FF45">THE ROAD SO FAR</text>
+    <text x="1170" y="36" text-anchor="end" class="mono" font-size="13" letter-spacing="2" fill="#6E8A5E">190+ PUBLIC RELEASES ON GITHUB</text>
+    <line x1="40" y1="172" x2="1160" y2="172" stroke="#1C2E12" stroke-width="4" stroke-linecap="round"/>
+    <line x1="40" y1="172" x2="1160" y2="172" stroke="url(#track)" stroke-width="4" stroke-linecap="round" pathLength="1000" class="draw"/>
+    <g class="node" style="animation-delay:0.35s">
+      <line x1="70" y1="158" x2="70" y2="136" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="70" cy="172" r="9" fill="#0B130A" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="70" y="126" text-anchor="middle" class="mono v">v0.2</text>
+      <text x="70" y="78" text-anchor="middle" class="sans c1">Go prototype</text>
+      <text x="70" y="100" text-anchor="middle" class="sans c2">the Pikora roots</text>
+    </g>
+    <g class="node" style="animation-delay:0.63s">
+      <line x1="176" y1="186" x2="176" y2="208" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="176" cy="172" r="9" fill="#0B130A" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="176" y="226" text-anchor="middle" class="mono v">v0.3</text>
+      <text x="176" y="254" text-anchor="middle" class="sans c1">Flutter MVP</text>
+      <text x="176" y="276" text-anchor="middle" class="sans c2">PikPak + libmpv</text>
+    </g>
+    <g class="node" style="animation-delay:0.91s">
+      <line x1="282" y1="158" x2="282" y2="136" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="282" cy="172" r="9" fill="#0B130A" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="282" y="126" text-anchor="middle" class="mono v">v0.4</text>
+      <text x="282" y="78" text-anchor="middle" class="sans c1">Library &amp;</text>
+      <text x="282" y="100" text-anchor="middle" class="sans c2">custom Home</text>
+    </g>
+    <g class="node" style="animation-delay:1.19s">
+      <line x1="388" y1="186" x2="388" y2="208" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="388" cy="172" r="9" fill="#0B130A" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="388" y="226" text-anchor="middle" class="mono v">v0.5</text>
+      <text x="388" y="254" text-anchor="middle" class="sans c1">Orvix rebrand</text>
+      <text x="388" y="276" text-anchor="middle" class="sans c2">+ TorBox cloud</text>
+    </g>
+    <g class="node" style="animation-delay:1.47s">
+      <line x1="494" y1="158" x2="494" y2="136" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="494" cy="172" r="9" fill="#0B130A" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="494" y="126" text-anchor="middle" class="mono v">v0.5.9</text>
+      <text x="494" y="78" text-anchor="middle" class="sans c1">Free streaming</text>
+      <text x="494" y="100" text-anchor="middle" class="sans c2">ranking</text>
+    </g>
+    <g class="node" style="animation-delay:1.75s">
+      <line x1="600" y1="186" x2="600" y2="208" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="600" cy="172" r="9" fill="#0B130A" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="600" y="226" text-anchor="middle" class="mono v">v0.6</text>
+      <text x="600" y="254" text-anchor="middle" class="sans c1">Accounts &amp;</text>
+      <text x="600" y="276" text-anchor="middle" class="sans c2">local-first sync</text>
+    </g>
+    <g class="node" style="animation-delay:2.03s">
+      <line x1="706" y1="158" x2="706" y2="136" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="706" cy="172" r="9" fill="#0B130A" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="706" y="126" text-anchor="middle" class="mono v">v0.7.0</text>
+      <text x="706" y="78" text-anchor="middle" class="sans c1">AI Sinhala</text>
+      <text x="706" y="100" text-anchor="middle" class="sans c2">subtitles beta</text>
+    </g>
+    <g class="node" style="animation-delay:2.31s">
+      <line x1="812" y1="186" x2="812" y2="208" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="812" cy="172" r="9" fill="#0B130A" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="812" y="226" text-anchor="middle" class="mono v">v0.7.5</text>
+      <text x="812" y="254" text-anchor="middle" class="sans c1">First stable</text>
+      <text x="812" y="276" text-anchor="middle" class="sans c2">+ Android &amp; TV</text>
+    </g>
+    <g class="node" style="animation-delay:2.59s">
+      <line x1="918" y1="158" x2="918" y2="136" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="918" cy="172" r="9" fill="#0B130A" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="918" y="126" text-anchor="middle" class="mono v">v0.7.7</text>
+      <text x="918" y="78" text-anchor="middle" class="sans c1">New identity</text>
+      <text x="918" y="100" text-anchor="middle" class="sans c2">+ macOS</text>
+    </g>
+    <g class="node" style="animation-delay:2.87s">
+      <line x1="1024" y1="186" x2="1024" y2="208" stroke="#3E6B1A" stroke-width="1.5"/>
+      <circle cx="1024" cy="172" r="9" fill="#B9FF45" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="1024" y="226" text-anchor="middle" class="mono v">v0.7.9</text>
+      <text x="1024" y="254" text-anchor="middle" class="sans c1">Stable today</text>
+      <text x="1024" y="276" text-anchor="middle" class="sans c2">+ iPhone &amp; iPad</text>
+    </g>
+    <g class="node" style="animation-delay:3.15s">
+      <line x1="1130" y1="158" x2="1130" y2="136" stroke="#3E6B1A" stroke-width="1.5"/><circle cx="1130" cy="172" r="16" fill="none" stroke="#B9FF45" stroke-width="2" class="ring"/>
+      <circle cx="1130" cy="172" r="9" fill="#B9FF45" stroke="#B9FF45" stroke-width="2.5"/>
+      <text x="1130" y="126" text-anchor="middle" class="mono v">v0.7.10</text>
+      <text x="1130" y="78" text-anchor="middle" class="sans c1">Public beta</text>
+      <text x="1130" y="100" text-anchor="middle" class="sans c2">in progress</text>
+    </g>
+  </g>
+  <rect x="0.75" y="0.75" width="1198.5" height="338.5" rx="25.5" fill="none" stroke="#B9FF45" stroke-opacity="0.2" stroke-width="1.5"/>
+</svg>
