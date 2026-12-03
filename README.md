@@ -37,15 +37,20 @@
 
 <br><br>
 
-<a href="#get-orvix"><img src="docs/readme/nav/01.svg" height="52" alt="01 Get Orvix"></a>
-<a href="#everything-orvix-does"><img src="docs/readme/nav/02.svg" height="52" alt="02 Experience"></a>
-<a href="#how-it-works"><img src="docs/readme/nav/03.svg" height="52" alt="03 How it works"></a>
-<a href="#platforms"><img src="docs/readme/nav/04.svg" height="52" alt="04 Platforms"></a>
-<a href="#project-status"><img src="docs/readme/nav/05.svg" height="52" alt="05 Status"></a>
-<a href="#architecture"><img src="docs/readme/nav/06.svg" height="52" alt="06 Architecture"></a>
-<a href="#for-developers"><img src="docs/readme/nav/07.svg" height="52" alt="07 Developers"></a>
-<a href="#trust-privacy-and-licensing"><img src="docs/readme/nav/08.svg" height="52" alt="08 Trust"></a>
-<a href="#community-and-support"><img src="docs/readme/nav/09.svg" height="52" alt="09 Support"></a>
+<!-- chapter index: a static 3 x 3 grid; each tile links to its section -->
+<p align="center">
+<a href="#get-orvix"><img src="docs/readme/nav/01.svg" width="32%" alt="01 Get Orvix: Downloads · channels · signing"></a>
+<a href="#everything-orvix-does"><img src="docs/readme/nav/02.svg" width="32%" alt="02 Experience: Fourteen features, up close"></a>
+<a href="#how-it-works"><img src="docs/readme/nav/03.svg" width="32%" alt="03 How it works: Pipeline · flows · Free P2P"></a>
+<br>
+<a href="#platforms"><img src="docs/readme/nav/04.svg" width="32%" alt="04 Platforms: Five builds, side by side"></a>
+<a href="#project-status"><img src="docs/readme/nav/05.svg" width="32%" alt="05 Status: Shipped · beta · roadmap"></a>
+<a href="#architecture"><img src="docs/readme/nav/06.svg" width="32%" alt="06 Architecture: Layers · engines · backend"></a>
+<br>
+<a href="#for-developers"><img src="docs/readme/nav/07.svg" width="32%" alt="07 Developers: Build · validate · release"></a>
+<a href="#trust-privacy-and-licensing"><img src="docs/readme/nav/08.svg" width="32%" alt="08 Trust: Privacy · security · license"></a>
+<a href="#community-and-support"><img src="docs/readme/nav/09.svg" width="32%" alt="09 Support: Community and support"></a>
+</p>
 
 <br><br>
 
