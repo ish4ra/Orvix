@@ -48,8 +48,8 @@ void main() {
       expect(telemetry, contains('device_manufacturer'));
       expect(telemetry, contains('device_model'));
       expect(telemetry, contains('device_type'));
-      expect(admin, contains('friendlyDeviceName'));
-      expect(admin, contains('<th>Device</th>'));
+      expect(admin, contains('describeDevice'));
+      expect(admin, contains('label: "Device"'));
     });
 
     test('friendly mappings cover the requested examples', () {

@@ -22,6 +22,6 @@ void main() {
     expect(source, contains('Network country'));
     expect(source, contains('Network countries'));
     expect(source, contains('Draft / Private'));
-    expect(source, contains('row.draft'));
+    expect(source, contains('r.draft'));
   });
 }
