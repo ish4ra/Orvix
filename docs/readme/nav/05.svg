@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 104" width="300" height="104" role="img" aria-label="05 Status: Shipped · beta · roadmap">
+<defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111C0D"/><stop offset="1" stop-color="#090F07"/></linearGradient><linearGradient id="hair" x1="0" x2="1"><stop offset="0" stop-color="#B9FF45" stop-opacity="0"/><stop offset=".5" stop-color="#B9FF45" stop-opacity=".45"/><stop offset="1" stop-color="#B9FF45" stop-opacity="0"/></linearGradient></defs><style>.sans { font-family: Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .disp { font-family: 'Inter Display', Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'Cascadia Code', Menlo, Consolas, monospace; }</style>
+
+<rect x=".75" y=".75" width="298.5" height="102.5" rx="16" fill="url(#tile)" stroke="#B9FF45" stroke-opacity=".22" stroke-width="1.5"/>
+<rect x="24" y="1" width="252" height="1.2" fill="url(#hair)"/>
+<text x="24" y="34" class="mono" font-size="14" font-weight="700" letter-spacing="2" fill="#B9FF45">05</text>
+<rect x="52" y="29" width="22" height="1.5" rx=".75" fill="#B9FF45" fill-opacity=".4"/>
+<text x="23" y="69" class="disp" font-size="28.5" font-weight="700" letter-spacing="-.6" fill="#EEF5DC">Status</text>
+<text x="24" y="91" class="sans" font-size="13.5" fill="#A3B597">Shipped · beta · roadmap</text>
+<circle cx="266" cy="52" r="15" fill="#B9FF45" fill-opacity=".06" stroke="#B9FF45" stroke-opacity=".4" stroke-width="1.2"/>
+<path d="M266 45 v13 M260.5 53 l5.5 5.5 l5.5 -5.5" fill="none" stroke="#B9FF45" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

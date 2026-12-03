@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 60" width="176" height="60" role="img" aria-label="01 Get Orvix">
+<defs><linearGradient id="tk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16240F"/><stop offset="1" stop-color="#0B1309"/></linearGradient><linearGradient id="sh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".09"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><clipPath id="c"><path d="M14 1 H162 a13 13 0 0 1 13 13 V21.0 a9 9 0 0 0 0 18 V46 a13 13 0 0 1 -13 13 H14 a13 13 0 0 1 -13 -13 V39.0 a9 9 0 0 0 0 -18 V14 a13 13 0 0 1 13 -13 Z"/></clipPath></defs><style>
+.sans { font-family: Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .disp { font-family: 'Inter Display', Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'Cascadia Code', Menlo, Consolas, monospace; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } .motion { display: none; } }
+.shine { animation: sh 7s ease-in-out infinite both; } @keyframes sh { 0%,70% { transform: translateX(-60px); } 100% { transform: translateX(220px); } }</style>
+<g clip-path="url(#c)">
+<path d="M14 1 H162 a13 13 0 0 1 13 13 V21.0 a9 9 0 0 0 0 18 V46 a13 13 0 0 1 -13 13 H14 a13 13 0 0 1 -13 -13 V39.0 a9 9 0 0 0 0 -18 V14 a13 13 0 0 1 13 -13 Z" fill="url(#tk)" stroke="#B9FF45" stroke-opacity=".45" stroke-width="1.2"/>
+<line x1="50" y1="9" x2="50" y2="51" stroke="#B9FF45" stroke-opacity=".5" stroke-dasharray="3 4"/>
+<text x="27" y="36" text-anchor="middle" class="mono" font-size="14" font-weight="700" fill="#B9FF45">01</text>
+<text x="113" y="36" text-anchor="middle" class="sans" font-size="15" font-weight="650" fill="#EEF5DC">Get Orvix</text>
+<rect x="0" y="0" width="40" height="60" fill="url(#sh)" class="shine"/>
+</g></svg>

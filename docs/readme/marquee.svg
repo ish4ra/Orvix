@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 210" width="1200" height="210" role="img" aria-labelledby="t d">
+<title id="t">Now showing: Orvix v0.7.9 stable; in preview: v0.7.10-beta.4 public beta</title>
+<desc id="d">Release status panel. Stable v0.7.9 released 11 October 2026 with all ten files on all five platforms; public beta v0.7.10-beta.4 released 14 October 2026 with the Android TV redesign and rebuilt updater. Snapshot as of December 2026.</desc>
+<defs>
+<clipPath id="frame"><rect width="1200" height="210" rx="20"/></clipPath>
+<linearGradient id="panel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B140A"/><stop offset=".55" stop-color="#060A05"/><stop offset="1" stop-color="#0A1307"/></linearGradient>
+<pattern id="grain" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="#B9FF45" fill-opacity=".05"/><circle cx="14" cy="13" r=".7" fill="#B9FF45" fill-opacity=".035"/></pattern>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+<filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2"/></filter>
+<linearGradient id="base" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0D160B"/><stop offset="1" stop-color="#070B06"/></linearGradient><linearGradient id="topline" x1="0" x2="1"><stop offset="0" stop-color="#B9FF45" stop-opacity="0"/><stop offset=".5" stop-color="#B9FF45" stop-opacity=".7"/><stop offset="1" stop-color="#B9FF45" stop-opacity="0"/></linearGradient><radialGradient id="lift" cx=".25" cy="0" r=".8"><stop offset="0" stop-color="#B9FF45" stop-opacity=".07"/><stop offset="1" stop-color="#B9FF45" stop-opacity="0"/></radialGradient><linearGradient id="sheen" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".025"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>
+<style>
+.sans { font-family: Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .disp { font-family: 'Inter Display', Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'Cascadia Code', Menlo, Consolas, monospace; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } .motion { display: none; } }
+
+.ring { transform-box: fill-box; transform-origin: center; animation: ring 4s ease-out infinite both; }
+@keyframes ring { 0% { transform: scale(1); opacity: .7; } 70%,100% { transform: scale(2.6); opacity: 0; } }
+.sheen { animation: sheen 14s ease-in-out infinite both; }
+@keyframes sheen { 0%,70% { transform: translateX(-460px); } 100% { transform: translateX(1260px); } }
+</style>
+<g clip-path="url(#frame)">
+<rect width="1200" height="210" fill="url(#panel)"/><rect width="1200" height="210" fill="url(#grain)" opacity=".55"/>
+
+<rect width="1200" height="210" fill="url(#base)"/>
+<rect width="1200" height="210" fill="url(#grain)" opacity=".5"/>
+<rect x="0" y="0" width="1200" height="1.5" fill="url(#topline)"/>
+<rect x="0" y="0" width="1200" height="210" fill="url(#lift)"/>
+
+<text x="48" y="50" class="mono" font-size="12.5" font-weight="700" letter-spacing="4.2" fill="#6E8A5E">RELEASE CHANNELS</text>
+<text x="1152" y="50" text-anchor="end" class="mono" font-size="12" letter-spacing="2.4" fill="#6E8A5E">SNAPSHOT · DECEMBER 2026</text>
+<line x1="48" y1="66" x2="1152" y2="66" stroke="#B9FF45" stroke-opacity=".12"/>
+
+<g transform="translate(48 0)">
+  <circle cx="7" cy="104" r="5" fill="#B9FF45"/>
+  <circle cx="7" cy="104" r="5" fill="none" stroke="#B9FF45" stroke-width="1.5" class="ring"/>
+  <text x="24" y="109" class="mono" font-size="13" font-weight="700" letter-spacing="3.4" fill="#B9FF45">NOW SHOWING</text>
+  <text x="0" y="158" class="disp" font-size="46" font-weight="760" letter-spacing="-1.4" fill="#EEF5DC">Orvix v0.7.9</text>
+  <rect x="430" y="89" width="84" height="30" rx="15" fill="#B9FF45" fill-opacity=".12" stroke="#B9FF45" stroke-opacity=".55"/>
+  <text x="472" y="109" text-anchor="middle" class="mono" font-size="12.5" font-weight="800" letter-spacing="2" fill="#B9FF45">STABLE</text>
+  <text x="0" y="188" class="sans" font-size="15" fill="#A3B597">Released 11 Oct 2026 · all ten files, all five platforms</text>
+</g>
+
+<line x1="604" y1="88" x2="604" y2="190" stroke="#B9FF45" stroke-opacity=".14"/>
+
+<g transform="translate(646 0)">
+  <circle cx="7" cy="104" r="5" fill="none" stroke="#FFC857" stroke-width="1.6"/>
+  <text x="24" y="109" class="mono" font-size="13" font-weight="700" letter-spacing="3.4" fill="#FFC857">IN PREVIEW</text>
+  <text x="0" y="158" class="disp" font-size="46" font-weight="760" letter-spacing="-1.4" fill="#EEF5DC">v0.7.10-beta.4</text>
+  <rect x="378" y="89" width="128" height="30" rx="15" fill="#FFC857" fill-opacity=".10" stroke="#FFC857" stroke-opacity=".55"/>
+  <text x="442" y="109" text-anchor="middle" class="mono" font-size="12.5" font-weight="800" letter-spacing="2" fill="#FFC857">PUBLIC BETA</text>
+  <text x="0" y="188" class="sans" font-size="15" fill="#A3B597">Released 14 Oct 2026 · Android TV redesign, rebuilt updater</text>
+</g>
+<rect x="0" y="0" width="420" height="210" fill="url(#sheen)" class="sheen"/>
+
+</g>
+<rect x=".75" y=".75" width="1198.5" height="208.5" rx="19.25" fill="none" stroke="#B9FF45" stroke-opacity=".18" stroke-width="1.5"/>
+</svg>
