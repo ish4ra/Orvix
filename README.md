@@ -37,19 +37,19 @@
 
 <br><br>
 
-<!-- chapter index: a static 3 x 3 grid; each tile links to its section -->
+<!-- chapter index: a static 3 x 3 grid; each tile links to its section. Screens under 600 px get the larger-type phone tiles. -->
 <p align="center">
-<a href="#get-orvix"><img src="docs/readme/nav/01.svg" width="32%" alt="01 Get Orvix: Downloads · channels · signing"></a>
-<a href="#everything-orvix-does"><img src="docs/readme/nav/02.svg" width="32%" alt="02 Experience: Fourteen features, up close"></a>
-<a href="#how-it-works"><img src="docs/readme/nav/03.svg" width="32%" alt="03 How it works: Pipeline · flows · Free P2P"></a>
+<a href="#get-orvix"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ish4ra/Orvix/develop/docs/readme/nav-phone/01.svg"><img src="docs/readme/nav/01.svg" width="32%" alt="01 Get Orvix: Downloads · channels · signing"></picture></a>
+<a href="#everything-orvix-does"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ish4ra/Orvix/develop/docs/readme/nav-phone/02.svg"><img src="docs/readme/nav/02.svg" width="32%" alt="02 Experience: Fourteen features, up close"></picture></a>
+<a href="#how-it-works"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ish4ra/Orvix/develop/docs/readme/nav-phone/03.svg"><img src="docs/readme/nav/03.svg" width="32%" alt="03 How it works: Pipeline · flows · Free P2P"></picture></a>
 <br>
-<a href="#platforms"><img src="docs/readme/nav/04.svg" width="32%" alt="04 Platforms: Five builds, side by side"></a>
-<a href="#project-status"><img src="docs/readme/nav/05.svg" width="32%" alt="05 Status: Shipped · beta · roadmap"></a>
-<a href="#architecture"><img src="docs/readme/nav/06.svg" width="32%" alt="06 Architecture: Layers · engines · backend"></a>
+<a href="#platforms"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ish4ra/Orvix/develop/docs/readme/nav-phone/04.svg"><img src="docs/readme/nav/04.svg" width="32%" alt="04 Platforms: Five builds, side by side"></picture></a>
+<a href="#project-status"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ish4ra/Orvix/develop/docs/readme/nav-phone/05.svg"><img src="docs/readme/nav/05.svg" width="32%" alt="05 Status: Shipped · beta · roadmap"></picture></a>
+<a href="#architecture"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ish4ra/Orvix/develop/docs/readme/nav-phone/06.svg"><img src="docs/readme/nav/06.svg" width="32%" alt="06 Architecture: Layers · engines · backend"></picture></a>
 <br>
-<a href="#for-developers"><img src="docs/readme/nav/07.svg" width="32%" alt="07 Developers: Build · validate · release"></a>
-<a href="#trust-privacy-and-licensing"><img src="docs/readme/nav/08.svg" width="32%" alt="08 Trust: Privacy · security · license"></a>
-<a href="#community-and-support"><img src="docs/readme/nav/09.svg" width="32%" alt="09 Support: Community and support"></a>
+<a href="#for-developers"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ish4ra/Orvix/develop/docs/readme/nav-phone/07.svg"><img src="docs/readme/nav/07.svg" width="32%" alt="07 Developers: Build · validate · release"></picture></a>
+<a href="#trust-privacy-and-licensing"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ish4ra/Orvix/develop/docs/readme/nav-phone/08.svg"><img src="docs/readme/nav/08.svg" width="32%" alt="08 Trust: Privacy · security · license"></picture></a>
+<a href="#community-and-support"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/ish4ra/Orvix/develop/docs/readme/nav-phone/09.svg"><img src="docs/readme/nav/09.svg" width="32%" alt="09 Support: Community and support"></picture></a>
 </p>
 
 <br><br>
