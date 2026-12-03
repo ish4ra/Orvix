@@ -90,7 +90,8 @@ The security boundary is the `orvix-admin` Edge Function, not the page.
 - **Owner only.** `index.ts` fixes the owner's Supabase user id. The handler
   (`http/handler.ts`) extracts the bearer token and calls
   `auth.getUser(token)`; anything other than the owner gets `403` before the
-  request body is parsed or any data is read. No token: `401`.
+  request body is parsed or any data is read. A missing, invalid or expired
+  token is also `403`; the function never answers `401` itself.
 - **No secret reaches the browser.** The page carries only the publishable
   key (the same public key the app ships), which lets it sign in. The
   function reads the database with the service role key from its own
@@ -166,7 +167,7 @@ Responses:
 | 200 | Any answer, including sections that failed (their `status` says so). |
 | 302 | `GET` (a browser opening the function URL) → the public Orvix page. |
 | 400 | `Unknown action` (also V1's `dashboard`), or `Invalid parameters: …`. |
-| 401 / 403 | No valid token / not the owner. |
+| 403 | No token, an invalid or expired token, or not the owner (`Not authorized for Orvix Control Center`). |
 | 500 | `Control Center data unavailable` (unexpected failure; details only in the function log). |
 
 ### Section status
@@ -306,7 +307,7 @@ Failure handling on the page:
 
 | Failure | Shown |
 |---|---|
-| No session / 401 | Back to sign-in, "Your session has ended". |
+| No session, or a 401 from the Supabase gateway | Back to sign-in, "Your session has ended". |
 | 403 | Signed out, "This account is not authorized". |
 | 400 Unknown action or contract mismatch | "Backend out of date": deploy matching versions. |
 | 400 Invalid parameters | The reason and a link that resets the filters. |
@@ -326,7 +327,7 @@ always with a label. Every chart has the same numbers in a table nearby.
 |---|---|---|
 | SQL | Every `orvix_cc_*` function against `fixture.sql` with hand-computed expectations: windows and day boundaries, sessions crossing midnight, 24 h cap, future rows, duplicates, unknown platform/country/version, filters, pagination, grants. Re-applying the migration is checked to be harmless. | `supabase/tests/control_center/run.sh postgresql://…/scratch` |
 | SQL → TS contract | `export_fixtures.sh` writes the real function outputs to `supabase/functions/orvix-admin/fixtures/rpc/`; the TypeScript tests read them. | `supabase/tests/control_center/export_fixtures.sh postgresql://…/scratch` |
-| Edge Function | Every action on the fixtures (numbers match the hand-computed values), parameter validation, owner/403/401, unknown action, partial and total failures, migration missing, timeouts, GitHub failures and rate limits, stale telemetry, clock skew, device naming, asset classification, version ordering. | `deno test --allow-read --no-remote supabase/functions/orvix-admin/` |
+| Edge Function | Every action on the fixtures (numbers match the hand-computed values), parameter validation, owner check (403 without a valid owner token), unknown action, partial and total failures, migration missing, timeouts, GitHub failures and rate limits, stale telemetry, clock skew, device naming, asset classification, version ordering. | `deno test --allow-read --no-remote supabase/functions/orvix-admin/` |
 | Page (static) | CSP, same-origin scripts and styles, SRI, relative module imports only, no HTML injection APIs, no secrets. | `deno test --allow-read --no-remote control-center/` |
 | Page (logic) | Formatting, routing, filter sanitizing, metric state (failure is never zero), API error kinds, cache behaviour. | same |
 | Page (browser) | The real page in Chromium against responses built by the real `runAction` on the fixtures: sign-in, wrong password, network failure, 401, 403, server error and retry, outdated backend, contract mismatch, malformed answer, partial and unavailable data, every view, filters, drill-down, detail views, phone width without horizontal scroll, missing vendor files; any request to another host fails the test. | `node control-center/e2e/control_center_e2e.cjs` |
