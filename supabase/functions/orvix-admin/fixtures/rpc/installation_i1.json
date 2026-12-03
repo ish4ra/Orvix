@@ -1,0 +1,119 @@
+{
+    "errors": [
+        {
+            "id": 1,
+            "fatal": false,
+            "message": "Playback failed for id 123",
+            "platform": "Android TV",
+            "error_type": "PlatformException",
+            "session_id": "20000000-0000-4000-8000-000000000001",
+            "app_version": "0.7.10-beta.4",
+            "fingerprint": "db4ce872950e",
+            "occurred_at": "2026-10-21T11:00:00+00:00"
+        }
+    ],
+    "events": [
+        {
+            "id": 2,
+            "event_name": "app_resumed",
+            "properties": {
+            },
+            "session_id": "20000000-0000-4000-8000-000000000001",
+            "occurred_at": "2026-10-21T10:00:00+00:00",
+            "event_category": "app"
+        },
+        {
+            "id": 1,
+            "event_name": "app_resumed",
+            "properties": {
+            },
+            "session_id": "20000000-0000-4000-8000-000000000001",
+            "occurred_at": "2026-10-21T11:00:00+00:00",
+            "event_category": "app"
+        }
+    ],
+    "totals": {
+        "errors": 1,
+        "events": 2,
+        "sessions": 3
+    },
+    "accounts": [
+        {
+            "last_at": "2026-10-21T11:59:30+00:00",
+            "user_id": "10000000-0000-4000-8000-000000000001",
+            "currently_linked": true
+        }
+    ],
+    "sessions": [
+        {
+            "country": "LK",
+            "user_id": "10000000-0000-4000-8000-000000000001",
+            "ended_at": null,
+            "platform": "Android TV",
+            "session_id": "20000000-0000-4000-8000-000000000001",
+            "started_at": "2026-10-21T11:45:00+00:00",
+            "app_version": "0.7.10-beta.4",
+            "build_number": "4230",
+            "is_foreground": true,
+            "duration_seconds": 870,
+            "last_heartbeat_at": "2026-10-21T11:59:30+00:00"
+        },
+        {
+            "country": "LK",
+            "user_id": "10000000-0000-4000-8000-000000000001",
+            "ended_at": null,
+            "platform": "Android TV",
+            "session_id": "20000000-0000-4000-8000-000000000009",
+            "started_at": "2026-10-21T11:40:00+00:00",
+            "app_version": "0.7.10-beta.4",
+            "build_number": "4230",
+            "is_foreground": false,
+            "duration_seconds": 600,
+            "last_heartbeat_at": "2026-10-21T11:50:00+00:00"
+        },
+        {
+            "country": "LK",
+            "user_id": "10000000-0000-4000-8000-000000000001",
+            "ended_at": "2026-10-19T12:30:00+00:00",
+            "platform": "Android TV",
+            "session_id": "20000000-0000-4000-8000-000000000006",
+            "started_at": "2026-10-19T12:00:00+00:00",
+            "app_version": "0.7.9",
+            "build_number": "4223",
+            "is_foreground": true,
+            "duration_seconds": 1800,
+            "last_heartbeat_at": "2026-10-19T12:30:00+00:00"
+        }
+    ],
+    "versions": [
+        {
+            "version": "0.7.10-beta.4",
+            "sessions": 2,
+            "last_seen_at": "2026-10-21T11:59:30+00:00",
+            "first_seen_at": "2026-10-21T11:40:00+00:00"
+        },
+        {
+            "version": "0.7.9",
+            "sessions": 1,
+            "last_seen_at": "2026-10-19T12:30:00+00:00",
+            "first_seen_at": "2026-10-19T12:00:00+00:00"
+        }
+    ],
+    "installation": {
+        "is_tv": true,
+        "locale": "si-LK",
+        "country": "LK",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "platform": "Android TV",
+        "os_version": "9",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "TV",
+        "build_number": "4230",
+        "device_model": "MIBOX4",
+        "last_seen_at": "2026-10-21T11:59:30+00:00",
+        "platform_raw": "Android TV",
+        "first_seen_at": "2026-09-11T12:00:00+00:00",
+        "installation_id": "00000000-0000-4000-8000-000000000001",
+        "device_manufacturer": "Xiaomi"
+    }
+}

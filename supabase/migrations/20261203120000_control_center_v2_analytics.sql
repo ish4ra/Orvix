@@ -878,8 +878,9 @@ begin
 end;
 $$;
 
--- One error with its (redacted) stack trace.
-create or replace function public.orvix_cc_error(p_id bigint)
+-- One error with its (redacted) stack trace. p_now is unused; it keeps the
+-- calling convention uniform.
+create or replace function public.orvix_cc_error(p_now timestamptz, p_id bigint)
 returns jsonb
 language sql
 stable

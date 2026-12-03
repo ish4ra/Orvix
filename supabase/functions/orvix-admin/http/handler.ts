@@ -1,6 +1,12 @@
 // Request handling for the orvix-admin Edge Function. Auth and data loading
 // are injected so the access rules can be tested without a project;
 // index.ts wires in the real clients.
+//
+// The owner check runs before the body is even parsed: a request without
+// the owner's valid access token learns nothing beyond "403".
+
+import { UnknownActionError } from "../actions.ts";
+import { ParamError } from "./params.ts";
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -16,7 +22,9 @@ export interface AdminDeps {
   /// True only for the Control Center owner. Must return false (not throw)
   /// for a missing, invalid or expired token.
   isOwner(accessToken: string): Promise<boolean>;
-  loadDashboard(): Promise<unknown>;
+  /// Runs one Control Center action. Throws ParamError for bad parameters
+  /// and UnknownActionError for an unknown action.
+  runAction(action: string, params: unknown): Promise<unknown>;
   /// Receives fixed messages only, never tokens or request data.
   log(message: string, error?: unknown): void;
 }
@@ -66,18 +74,22 @@ export async function handleAdminRequest(req: Request, deps: AdminDeps): Promise
   }
   if (!owner) return json({ error: "Not authorized for Orvix Control Center" }, 403);
 
-  let body: Record<string, unknown> = {};
+  let body: Record<string, unknown>;
   try {
     body = await req.json();
   } catch {
     return json({ error: "Invalid JSON" }, 400);
   }
-  if (body?.action !== "dashboard") return json({ error: "Unknown action" }, 400);
+  if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.action !== "string") {
+    return json({ error: "Unknown action" }, 400);
+  }
 
   try {
-    return json(await deps.loadDashboard());
+    return json(await deps.runAction(body.action, body.params));
   } catch (error) {
-    deps.log("orvix admin dashboard failed", error);
-    return json({ error: "Dashboard data unavailable" }, 500);
+    if (error instanceof UnknownActionError) return json({ error: "Unknown action" }, 400);
+    if (error instanceof ParamError) return json({ error: `Invalid parameters: ${error.message}` }, 400);
+    deps.log("orvix admin action failed", error);
+    return json({ error: "Control Center data unavailable" }, 500);
   }
 }

@@ -1,6 +1,6 @@
-// One place that decides which Orvix product a telemetry row or a release
-// asset belongs to. Unknown values stay "Unknown"/"Other"; they are never
-// folded into a real platform.
+// Which Orvix product a GitHub release asset belongs to. Unknown files stay
+// "Other"; they are never folded into a real platform. Telemetry platform
+// labels are normalized in the database (orvix_cc_platform), not here.
 
 export const PLATFORMS = [
   "Android Mobile",
@@ -13,43 +13,6 @@ export const PLATFORMS = [
 export type Platform = typeof PLATFORMS[number];
 export type TelemetryPlatform = Platform | "Linux" | "Unknown";
 export type AssetPlatform = Platform | "Other";
-
-// Every client since telemetry was added (#57) reports one of these exact
-// labels from OrvixTelemetryService._platformName(). The alias keys only
-// tolerate case, spacing and punctuation differences.
-const telemetryAliases: Record<string, TelemetryPlatform> = {
-  androidmobile: "Android Mobile",
-  androidtv: "Android TV",
-  windows: "Windows",
-  macos: "macOS",
-  ios: "iOS",
-  linux: "Linux",
-};
-
-/// Normalizes the build platform a client reported.
-///
-/// The platform is the Orvix *build* that is running (the TV APK reports
-/// "Android TV" through the ORVIX_TV dart-define), not the hardware. A bare
-/// "android" is ambiguous and stays Unknown rather than being guessed.
-export function normalizePlatform(value: unknown): TelemetryPlatform {
-  if (typeof value !== "string") return "Unknown";
-  const key = value.toLowerCase().replace(/[^a-z]/g, "");
-  return telemetryAliases[key] ?? "Unknown";
-}
-
-/// True when the build and the hardware disagree: the mobile APK running on
-/// a leanback (TV) device, or the TV APK on a phone. Counted as a diagnostic,
-/// never used to reassign the platform.
-export function isFormFactorMismatch(
-  platform: unknown,
-  deviceType: unknown,
-): boolean {
-  const normalized = normalizePlatform(platform);
-  const type = typeof deviceType === "string" ? deviceType.trim().toLowerCase() : "";
-  if (normalized === "Android Mobile") return type === "tv";
-  if (normalized === "Android TV") return type === "mobile";
-  return false;
-}
 
 export type AssetKind = "app" | "component" | "metadata";
 

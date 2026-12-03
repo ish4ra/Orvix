@@ -1,0 +1,248 @@
+{
+    "daily": [
+        {
+            "day": "2026-09-22",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-09-23",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-09-24",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-09-25",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-09-26",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-09-27",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-09-28",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-09-29",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-09-30",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-01",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 1,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-02",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-03",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-04",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-05",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-06",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-07",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-08",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-09",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-10",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-11",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 2,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-12",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-13",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-14",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-15",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-16",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-17",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 1,
+            "active_installations": 0
+        },
+        {
+            "day": "2026-10-18",
+            "errors": 0,
+            "sessions_started": 2,
+            "new_installations": 0,
+            "active_installations": 2
+        },
+        {
+            "day": "2026-10-19",
+            "errors": 1,
+            "sessions_started": 2,
+            "new_installations": 0,
+            "active_installations": 3
+        },
+        {
+            "day": "2026-10-20",
+            "errors": 0,
+            "sessions_started": 0,
+            "new_installations": 0,
+            "active_installations": 1
+        },
+        {
+            "day": "2026-10-21",
+            "errors": 2,
+            "sessions_started": 5,
+            "new_installations": 1,
+            "active_installations": 3
+        }
+    ],
+    "windows": {
+        "now": "2026-10-21T12:00:00+00:00",
+        "active_5m_from": "2026-10-21T11:55:00+00:00",
+        "active_7d_from": "2026-10-14T12:00:00+00:00",
+        "daily_timezone": "UTC",
+        "active_24h_from": "2026-10-20T12:00:00+00:00",
+        "active_30d_from": "2026-09-21T12:00:00+00:00",
+        "daily_first_day": "2026-09-22"
+    },
+    "active_5m": 2,
+    "active_7d": 5,
+    "active_24h": 4,
+    "active_30d": 6,
+    "errors_30d": 3,
+    "sessions_30d": 9,
+    "session_stats": {
+        "sessions": 9,
+        "avg_seconds": 11203,
+        "p90_seconds": 23040,
+        "median_seconds": 870,
+        "capped_sessions": 1,
+        "ended_explicitly": 2,
+        "future_timestamps": 1,
+        "single_message_sessions": 1
+    },
+    "sessions_total": 11,
+    "online_sessions": 2,
+    "fatal_errors_30d": 1,
+    "installations_total": 7,
+    "new_installations_7d": 2,
+    "online_installations": 2,
+    "new_installations_24h": 1,
+    "new_installations_30d": 5,
+    "signed_in_accounts_30d": 2
+}

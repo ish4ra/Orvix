@@ -1,6 +1,6 @@
 // deno test --allow-read supabase/functions/orvix-admin/
 import { compareVersions, isPrereleaseVersion, parseVersion, versionKey } from "./versions.ts";
-import { assert, assertEquals } from "./test_assert.ts";
+import { assert, assertEquals } from "../test_assert.ts";
 
 Deno.test("prerelease numbers order numerically, not lexically", () => {
   const shuffled = ["0.7.10-beta.100", "0.7.10-beta.9", "0.7.10-beta.999", "0.7.10-beta.10", "0.7.10-beta.99"];

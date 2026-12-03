@@ -1,32 +1,6 @@
 // deno test --allow-read supabase/functions/orvix-admin/
-import { classifyReleaseAsset, isFormFactorMismatch, normalizePlatform } from "./platforms.ts";
-import { assertEquals } from "./test_assert.ts";
-
-Deno.test("telemetry platform labels from every client version normalize exactly", () => {
-  assertEquals(normalizePlatform("Android TV"), "Android TV");
-  assertEquals(normalizePlatform("Android Mobile"), "Android Mobile");
-  assertEquals(normalizePlatform("Windows"), "Windows");
-  assertEquals(normalizePlatform("macOS"), "macOS");
-  assertEquals(normalizePlatform("iOS"), "iOS");
-  assertEquals(normalizePlatform("Linux"), "Linux");
-  assertEquals(normalizePlatform(" android_tv "), "Android TV");
-  assertEquals(normalizePlatform("MACOS"), "macOS");
-});
-
-Deno.test("ambiguous or invalid platforms stay Unknown", () => {
-  for (const value of ["android", "Android", "fuchsia", "", "TV", null, undefined, 7, "windows phone"]) {
-    assertEquals(normalizePlatform(value), "Unknown", String(value));
-  }
-});
-
-Deno.test("build/hardware mismatch is detected but never reassigns", () => {
-  assertEquals(isFormFactorMismatch("Android Mobile", "TV"), true);
-  assertEquals(isFormFactorMismatch("Android TV", "Mobile"), true);
-  assertEquals(isFormFactorMismatch("Android TV", "TV"), false);
-  assertEquals(isFormFactorMismatch("Android Mobile", "Mobile"), false);
-  assertEquals(isFormFactorMismatch("Windows", "TV"), false);
-  assertEquals(normalizePlatform("Android Mobile"), "Android Mobile");
-});
+import { classifyReleaseAsset } from "./assets.ts";
+import { assertEquals } from "../test_assert.ts";
 
 const cases: [string, string, string, string][] = [
   ["Orvix-v0.7.10-beta.4-Android-Mobile.apk", "Android Mobile", "Universal APK", "app"],

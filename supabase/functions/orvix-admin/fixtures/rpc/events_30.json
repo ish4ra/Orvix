@@ -1,0 +1,18 @@
+{
+    "events": 4,
+    "by_name": [
+        {
+            "events": 3,
+            "category": "app",
+            "event_name": "app_resumed",
+            "installations": 2
+        },
+        {
+            "events": 1,
+            "category": "account",
+            "event_name": "auth_signed_in",
+            "installations": 1
+        }
+    ],
+    "window_days": 30
+}

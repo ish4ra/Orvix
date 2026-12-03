@@ -233,7 +233,7 @@ select pg_temp.check('recent errors newest first, no stack',
   (select jsonb_agg(jsonb_build_array(r->'error_type', r->'has_stack', r ? 'stack')) from r_errors, jsonb_array_elements(v->'recent') r),
   '[["StateError", true, false], ["PlatformException", false, false], ["PlatformException", true, false]]');
 select pg_temp.check('error detail carries the stack',
-  (select public.orvix_cc_error(id)->'stack' from public.orvix_analytics_errors where error_type = 'StateError'),
+  (select public.orvix_cc_error(pg_temp.now(), id)->'stack' from public.orvix_analytics_errors where error_type = 'StateError'),
   '"at main.dart:1"');
 
 -- Health.

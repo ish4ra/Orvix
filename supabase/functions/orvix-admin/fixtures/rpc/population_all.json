@@ -1,0 +1,186 @@
+{
+    "from": null,
+    "quality": {
+        "missing_version": 1,
+        "unknown_country": 2,
+        "future_last_seen": 0,
+        "unknown_platform": 1,
+        "form_factor_mismatch": 1,
+        "tv_flag_inconsistent": 0,
+        "android_without_model": 1,
+        "unknown_platform_labels": [
+            "android"
+        ]
+    },
+    "by_device": [
+        {
+            "model": null,
+            "platform": "Android Mobile",
+            "device_type": "TV",
+            "manufacturer": "Google",
+            "installations": 1
+        },
+        {
+            "model": "SM-S928B",
+            "platform": "Android Mobile",
+            "device_type": "Mobile",
+            "manufacturer": "samsung",
+            "installations": 1
+        },
+        {
+            "model": "MIBOX4",
+            "platform": "Android TV",
+            "device_type": "TV",
+            "manufacturer": "Xiaomi",
+            "installations": 1
+        },
+        {
+            "model": null,
+            "platform": "Linux",
+            "device_type": "Desktop",
+            "manufacturer": null,
+            "installations": 1
+        },
+        {
+            "model": null,
+            "platform": "Unknown",
+            "device_type": null,
+            "manufacturer": null,
+            "installations": 1
+        },
+        {
+            "model": null,
+            "platform": "Windows",
+            "device_type": "Desktop",
+            "manufacturer": null,
+            "installations": 1
+        },
+        {
+            "model": null,
+            "platform": "macOS",
+            "device_type": "Desktop",
+            "manufacturer": null,
+            "installations": 1
+        }
+    ],
+    "by_locale": [
+        {
+            "locale": "en-US",
+            "installations": 2
+        },
+        {
+            "locale": "de-DE",
+            "installations": 1
+        },
+        {
+            "locale": "en-GB",
+            "installations": 1
+        },
+        {
+            "locale": "en-LK",
+            "installations": 1
+        },
+        {
+            "locale": "si-LK",
+            "installations": 1
+        },
+        {
+            "locale": null,
+            "installations": 1
+        }
+    ],
+    "by_country": [
+        {
+            "country": "LK",
+            "installations": 2
+        },
+        {
+            "country": null,
+            "installations": 2
+        },
+        {
+            "country": "DE",
+            "installations": 1
+        },
+        {
+            "country": "GB",
+            "installations": 1
+        },
+        {
+            "country": "US",
+            "installations": 1
+        }
+    ],
+    "by_platform": [
+        {
+            "tv_flag": 0,
+            "platform": "Android Mobile",
+            "installations": 2
+        },
+        {
+            "tv_flag": 1,
+            "platform": "Android TV",
+            "installations": 1
+        },
+        {
+            "tv_flag": 0,
+            "platform": "Linux",
+            "installations": 1
+        },
+        {
+            "tv_flag": 0,
+            "platform": "Unknown",
+            "installations": 1
+        },
+        {
+            "tv_flag": 0,
+            "platform": "Windows",
+            "installations": 1
+        },
+        {
+            "tv_flag": 0,
+            "platform": "macOS",
+            "installations": 1
+        }
+    ],
+    "window_days": null,
+    "installations": 7,
+    "by_version_platform": [
+        {
+            "version": "0.7.10-beta.4",
+            "platform": "Android Mobile",
+            "installations": 1
+        },
+        {
+            "version": "0.7.10-beta.4",
+            "platform": "Android TV",
+            "installations": 1
+        },
+        {
+            "version": "0.7.10-beta.4",
+            "platform": "macOS",
+            "installations": 1
+        },
+        {
+            "version": "0.7.9",
+            "platform": "Android Mobile",
+            "installations": 1
+        },
+        {
+            "version": "0.7.9",
+            "platform": "Windows",
+            "installations": 1
+        },
+        {
+            "version": "0.8.0-beta.1",
+            "platform": "Linux",
+            "installations": 1
+        },
+        {
+            "version": null,
+            "platform": "Unknown",
+            "installations": 1
+        }
+    ],
+    "signed_in_installations": 3
+}
