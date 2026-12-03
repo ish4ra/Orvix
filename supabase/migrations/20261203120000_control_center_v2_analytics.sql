@@ -124,11 +124,18 @@ as $$
   select jsonb_build_object(
     'contract', 1,
     'db_now', now(),
+    -- Newest row at or before now (plus the usual 2 minutes of skew): a
+    -- future-dated row is counted in future_rows and must not make stopped
+    -- telemetry look fresh.
     'latest', jsonb_build_object(
-      'installation_seen_at', (select max(last_seen_at) from public.orvix_analytics_installations),
-      'session_heartbeat_at', (select max(last_heartbeat_at) from public.orvix_analytics_sessions),
-      'event_at', (select max(occurred_at) from public.orvix_analytics_events),
-      'error_at', (select max(occurred_at) from public.orvix_analytics_errors)
+      'installation_seen_at', (select max(last_seen_at) from public.orvix_analytics_installations
+                               where last_seen_at <= p_now + interval '2 minutes'),
+      'session_heartbeat_at', (select max(last_heartbeat_at) from public.orvix_analytics_sessions
+                               where last_heartbeat_at <= p_now + interval '2 minutes'),
+      'event_at', (select max(occurred_at) from public.orvix_analytics_events
+                   where occurred_at <= p_now + interval '2 minutes'),
+      'error_at', (select max(occurred_at) from public.orvix_analytics_errors
+                   where occurred_at <= p_now + interval '2 minutes')
     ),
     'future_rows', jsonb_build_object(
       'installations', (select count(*) from public.orvix_analytics_installations

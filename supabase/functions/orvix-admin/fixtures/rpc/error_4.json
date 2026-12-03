@@ -1,0 +1,14 @@
+{
+    "id": 4,
+    "fatal": true,
+    "stack": "at main.dart:1",
+    "message": "Bad state: x",
+    "user_id": null,
+    "platform": "macOS",
+    "error_type": "StateError",
+    "session_id": null,
+    "app_version": "0.7.10-beta.4",
+    "fingerprint": "da8b66b47866",
+    "occurred_at": "2026-10-21T11:50:00+00:00",
+    "installation_id": "00000000-0000-4000-8000-000000000006"
+}

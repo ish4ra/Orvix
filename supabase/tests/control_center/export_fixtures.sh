@@ -19,7 +19,8 @@ mkdir -p "$out"
 
 now="timestamptz '2026-10-21 12:00:00+00'"
 calls=(
-  "health|public.orvix_cc_health($now)"
+  # db_now is the real database clock; pin it so the fixture is stable.
+  "health|public.orvix_cc_health($now) || jsonb_build_object('db_now', $now)"
   "activity|public.orvix_cc_activity($now)"
   "population_30|public.orvix_cc_population($now, 30)"
   "population_all|public.orvix_cc_population($now, null)"
@@ -30,6 +31,7 @@ calls=(
   "account_links|public.orvix_cc_account_links($now)"
   "events_30|public.orvix_cc_events($now, 30)"
   "errors_30|public.orvix_cc_errors($now, 30, '{}', 100)"
+  "error_4|public.orvix_cc_error($now, 4)"
 )
 
 for call in "${calls[@]}"; do

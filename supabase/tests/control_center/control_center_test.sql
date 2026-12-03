@@ -236,7 +236,11 @@ select pg_temp.check('error detail carries the stack',
   (select public.orvix_cc_error(pg_temp.now(), id)->'stack' from public.orvix_analytics_errors where error_type = 'StateError'),
   '"at main.dart:1"');
 
--- Health.
+-- Health. The future-dated heartbeat (s8, +1 hour) is counted in
+-- future_rows but is not the latest heartbeat; s1's is (-30 seconds).
+select pg_temp.check('health: latest ignores future rows',
+  (select v->'latest'->'session_heartbeat_at' from (select public.orvix_cc_health(pg_temp.now()) as v) x),
+  to_jsonb(pg_temp.t('-30 seconds')));
 select pg_temp.check('health',
   (select jsonb_build_array(v->'contract', v->'future_rows', v->'latest'->'error_at')
    from (select public.orvix_cc_health(pg_temp.now()) as v) x),
