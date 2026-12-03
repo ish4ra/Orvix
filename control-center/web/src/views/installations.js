@@ -90,6 +90,7 @@ function list({ sections: s, query, go, now, navigate }) {
               { label: "Device", cell: (r) => deviceCell(r.device) },
               { label: "Version", cell: (r) => versionCell(r.app_version, r.build_number) },
               { label: "Country", cell: (r) => countryCell(r.country) },
+              { label: "Locale", cell: (r) => r.locale ?? "—" },
               { label: "Account", cell: accountCell },
               { label: "Sessions", num: true, cell: (r) => num(r.sessions_total ?? null) },
             ],

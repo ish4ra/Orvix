@@ -58,7 +58,7 @@ function accountCard(a, now, open) {
         h("span", { title: "Installations with a signed-in session in 30 days" }, `${num(a.installations_active_30d)} active`),
         h("span", { class: "muted" }, a.last_active_at ? `last active ${seen(a.last_active_at, now).textContent}` : "never active"),
       ),
-      latest ? h("span", { class: "muted account-latest" }, `${latest.platform ?? "Unknown"} · ${latest.device ?? "Unknown device"} · ${latest.app_version ?? "unknown version"}`) : null,
+      latest ? h("span", { class: "muted account-latest" }, `${latest.platform ?? "Unknown"} · ${latest.device ?? "Unknown device"} · ${latest.app_version ?? "unknown version"} · ${country(latest.country)}`) : null,
     ),
     h("div", { class: "account-body" },
       h("dl", { class: "kv compact" },

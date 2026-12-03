@@ -3,7 +3,7 @@
 // Usage: deno run --allow-read control-center/e2e/payload.ts > payloads.json
 //
 // Output: { "<action>|<params json>": ActionResponse, ... } plus failure
-// variants used by dashboard_e2e.cjs.
+// variants used by control_center_e2e.cjs.
 
 import { Loaders, runAction } from "../../supabase/functions/orvix-admin/actions.ts";
 import { RequestContext, StoreError } from "../../supabase/functions/orvix-admin/data/store.ts";

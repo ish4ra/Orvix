@@ -19,7 +19,7 @@ export const overview = {
         kpi({ label: "Online now", value: d.online?.installations, section: a, emphasis: true, href: href("live"),
           help: "Installations with the app in the foreground and a heartbeat in the last 3 minutes.",
           hint: d.online ? `${num(d.online.sessions)} foreground sessions` : null }),
-        kpi({ label: "Active 24 h", value: d.active?.h24, section: a, help: "Installations with a session in the rolling last 24 hours." }),
+        kpi({ label: "Active 24 h", value: d.active?.h24, section: a, help: "Installations that sent any telemetry in the rolling last 24 hours (not the calendar day)." }),
         kpi({ label: "Active 7 days", value: d.active?.d7, section: a }),
         kpi({ label: "Active 30 days", value: d.active?.d30, section: a, href: href("installations", { active_days: 30 }) }),
         kpi({ label: "New 7 days", value: d.new_installations?.d7, section: a, help: "Installations first seen in the last 7 days. A reinstall or cleared app data counts as new." }),

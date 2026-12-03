@@ -21,7 +21,7 @@ export const live = {
         kpi({ label: "Lost", value: c.lost, section, help: SESSION_STATES.lost.help }),
         kpi({ label: "Ended", value: c.ended, section, help: SESSION_STATES.ended.help }),
         kpi({ label: "Active 5 min", value: usable(s.activity) ? s.activity.data.active.m5 : null, section: s.activity,
-          help: "Installations with any session activity in the last 5 minutes, foreground or not." }),
+          help: "Installations that sent any telemetry in the last 5 minutes, on screen or not." }),
       ),
       panel({
         title: "Sessions in the last 30 minutes",
