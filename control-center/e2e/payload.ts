@@ -1,47 +1,47 @@
-// Prints a realistic dashboard payload (built by the real buildDashboard)
-// for dashboard_e2e.cjs. Usage: deno run --allow-read e2e/payload.ts
-import { buildDashboard } from "../dashboard.ts";
+// Prints the real Control Center API responses for the page tests: every
+// action run by the real runAction against the shared database fixtures.
+// Usage: deno run --allow-read control-center/e2e/payload.ts > payloads.json
+//
+// Output: { "<action>|<params json>": ActionResponse, ... } plus failure
+// variants used by dashboard_e2e.cjs.
 
-const fixture = JSON.parse(
-  await Deno.readTextFile(new URL("../fixtures/github_releases.json", import.meta.url)),
-);
-const now = Date.now();
-const ago = (s: number) => new Date(now - s * 1000).toISOString();
-const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const platforms = ["Android Mobile", "Android TV", "Windows", "macOS", "iOS"];
-const installations = Array.from({ length: 12 }, (_, i) => ({
-  installation_id: id(i),
-  user_id: i === 0 ? "u1" : null,
-  platform: platforms[i % 5],
-  device_type: i % 5 === 1 ? "TV" : "Mobile",
-  country_code: [null, "LK", "US"][i % 3],
-  app_version: ["0.7.9", "0.7.10-beta.4"][i % 2],
-  last_seen_at: ago(i * 600),
-}));
-const sessions = installations.map((row, i) => ({
-  session_id: `s${i}`,
-  installation_id: row.installation_id,
-  started_at: ago(i * 600 + 300),
-  last_heartbeat_at: ago(i * 600),
-}));
+import { Loaders, runAction } from "../../supabase/functions/orvix-admin/actions.ts";
+import { RequestContext, StoreError } from "../../supabase/functions/orvix-admin/data/store.ts";
+import { FixtureStore, github, id, NOW } from "../../supabase/functions/orvix-admin/test_fixtures.ts";
 
-console.log(JSON.stringify(buildDashboard({
-  now,
-  counts: {
-    installations_total: 30, active_5m: 1, active_24h: 12, active_7d: 12, active_30d: 12,
-    sessions_30d: 12, sessions_total: 80, errors_30d: 0,
-  },
-  latestTelemetryAt: { ok: true, value: ago(10) },
-  onlineSessions: {
-    ok: true,
-    value: [{ ...sessions[0], user_id: "u1", is_foreground: true, ended_at: null, platform: "Android TV", app_version: "0.7.10-beta.4" }],
-  },
-  activeInstallations: { ok: true, value: installations },
-  sessions30d: { ok: true, value: sessions },
-  recentInstallations: { ok: true, value: installations },
-  events30d: { ok: true, value: [{ event_name: "app_resumed" }] },
-  recentErrors: { ok: true, value: [] },
-  users: { ok: true, value: [{ id: "u1", email: "owner@example.com", user_metadata: { display_name: "Owner" } }] },
-  versionSessions: { ok: true, value: sessions.map((s, i) => ({ ...s, platform: platforms[i % 5], app_version: installations[i].app_version })) },
-  github: { ok: true, releases: fixture, fetched_at: ago(60), pages: 1, truncated: false, error: null, source: "live", last_error: null },
-})));
+type Setup = (s: FixtureStore) => void;
+const out: Record<string, unknown> = {};
+
+async function add(key: string, action: string, params: Record<string, unknown>, setup: Setup = () => {}, githubOk = true) {
+  const store = new FixtureStore();
+  setup(store);
+  const gh = githubOk ? github() : github({
+    ok: false,
+    releases: [],
+    error: { code: "rate_limited", message: "GitHub rate limit reached", http_status: 403, rate_limit_reset_at: null },
+  });
+  const loaders = new Loaders(new RequestContext(store, NOW), () => Promise.resolve(gh));
+  out[key] = await runAction(action, params, loaders);
+}
+
+const fail = (...fns: string[]): Setup => (s) => {
+  for (const fn of fns) s.failures.set(fn, new StoreError("migration_missing", fn));
+};
+
+for (const action of ["overview", "live", "versions", "releases", "accounts", "health"]) await add(action, action, {});
+for (const days of [1, 7, 30, 90, "all"]) await add(`audience:${days}`, "audience", { days });
+for (const days of [7, 30, 90]) await add(`usage:${days}`, "usage", { days });
+await add("reliability", "reliability", { days: 30 });
+await add("installations", "installations", {});
+await add("installation", "installation", { id: id(1) });
+await add("installation:missing", "installation", { id: id(9) }, (s) => s.overrides.set("orvix_cc_installation", null));
+await add("error", "error", { id: 4 });
+// Failure variants.
+await add("overview:partial", "overview", {}, fail("orvix_cc_versions"), false);
+await add("overview:unavailable", "overview", {}, (s) => {
+  fail("orvix_cc_activity", "orvix_cc_population", "orvix_cc_versions", "orvix_cc_errors", "orvix_cc_account_links", "orvix_cc_health")(s);
+  s.userFailure = new StoreError("query_failed", "auth");
+}, false);
+await add("releases:github_down", "releases", {}, () => {}, false);
+
+console.log(JSON.stringify({ now: NOW, responses: out }));
