@@ -1,0 +1,156 @@
+<!doctype html>
+<!--
+  Orvix README hero scene.
+  Rendered frame-by-frame by render_raster.js into docs/readme/hero.webp
+  (animated) and docs/readme/hero-still.webp (reduced-motion fallback).
+  The logo lockup is a crop of assets/branding/tv_banner.png, scaled
+  uniformly and never redrawn.
+  Every animation duration divides the 6 s loop so the WebP loops seamlessly.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --lime:#B9FF45; --lime2:#CBFF75; --ink:#F1F7E6; --muted:#A7B79C; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 860px; background: #020402; overflow: hidden; }
+  .stage { position: relative; width: 1600px; height: 860px; overflow: hidden;
+           background: radial-gradient(120% 90% at 50% 38%, #0A1408 0%, #040804 48%, #010201 100%); }
+
+  /* aurora ribbons echoing the ribbon mark */
+  .aur { position: absolute; border-radius: 50%; filter: blur(70px); opacity: .55; mix-blend-mode: screen; }
+  .a1 { width: 900px; height: 360px; left: -220px; top: 520px; background: radial-gradient(closest-side, #6FB31A, transparent);
+        animation: drift1 6s ease-in-out infinite; }
+  .a2 { width: 760px; height: 320px; right: -200px; top: -120px; background: radial-gradient(closest-side, #8BD12A, transparent);
+        animation: drift2 6s ease-in-out infinite; }
+  .a3 { width: 620px; height: 260px; left: 520px; top: 610px; background: radial-gradient(closest-side, #2F5C0C, transparent);
+        animation: drift1 6s ease-in-out infinite reverse; opacity: .7; }
+  @keyframes drift1 { 0%,100% { transform: translate(0,0) rotate(-8deg); } 50% { transform: translate(60px,-24px) rotate(-3deg); } }
+  @keyframes drift2 { 0%,100% { transform: translate(0,0) rotate(10deg); } 50% { transform: translate(-50px,30px) rotate(4deg); } }
+
+  /* the banner's signature arcs */
+  .ring { position: absolute; border-radius: 50%; border: 2px solid rgba(185,255,69,.28);
+          box-shadow: 0 0 40px rgba(185,255,69,.18), inset 0 0 60px rgba(185,255,69,.08); }
+  .r1 { width: 1500px; height: 1500px; left: -1080px; top: 60px; animation: spin 6s linear infinite; }
+  .r2 { width: 900px; height: 900px; right: -560px; top: -560px; animation: spin 6s linear infinite reverse; }
+  .ring::after { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; top: 50%; left: -9px;
+                 background: var(--lime2); box-shadow: 0 0 24px 8px rgba(203,255,117,.7); }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(60deg); } }
+
+  /* projector beam */
+  .beam { position: absolute; left: 50%; top: -260px; width: 1500px; height: 1150px; transform: translateX(-50%);
+          background: conic-gradient(from 180deg at 50% 0%, transparent 0deg, transparent 158deg,
+                      rgba(214,255,150,.075) 172deg, rgba(214,255,150,.12) 180deg, rgba(214,255,150,.075) 188deg,
+                      transparent 202deg, transparent 360deg);
+          filter: blur(6px); animation: flicker 1.5s steps(3) infinite; }
+  @keyframes flicker { 0% { opacity: .9; } 33% { opacity: 1; } 66% { opacity: .82; } 100% { opacity: .9; } }
+
+  .dust { position: absolute; border-radius: 50%; background: #E6FFC2; }
+
+  /* lockup */
+  .lockup-wrap { position: absolute; left: 50%; top: 40px; width: 1150px; transform: translateX(-50%);
+                 animation: push 6s ease-in-out infinite; }
+  .halo { position: absolute; left: 8%; top: 4%; width: 44%; height: 92%; border-radius: 50%;
+          background: radial-gradient(closest-side, rgba(185,255,69,.34), transparent 70%); filter: blur(20px);
+          animation: halo 3s ease-in-out infinite; }
+  .lockup { position: relative; display: block; width: 1422.17px; height: 460.00px; margin-left: -136.08px;
+            /* crop of the authentic banner: source box (70,90)-(1925,690) of 1994x788 (inside the banner's own
+               rounded panel), uniform scale 1150/1500. Logo pixels are untouched; the soft elliptical fade only
+               reaches the banner's dark outer background. */
+            background: url(../../../assets/branding/tv_banner.png) no-repeat;
+            background-size: 1528.73px 604.13px; background-position: -53.67px -69.00px;
+            -webkit-mask-image: radial-gradient(ellipse 700px 230px at 50% 50%, #000 78%, transparent 100%);
+                    mask-image: radial-gradient(ellipse 700px 230px at 50% 50%, #000 78%, transparent 100%); }
+  .backdrop { position: absolute; left: 50%; top: 50%; width: 1500px; height: 760px; transform: translate(-50%,-50%);
+              background: radial-gradient(closest-side, rgba(1,3,1,.96) 40%, rgba(1,3,1,0) 100%); }
+  .shine { position: absolute; inset: 0; mix-blend-mode: soft-light; overflow: hidden;
+           -webkit-mask-image: radial-gradient(ellipse 40% 34% at 50% 50%, #000 60%, transparent 100%); }
+  .shine::before { content: ""; position: absolute; top: -20%; bottom: -20%; width: 180px; left: 0;
+                   background: linear-gradient(90deg, transparent, rgba(255,255,255,.9), transparent);
+                   transform: skewX(-20deg); animation: sweep 6s cubic-bezier(.5,0,.3,1) infinite; }
+  @keyframes push { 0%,100% { transform: translateX(-50%) scale(1); } 50% { transform: translateX(-50%) scale(1.025); } }
+  @keyframes halo { 0%,100% { opacity: .55; } 50% { opacity: 1; } }
+  @keyframes sweep { 0% { transform: translateX(-300px) skewX(-20deg); } 45%,100% { transform: translateX(1200px) skewX(-20deg); } }
+
+  /* type */
+  .tag { position: absolute; left: 0; right: 0; top: 548px; text-align: center;
+         font: 650 66px/1 "Inter Display", Inter, sans-serif; letter-spacing: -1.6px; color: var(--ink); }
+  .tag span { display: inline-block; margin: 0 14px; animation: word 6s ease-in-out infinite; }
+  .tag span:nth-child(2) { animation-delay: -4s; } .tag span:nth-child(3) { animation-delay: -2s; }
+  @keyframes word { 0%,100% { color: var(--ink); text-shadow: none; }
+                    15%,28% { color: var(--lime); text-shadow: 0 0 28px rgba(185,255,69,.55); }
+                    40% { color: var(--ink); text-shadow: none; } }
+  .sub { position: absolute; left: 0; right: 0; top: 636px; text-align: center;
+         font: 400 25px/1.3 Inter, sans-serif; color: var(--muted); letter-spacing: .1px; }
+  .chips { position: absolute; left: 0; right: 0; top: 700px; display: flex; justify-content: center; gap: 14px; }
+  .chip { font: 600 18px/1 Inter, sans-serif; color: var(--lime2); padding: 12px 22px; border-radius: 999px;
+          background: rgba(20,34,12,.72); border: 1px solid rgba(185,255,69,.32);
+          box-shadow: inset 0 1px 0 rgba(255,255,255,.06); animation: chip 6s ease-in-out infinite; }
+  .chip:nth-child(2) { animation-delay: -4.8s; } .chip:nth-child(3) { animation-delay: -3.6s; }
+  .chip:nth-child(4) { animation-delay: -2.4s; } .chip:nth-child(5) { animation-delay: -1.2s; }
+  @keyframes chip { 0%,100% { border-color: rgba(185,255,69,.32); } 10% { border-color: rgba(203,255,117,.95);
+                    box-shadow: 0 0 22px rgba(185,255,69,.35), inset 0 1px 0 rgba(255,255,255,.06); } 25% { border-color: rgba(185,255,69,.32); } }
+
+  /* viewfinder HUD */
+  .hud { position: absolute; font: 500 15px/1 "JetBrains Mono", monospace; letter-spacing: 3px; color: #7E9A6C; }
+  .tl { left: 64px; top: 56px; } .tr { right: 64px; top: 56px; } .bl { left: 64px; bottom: 50px; } .br { right: 64px; bottom: 50px; }
+  .corner { position: absolute; width: 46px; height: 46px; border-color: rgba(185,255,69,.55); border-style: solid; }
+  .c1 { left: 30px; top: 26px; border-width: 2px 0 0 2px; } .c2 { right: 30px; top: 26px; border-width: 2px 2px 0 0; }
+  .c3 { left: 30px; bottom: 22px; border-width: 0 0 2px 2px; } .c4 { right: 30px; bottom: 22px; border-width: 0 2px 2px 0; }
+  .rec { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--lime); margin-right: 10px;
+         box-shadow: 0 0 12px var(--lime); animation: blink 1.5s steps(2) infinite; vertical-align: 1px; }
+  @keyframes blink { 50% { opacity: .2; } }
+  .bars::before, .bars::after { content: ""; position: absolute; left: 0; right: 0; height: 10px; background: #000; }
+  .bars::before { top: 0; } .bars::after { bottom: 0; }
+  .vign { position: absolute; inset: 0; background: radial-gradient(120% 100% at 50% 45%, transparent 55%, rgba(0,0,0,.7) 100%); }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="aur a1"></div><div class="aur a2"></div><div class="aur a3"></div>
+  <div class="ring r1"></div><div class="ring r2"></div>
+  <div class="beam"></div>
+  <div id="dust"></div>
+
+  <div class="lockup-wrap">
+    <div class="backdrop"></div>
+    <div class="lockup"></div>
+    <div class="shine"></div>
+  </div>
+
+  <div class="tag"><span>Discover.</span><span>Resolve.</span><span>Play.</span></div>
+  <div class="sub">The open-source cinematic media hub: one Flutter codebase, every screen you own.</div>
+  <div class="chips">
+    <div class="chip">Android</div><div class="chip">Android TV</div><div class="chip">Windows</div><div class="chip">macOS</div><div class="chip">iPhone &amp; iPad</div>
+  </div>
+
+  <div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
+  <div class="hud tl"><span class="rec"></span>ORVIX · CINEMATIC MEDIA HUB</div>
+  <div class="hud tr">OPEN SOURCE · AGPL-3.0-ONLY</div>
+  <div class="hud bl">DISCOVER → RESOLVE → ROUTE → PLAY</div>
+  <div class="hud br" id="tc">00:00:00:00</div>
+  <div class="vign"></div>
+  <div class="bars"></div>
+</div>
+<script>
+  // Deterministic dust: every particle rises one full loop (or half) so the loop is seamless.
+  const dust = document.getElementById('dust');
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const css = [];
+  for (let i = 0; i < 70; i++) {
+    const s = 1.5 + rnd() * 3.2, x = 380 + rnd() * 840, y = 120 + rnd() * 760, d = rnd() < .5 ? 6 : 3;
+    const rise = 120 + rnd() * 160, drift = (rnd() - .5) * 60, o = .25 + rnd() * .6;
+    css.push(`@keyframes d${i}{0%{transform:translate(0,0);opacity:0}15%{opacity:${o}}85%{opacity:${o}}100%{transform:translate(${drift}px,-${rise}px);opacity:0}}`);
+    const p = document.createElement('div'); p.className = 'dust';
+    p.style.cssText = `width:${s}px;height:${s}px;left:${x}px;top:${y}px;filter:blur(${s > 3.5 ? 1 : 0}px);animation:d${i} ${d}s linear infinite;animation-delay:-${(rnd() * d).toFixed(2)}s`;
+    dust.appendChild(p);
+  }
+  const st = document.createElement('style'); st.textContent = css.join('\n'); document.head.appendChild(st);
+  window.setFrame = (ms) => {
+    document.getAnimations().forEach(a => { a.pause(); a.currentTime = ms; });
+    const f = Math.round(ms / (1000 / 24)), sec = Math.floor(f / 24), fr = f % 24;
+    document.getElementById('tc').textContent = `00:00:${String(sec).padStart(2, '0')}:${String(fr).padStart(2, '0')}`;
+  };
+</script>
+</body>
+</html>

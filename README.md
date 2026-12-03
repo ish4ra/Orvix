@@ -21,13 +21,13 @@
 <a href="https://github.com/ish4ra/Orvix/actions/workflows/ci.yml"><img alt="CI status on develop" src="https://img.shields.io/github/actions/workflow/status/ish4ra/Orvix/ci.yml?branch=develop&style=for-the-badge&label=CI%20%C2%B7%20develop&labelColor=0B0F0C"></a>
 <a href="https://github.com/ish4ra/Orvix/releases"><img alt="Total downloads" src="https://img.shields.io/github/downloads/ish4ra/Orvix/total?style=for-the-badge&label=downloads&labelColor=0B0F0C&color=263B18"></a>
 <br>
-<a href="pubspec.yaml"><img alt="Flutter" src="https://img.shields.io/badge/Flutter-02569B?style=for-the-badge&logo=flutter&logoColor=white"></a>
-<a href="pubspec.yaml"><img alt="Dart" src="https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white"></a>
+<a href="https://github.com/ish4ra/Orvix/blob/develop/pubspec.yaml"><img alt="Flutter" src="https://img.shields.io/badge/Flutter-02569B?style=for-the-badge&logo=flutter&logoColor=white"></a>
+<a href="https://github.com/ish4ra/Orvix/blob/develop/pubspec.yaml"><img alt="Dart" src="https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white"></a>
 <img alt="Android Mobile and Android TV" src="https://img.shields.io/badge/Android-Mobile%20%2B%20TV-3DDC84?style=for-the-badge&logo=android&logoColor=white">
 <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge">
 <img alt="macOS" src="https://img.shields.io/badge/macOS-App-000000?style=for-the-badge&logo=apple&logoColor=white">
 <img alt="iPhone and iPad sideload" src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-sideload-111111?style=for-the-badge&logo=ios&logoColor=white">
-<a href="LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/License-AGPL--3.0--only-663399?style=for-the-badge"></a>
+<a href="https://github.com/ish4ra/Orvix/blob/develop/LICENSE"><img alt="License: AGPL-3.0-only" src="https://img.shields.io/badge/License-AGPL--3.0--only-663399?style=for-the-badge"></a>
 <br>
 <a href="https://github.com/ish4ra/Orvix/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/ish4ra/Orvix?style=flat-square&color=B9FF45&labelColor=0B0F0C"></a>
 <a href="https://github.com/ish4ra/Orvix/forks"><img alt="Forks" src="https://img.shields.io/github/forks/ish4ra/Orvix?style=flat-square&color=B9FF45&labelColor=0B0F0C"></a>
@@ -37,15 +37,20 @@
 
 <br><br>
 
-<a href="#get-orvix"><img src="docs/readme/nav/01.svg" height="52" alt="01 Get Orvix"></a>
-<a href="#everything-orvix-does"><img src="docs/readme/nav/02.svg" height="52" alt="02 Experience"></a>
-<a href="#how-it-works"><img src="docs/readme/nav/03.svg" height="52" alt="03 How it works"></a>
-<a href="#platforms"><img src="docs/readme/nav/04.svg" height="52" alt="04 Platforms"></a>
-<a href="#project-status"><img src="docs/readme/nav/05.svg" height="52" alt="05 Status"></a>
-<a href="#architecture"><img src="docs/readme/nav/06.svg" height="52" alt="06 Architecture"></a>
-<a href="#for-developers"><img src="docs/readme/nav/07.svg" height="52" alt="07 Developers"></a>
-<a href="#trust-privacy-and-licensing"><img src="docs/readme/nav/08.svg" height="52" alt="08 Trust"></a>
-<a href="#community-and-support"><img src="docs/readme/nav/09.svg" height="52" alt="09 Support"></a>
+<!-- chapter index: a static 3 x 3 grid; each tile links to its section -->
+<p align="center">
+<a href="#get-orvix"><img src="docs/readme/nav/01.svg" width="32%" alt="01 Get Orvix: Downloads · channels · signing"></a>
+<a href="#everything-orvix-does"><img src="docs/readme/nav/02.svg" width="32%" alt="02 Experience: Fourteen features, up close"></a>
+<a href="#how-it-works"><img src="docs/readme/nav/03.svg" width="32%" alt="03 How it works: Pipeline · flows · Free P2P"></a>
+<br>
+<a href="#platforms"><img src="docs/readme/nav/04.svg" width="32%" alt="04 Platforms: Five builds, side by side"></a>
+<a href="#project-status"><img src="docs/readme/nav/05.svg" width="32%" alt="05 Status: Shipped · beta · roadmap"></a>
+<a href="#architecture"><img src="docs/readme/nav/06.svg" width="32%" alt="06 Architecture: Layers · engines · backend"></a>
+<br>
+<a href="#for-developers"><img src="docs/readme/nav/07.svg" width="32%" alt="07 Developers: Build · validate · release"></a>
+<a href="#trust-privacy-and-licensing"><img src="docs/readme/nav/08.svg" width="32%" alt="08 Trust: Privacy · security · license"></a>
+<a href="#community-and-support"><img src="docs/readme/nav/09.svg" width="32%" alt="09 Support: Community and support"></a>
+</p>
 
 <br><br>
 
@@ -56,10 +61,10 @@ built-in Free P2P streaming, native playback and smart subtitles together in one
 
 <sub>
 <a href="https://github.com/ish4ra/Orvix/releases"><b>Official downloads: GitHub Releases only</b></a>
-&nbsp;·&nbsp; <a href="CODE_SIGNING_POLICY.md">Code signing policy</a>
-&nbsp;·&nbsp; <a href="PRIVACY.md">Privacy policy</a>
-&nbsp;·&nbsp; <a href="THIRD_PARTY_NOTICES.md">Third-party notices</a>
-&nbsp;·&nbsp; <a href="LICENSE">License: AGPL-3.0-only</a>
+&nbsp;·&nbsp; <a href="https://github.com/ish4ra/Orvix/blob/develop/CODE_SIGNING_POLICY.md">Code signing policy</a>
+&nbsp;·&nbsp; <a href="https://github.com/ish4ra/Orvix/blob/develop/PRIVACY.md">Privacy policy</a>
+&nbsp;·&nbsp; <a href="https://github.com/ish4ra/Orvix/blob/develop/THIRD_PARTY_NOTICES.md">Third-party notices</a>
+&nbsp;·&nbsp; <a href="https://github.com/ish4ra/Orvix/blob/develop/LICENSE">License: AGPL-3.0-only</a>
 </sub>
 
 <br><br>
@@ -178,7 +183,7 @@ Use the package that matches your device, and read the release notes for that bu
 - Apps signed with a free Apple account normally have to be re-signed periodically (every 7 days).
 - iOS shows both builds with the marketing version without its prerelease suffix and the `+BUILD` number as the build (for example, version 0.7.9, build 4223).
 - **Legacy** is not in the AltStore / SideStore source, because current AltStore and SideStore apps do not run on iOS 12. Install it from a computer with a sideload tool that still supports iOS 12.
-- **Legacy** removes no features compared with Modern. It is built with an older, iOS 12 compatible Flutter toolchain and library versions, so details can differ slightly. See [`docs/ios-legacy-build.md`](docs/ios-legacy-build.md).
+- **Legacy** removes no features compared with Modern. It is built with an older, iOS 12 compatible Flutter toolchain and library versions, so details can differ slightly. See [`docs/ios-legacy-build.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ios-legacy-build.md).
 - Built-in local **Free P2P is not included on iOS yet**. Use supported cloud, debrid or direct playback sources.
 - **Embedded subtitle extraction and the AI audio subtitle fallback are not available on iOS.**
 - iOS does not let apps install their own updates: download the newer IPA and install it with your sideload tool.
@@ -208,7 +213,7 @@ Install over your current Orvix. **Do not uninstall first**: uninstalling delete
 > [!WARNING]
 > **Orvix Windows releases are currently unsigned.** Windows may show SmartScreen or "unknown publisher" warnings for the installer and `orvix.exe`. Download Orvix only from the official GitHub Releases page. The macOS app is not code signed or notarized either, so Gatekeeper may warn.
 
-Orvix is applying to the [SignPath Foundation](https://signpath.org/) open-source code signing program. If the application is approved, signed Windows releases will say so explicitly in their release notes, and the [code signing policy](CODE_SIGNING_POLICY.md) will be updated. A signature identifies the publisher, but Windows may still show reputation warnings for a while after a new release.
+Orvix is applying to the [SignPath Foundation](https://signpath.org/) open-source code signing program. If the application is approved, signed Windows releases will say so explicitly in their release notes, and the [code signing policy](https://github.com/ish4ra/Orvix/blob/develop/CODE_SIGNING_POLICY.md) will be updated. A signature identifies the publisher, but Windows may still show reputation warnings for a while after a new release.
 
 <details>
 <summary><b>What will (and will not) be signed once signing is in place</b></summary>
@@ -230,7 +235,7 @@ Signing requests may only come from GitHub-hosted runners in `ish4ra/Orvix`, onl
 Get-AuthenticodeSignature .\Orvix-Setup-v<version>-Windows-x64.exe | Format-List
 ```
 
-Releases published before signing is in place report `NotSigned`. Full details: [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) and the integration plan in [`docs/CODE_SIGNING_INTEGRATION_PLAN.md`](docs/CODE_SIGNING_INTEGRATION_PLAN.md).
+Releases published before signing is in place report `NotSigned`. Full details: [`CODE_SIGNING_POLICY.md`](https://github.com/ish4ra/Orvix/blob/develop/CODE_SIGNING_POLICY.md) and the integration plan in [`docs/CODE_SIGNING_INTEGRATION_PLAN.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/CODE_SIGNING_INTEGRATION_PLAN.md).
 
 </details>
 
@@ -396,7 +401,7 @@ The provider abstraction is not limited to a single API shape; each service has 
 - **Real-Debrid** — API-token storage, torrent submission, file selection and unrestricted stream-link resolution.
 - **Premiumize** — API-key storage and debrid/direct-download resolution.
 
-**Credentials.** Tokens are stored in platform secure storage rather than plain preferences. Earlier builds kept all third-party secrets device-local. Since v0.7.9, if you are signed in to an Orvix account, provider sign-ins can sync to your account so your other devices can use them: the TorBox, Real-Debrid and Premiumize token or API key, and for PikPak the access token, refresh token, username and user ID. PikPak's device ID and CAPTCHA token stay on the device. Disconnecting a provider removes its credentials from your account. Without an account, they stay only on the device ([details](PRIVACY.md)).
+**Credentials.** Tokens are stored in platform secure storage rather than plain preferences. Earlier builds kept all third-party secrets device-local. Since v0.7.9, if you are signed in to an Orvix account, provider sign-ins can sync to your account so your other devices can use them: the TorBox, Real-Debrid and Premiumize token or API key, and for PikPak the access token, refresh token, username and user ID. PikPak's device ID and CAPTCHA token stay on the device. Disconnecting a provider removes its credentials from your account. Without an account, they stay only on the device ([details](https://github.com/ish4ra/Orvix/blob/develop/PRIVACY.md)).
 
 **Season-pack correctness.** Multi-file torrents are one of the easiest places for a media app to play the **wrong episode**. Orvix preserves and uses the torrent `fileIdx`, filenames, source size, provider metadata, cloud child-file metadata and season/episode hints, so it resolves the intended child file instead of blindly choosing the largest video.
 
@@ -418,7 +423,7 @@ Playback is intentionally platform-aware.
 
 **Startup and loading.** When available, the loading experience uses the selected title's logo, backdrop and branding context, so playback startup feels like part of the title rather than a generic spinner. The branded treatment is for startup and engine hand-off; ordinary mid-playback buffering stays lightweight so playback is not constantly covered by a large overlay. A startup watchdog reports a stream that never starts instead of showing an endless spinner.
 
-**Earlier playback tuning** (kept for history): v0.3.x–v0.4.x experimented with mpv cache/read-ahead profiles (256 MiB/120 s "Large + Extended" with reconnect, after a 512 MiB/300 s cache-pause profile regressed startup), hardware-decode modes on Windows (`auto-copy-safe`, then `auto-safe`, then patched media_kit's native defaults) and PikPak transcode preferences for huge files, before settling on PikPak's `is_default` → origin order and the patched media_kit defaults. See [`CHANGELOG.md`](CHANGELOG.md).
+**Earlier playback tuning** (kept for history): v0.3.x–v0.4.x experimented with mpv cache/read-ahead profiles (256 MiB/120 s "Large + Extended" with reconnect, after a 512 MiB/300 s cache-pause profile regressed startup), hardware-decode modes on Windows (`auto-copy-safe`, then `auto-safe`, then patched media_kit's native defaults) and PikPak transcode preferences for huge files, before settling on PikPak's `is_default` → origin order and the patched media_kit defaults. See [`CHANGELOG.md`](https://github.com/ish4ra/Orvix/blob/develop/CHANGELOG.md).
 
 </details>
 
@@ -465,7 +470,7 @@ flowchart TD
 - **Fallbacks.** If release-matched preparation fails, a live AI fallback uses the source's hidden English text track; if a downloaded timeline does not match the embedded cues, the real embedded track is promoted to the live path instead of leaving gaps or drifting. Image-based PGS/VobSub tracks can calibrate timing but cannot supply text. When no usable subtitle exists, short audio clips can be transcribed (`transcribe-audio-si`; not on iOS). Native/cross-platform subtitle extraction and generated-SRT preparation paths, plus Windows embedded-subtitle preflight and cue-pipeline diagnostics, let the system treat subtitle acquisition, cue parsing, translation, output generation and player attachment as separate stages.
 - **Override.** Choosing a native subtitle or *Off* overrides AI Sinhala for that session; the saved preference applies again next time.
 - **Backend.** `translate-subtitle-si` requires an authenticated Orvix account and supports buffered `segments` and single-cue `text` translation; the function reads a server-side `GEMINI_API_KEY` secret, which is never shipped in the app. The client never needs to ship a Gemini key inside the desktop or Android application.
-- **How it evolved.** Live cue translation, session caching, original-text fallback, prepared/offline-style translation, exact release matching, timing calibration, hidden English timing-reference work, translation buffering ahead of playback and per-video manual *Earlier* / *Later* fallback controls. Design notes: [`docs/AI_SINHALA_SUBTITLES.md`](docs/AI_SINHALA_SUBTITLES.md).
+- **How it evolved.** Live cue translation, session caching, original-text fallback, prepared/offline-style translation, exact release matching, timing calibration, hidden English timing-reference work, translation buffering ahead of playback and per-video manual *Earlier* / *Later* fallback controls. Design notes: [`docs/AI_SINHALA_SUBTITLES.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/AI_SINHALA_SUBTITLES.md).
 
 </details>
 
@@ -628,8 +633,8 @@ flowchart LR
 - **Session cleanup.** Torrent sessions survive the hand-off from live check to playback, and failed or abandoned attempts no longer keep connecting in the background. Successful live-probed torrents stay warm briefly and can be handed straight into playback; the local torrent is released after leaving ExoPlayer.
 - **Short notices.** "Could not play" and "did not start" messages close by themselves, can be closed on mobile, and replace each other instead of stacking.
 - **Diagnostics.** The live-check report records each attempt and why it ended, with torrents and URLs redacted. Copy it from the source list on mobile, or from the *Live report* chip on TV.
-- **Engines.** Android uses pinned Stremio Android native libraries; Windows bundles `orvix-stream-server.exe`, an Orvix-patched build of the MIT-licensed `stream-server` ([why the mod exists](docs/ORVIX_STREAM_SERVER_MOD.md)). The desktop engine looks for a bundled server, which the macOS release does not include yet; iOS has no Free P2P yet.
-- **History.** beta.65 introduced one-click Play with bounded automatic fallback (at most three attempts per press, none after two minutes, none once playback started); beta.66 restored patient startup after reports that slow streams were abandoned; beta.70 opened source lists without waiting for a live round. These per-release notes live in [`docs/release-notes/`](docs/release-notes).
+- **Engines.** Android uses pinned Stremio Android native libraries; Windows bundles `orvix-stream-server.exe`, an Orvix-patched build of the MIT-licensed `stream-server` ([why the mod exists](https://github.com/ish4ra/Orvix/blob/develop/docs/ORVIX_STREAM_SERVER_MOD.md)). The desktop engine looks for a bundled server, which the macOS release does not include yet; iOS has no Free P2P yet.
+- **History.** beta.65 introduced one-click Play with bounded automatic fallback (at most three attempts per press, none after two minutes, none once playback started); beta.66 restored patient startup after reports that slow streams were abandoned; beta.70 opened source lists without waiting for a live round. These per-release notes live in [`docs/release-notes/`](https://github.com/ish4ra/Orvix/tree/develop/docs/release-notes).
 
 > [!NOTE]
 > P2P behavior depends on the swarm, peer availability, selected file, device codec support and network conditions. A source working on one device does not automatically prove it will behave identically on another. As with any BitTorrent client, your IP address and the torrent you are downloading are visible to other peers, trackers and the DHT network, and downloaded pieces may be uploaded to other peers while the engine runs. Temporary cache files are stored locally and cleaned up.
@@ -698,13 +703,13 @@ Depending on the feature, you can connect a supported cloud/debrid provider, con
 
 Windows remains the most mature desktop target, while Android Mobile, Android TV, macOS and iOS have separate packaging and validation concerns. Android in particular receives device-specific work around codecs, background networking, updater reliability, launcher resources, remote-control behavior and P2P playback.
 
-- **Windows x64** — the most mature desktop target. Inno Setup installer and portable x64 ZIP; executable, installer and shortcut icon generation; bundled `orvix-media-engine.exe`, `orvix-stream-server.exe` and verified LGPL FFmpeg tools; release validation around installation, updater hand-off, single-instance behavior and uninstall. The Windows runner is committed under [`windows/`](windows).
+- **Windows x64** — the most mature desktop target. Inno Setup installer and portable x64 ZIP; executable, installer and shortcut icon generation; bundled `orvix-media-engine.exe`, `orvix-stream-server.exe` and verified LGPL FFmpeg tools; release validation around installation, updater hand-off, single-instance behavior and uninstall. The Windows runner is committed under [`windows/`](https://github.com/ish4ra/Orvix/tree/develop/windows).
 - **Android Mobile** — universal, arm64-v8a, armeabi-v7a and x86_64 APKs; adaptive launcher assets; updater recovery for interrupted background downloads with HTTP Range resume; release-signing continuity checks. All Android APKs share one `versionCode` (the `+BUILD` number), so any Android Mobile file can replace another.
-- **Android TV** — a dedicated TV APK compiled with `--dart-define=ORVIX_TV=true` (see [`lib/services/platform_profile.dart`](lib/services/platform_profile.dart)); TV-safe launcher/banner resources (banner dimensions are verified in CI); remote/focus-specific UX; separate playback and P2P validation, because TV devices often behave differently from phones.
+- **Android TV** — a dedicated TV APK compiled with `--dart-define=ORVIX_TV=true` (see [`lib/services/platform_profile.dart`](https://github.com/ish4ra/Orvix/blob/develop/lib/services/platform_profile.dart)); TV-safe launcher/banner resources (banner dimensions are verified in CI); remote/focus-specific UX; separate playback and P2P validation, because TV devices often behave differently from phones.
 - **macOS** — a packaged application ZIP with a complete AppIcon generated from the shared Orvix master artwork (`tools/generate_desktop_branding.py`); requires macOS 10.15+; release-build verification in the multi-platform pipeline.
-- **iPhone and iPad** — two unsigned sideload IPAs: Modern (iOS 15.5+, listed in the AltStore / SideStore source [`store.json`](store.json)) and Legacy (iOS 12, with its own toolchain, dependency overrides and Mach-O deployment-target checks, see [`docs/ios-legacy-build.md`](docs/ios-legacy-build.md)).
+- **iPhone and iPad** — two unsigned sideload IPAs: Modern (iOS 15.5+, listed in the AltStore / SideStore source [`store.json`](https://github.com/ish4ra/Orvix/blob/develop/store.json)) and Legacy (iOS 12, with its own toolchain, dependency overrides and Mach-O deployment-target checks, see [`docs/ios-legacy-build.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ios-legacy-build.md)).
 
-**Under the hood.** Android Mobile and Android TV share Dart code but differ in manifest, build scripts, dart-define, navigation and focus, player and subtitle rendering, P2P tuning and update asset. **Android and macOS projects are generated in CI, not committed**: CI runs `flutter create`, then the scripts in [`tools/`](tools) patch the result (manifest, Kotlin including the ExoPlayer bridge in `tools/android/OrvixExoPlayer.kt`, Gradle, signing, branding and native libraries). Changing Android or macOS behavior usually means editing `tools/*.py` or `tools/*.sh`. Platform icon resources are regenerated from the approved transparent source artwork rather than one generic launcher asset.
+**Under the hood.** Android Mobile and Android TV share Dart code but differ in manifest, build scripts, dart-define, navigation and focus, player and subtitle rendering, P2P tuning and update asset. **Android and macOS projects are generated in CI, not committed**: CI runs `flutter create`, then the scripts in [`tools/`](https://github.com/ish4ra/Orvix/tree/develop/tools) patch the result (manifest, Kotlin including the ExoPlayer bridge in `tools/android/OrvixExoPlayer.kt`, Gradle, signing, branding and native libraries). Changing Android or macOS behavior usually means editing `tools/*.py` or `tools/*.sh`. Platform icon resources are regenerated from the approved transparent source artwork rather than one generic launcher asset.
 
 Orvix treats packaging and updates as part of the product rather than an afterthought. This packaging split lets platform-specific fixes evolve without pretending every operating system has identical media, networking, launcher or installation behavior.
 
@@ -795,7 +800,7 @@ Orvix is actively developed by a single maintainer, with a fast prerelease caden
 - PikPak uses community-observed, undocumented endpoints and may break when PikPak changes its API. Provider availability can change at any time because Orvix does not control third-party APIs, add-ons, swarms or cloud services.
 - Free P2P depends on the torrent swarm, exposes your IP address to peers, and is not available on macOS or iOS.
 - AI Sinhala requires an account and your own Gemini key, and is currently limited to Free P2P playback.
-- Usage analytics and crash diagnostics are always on; there is currently no in-app switch to turn them off ([details](PRIVACY.md)).
+- Usage analytics and crash diagnostics are always on; there is currently no in-app switch to turn them off ([details](https://github.com/ish4ra/Orvix/blob/develop/PRIVACY.md)).
 - On v0.7.9 specifically: the Android TV update banner cannot be reached with the remote, the macOS updater unpacks into a temporary folder, and the update prompt cannot remember *Later*. All three are addressed in v0.7.10-beta.4.
 - The Android beta line changed quickly during P2P/player development: to reproduce an Android beta, use the source/tag of that release rather than assuming every historical Android release can be rebuilt identically from a different commit.
 
@@ -854,7 +859,7 @@ Unless a release is explicitly called stable, every Orvix release is a **prerele
 | v0.7.9 | Current stable: iOS sideload builds, account management, TV interface rebuild, Free P2P overhaul, analytics and security hardening |
 | v0.7.10 β | Public beta: Android TV redesign, ExoPlayer on TV, QR scanner, provider sync, rebuilt updater |
 
-Full per-release notes: [GitHub Releases](https://github.com/ish4ra/Orvix/releases) · early history: [`CHANGELOG.md`](CHANGELOG.md) (v0.3.0 to v0.5.7) · selected highlights: [`docs/release-notes/`](docs/release-notes).
+Full per-release notes: [GitHub Releases](https://github.com/ish4ra/Orvix/releases) · early history: [`CHANGELOG.md`](https://github.com/ish4ra/Orvix/blob/develop/CHANGELOG.md) (v0.3.0 to v0.5.7) · selected highlights: [`docs/release-notes/`](https://github.com/ish4ra/Orvix/tree/develop/docs/release-notes).
 
 </details>
 
@@ -899,7 +904,7 @@ The original v0.5 README listed this foundation. All of it still underpins Orvix
 1. *Validate TorBox login, library, transfer and playback flows against real accounts.* TorBox ships in every stable release since v0.5; the v0.5 roadmap's "validate against production accounts and edge cases" item was never ticked off there.
 2. *Harden cloud matching for season packs and multi-file torrents.* Exact `fileIdx` routing (v0.3.3) and series source-family pins (v0.5.6) address this; the roadmap item for very large season packs remains open in `docs/ROADMAP.md`.
 3. *Finish Windows packaging/release validation.* Done: CI and the release workflow build, smoke-test, install, update and uninstall the Windows package.
-4. *Update user-facing changelog and release notes.* [`CHANGELOG.md`](CHANGELOG.md) covers v0.3.0 to v0.5.7; since then, notes are generated for every [GitHub Release](https://github.com/ish4ra/Orvix/releases), with hand-written highlights in [`docs/release-notes/`](docs/release-notes).
+4. *Update user-facing changelog and release notes.* [`CHANGELOG.md`](https://github.com/ish4ra/Orvix/blob/develop/CHANGELOG.md) covers v0.3.0 to v0.5.7; since then, notes are generated for every [GitHub Release](https://github.com/ish4ra/Orvix/releases), with hand-written highlights in [`docs/release-notes/`](https://github.com/ish4ra/Orvix/tree/develop/docs/release-notes).
 5. *Remove or archive legacy prototype code once it is no longer useful for reference.* Still pending: `ui/` and the root Go files remain.
 
 </details>
@@ -924,7 +929,7 @@ The roadmap is intentionally fluid while the cross-platform playback architectur
 
 **Long-term:** a stable cross-platform v1; a cleaner automatic update strategy *(rebuilt update checker in the v0.7.10 beta)*; macOS parity and packaging hardening; deeper automated testing; a broader provider ecosystem beyond PikPak, TorBox, Real-Debrid and Premiumize; a production-quality TV experience.
 
-**The original v0.5-era roadmap** ([`docs/ROADMAP.md`](docs/ROADMAP.md), kept for history; active prerelease development moves faster than that document) planned v0.6 desktop polish (richer transfer/task management, provider health indicators, improved error reporting and recovery, subtitle styling/sync, player mini controls, optional crash/error reporting, an auto-update strategy) and a v1.0 for Android / Android TV (phone/tablet build, TV layout and D-pad navigation, secure credentials, background transfers, media session / picture-in-picture, TV-friendly player controls). Android, Android TV, D-pad navigation, secure credentials, crash/error reporting, auto-updates and TV-friendly controls have since shipped; the rest remain open.
+**The original v0.5-era roadmap** ([`docs/ROADMAP.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ROADMAP.md), kept for history; active prerelease development moves faster than that document) planned v0.6 desktop polish (richer transfer/task management, provider health indicators, improved error reporting and recovery, subtitle styling/sync, player mini controls, optional crash/error reporting, an auto-update strategy) and a v1.0 for Android / Android TV (phone/tablet build, TV layout and D-pad navigation, secure credentials, background transfers, media session / picture-in-picture, TV-friendly player controls). Android, Android TV, D-pad navigation, secure credentials, crash/error reporting, auto-updates and TV-friendly controls have since shipped; the rest remain open.
 
 </details>
 
@@ -940,7 +945,7 @@ The roadmap is intentionally fluid while the cross-platform playback architectur
 <img src="docs/readme/architecture.svg" width="100%" alt="Architecture layers: presentation, domain and services, resolution and playback, native engines, platform and backend.">
 </p>
 
-Orvix intentionally separates **presentation**, **domain/services**, **provider integration**, **playback**, **state** and **backend** concerns. For the original v0.5 architecture write-up, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Orvix intentionally separates **presentation**, **domain/services**, **provider integration**, **playback**, **state** and **backend** concerns. For the original v0.5 architecture write-up, see [`docs/ARCHITECTURE.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ARCHITECTURE.md).
 
 <details>
 <summary><b>Services map</b> (<code>lib/services</code>)</summary>
@@ -1021,14 +1026,14 @@ These are pinned on purpose. They are not bumped or replaced casually.
 
 | Component | Role | Pin |
 |---|---|---|
-| `media_kit` / `media_kit_video` | MPV player on every platform. Debrify's fork adds safer `NativeCallable` ownership/disposal and waits for native render-context teardown before libmpv is destroyed on Windows/Apple. | [`varunsalian/debrify`](https://github.com/varunsalian/debrify) commit `709eca3a0828f2b5bfdaf153ab6a0c00a89c5f2d` in [`pubspec.yaml`](pubspec.yaml) |
+| `media_kit` / `media_kit_video` | MPV player on every platform. Debrify's fork adds safer `NativeCallable` ownership/disposal and waits for native render-context teardown before libmpv is destroyed on Windows/Apple. | [`varunsalian/debrify`](https://github.com/varunsalian/debrify) commit `709eca3a0828f2b5bfdaf153ab6a0c00a89c5f2d` in [`pubspec.yaml`](https://github.com/ish4ra/Orvix/blob/develop/pubspec.yaml) |
 | Full libmpv for Android Mobile | Full-codec libmpv JARs patched into the generated Android project | SHA-256-pinned in `tools/configure_android_mobile_media_kit.py` |
 | `orvix-stream-server.exe` | Windows Free P2P engine and remote/debrid subtitle transport; Orvix mod of upstream `stremio-native/stream-server` | Upstream commit `f585ab6eda9b1411034548c131bb0dc30c6f5f9e`; release tag `stream-server-orvix-v0.1.8.3`, digest-verified at build time |
 | Stremio Android native libraries | Android Free P2P engine | `stremio-native/stremio-android` v1.2.4, fetched by `tools/prepare_android_native.sh` |
-| `orvix-media-engine` | Small Go HTTP service (`/prepare`, `/audio-window`, `/media/`, `/capabilities`) for subtitle preparation and audio windows on Windows | Built from [`tools/orvix-media-engine`](tools/orvix-media-engine) |
+| `orvix-media-engine` | Small Go HTTP service (`/prepare`, `/audio-window`, `/media/`, `/capabilities`) for subtitle preparation and audio windows on Windows | Built from [`tools/orvix-media-engine`](https://github.com/ish4ra/Orvix/tree/develop/tools/orvix-media-engine) |
 | FFmpeg | Windows `ffmpeg.exe` / `ffprobe.exe` (BtbN LGPL static build, SHA-256 verified) and `ffmpeg_kit_flutter_new_https` 2.6.2 for cross-platform embedded subtitle extraction | Resolved and verified in the release workflow; FFmpegKit pinned in `pubspec.yaml` |
 
-The stream-server mod adds exact selected-file embedded subtitles for season packs (`/subtitlesTracks?subsUrl=…/<hash>/<fileIdx>`), remote media routes for signed HTTP/debrid URLs, and an `/orvix/capabilities` endpoint so the app fails closed against unmodified servers. Details: [`docs/ORVIX_STREAM_SERVER_MOD.md`](docs/ORVIX_STREAM_SERVER_MOD.md).
+The stream-server mod adds exact selected-file embedded subtitles for season packs (`/subtitlesTracks?subsUrl=…/<hash>/<fileIdx>`), remote media routes for signed HTTP/debrid URLs, and an `/orvix/capabilities` endpoint so the app fails closed against unmodified servers. Details: [`docs/ORVIX_STREAM_SERVER_MOD.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ORVIX_STREAM_SERVER_MOD.md).
 
 </details>
 
@@ -1036,7 +1041,7 @@ The stream-server mod adds exact selected-file embedded subtitles for season pac
 <summary><b>Backend (Supabase) and portability</b></summary>
 <br>
 
-Supabase currently provides authentication, account sync, selected server functions and the public supporters data store. All public tables have row-level security on; credential and TV-login tables are RPC-only. The security model is documented in [`docs/SUPABASE_SECURITY.md`](docs/SUPABASE_SECURITY.md).
+Supabase currently provides authentication, account sync, selected server functions and the public supporters data store. All public tables have row-level security on; credential and TV-login tables are RPC-only. The security model is documented in [`docs/SUPABASE_SECURITY.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/SUPABASE_SECURITY.md).
 
 | Edge Function | Purpose |
 |---|---|
@@ -1048,7 +1053,7 @@ Supabase currently provides authentication, account sync, selected server functi
 | `supporters-github-webhook` · `supporters-kofi-webhook` · `supporters-bmc-webhook` | Supporters wall ingestion (GitHub Sponsors, Ko-fi, Buy Me a Coffee) |
 | `orvix-admin` · `orvix-internal-update` | Owner-only Control Center and internal update metadata |
 
-**Portability rule.** New UI and domain code depends on an Orvix service or repository interface; Supabase SDK calls stay inside the concrete implementation, so another backend (a self-hosted API, PocketBase, Appwrite or a PostgreSQL-backed service) could be introduced without rewriting screens. The supporters wall is the first example (`SupportersRepository` → `SupabaseSupportersRepository` → `SupportersService`). Provider secrets for the supporter platforms stay server-side and are never shipped in app binaries. See [`docs/BACKEND_PORTABILITY.md`](docs/BACKEND_PORTABILITY.md).
+**Portability rule.** New UI and domain code depends on an Orvix service or repository interface; Supabase SDK calls stay inside the concrete implementation, so another backend (a self-hosted API, PocketBase, Appwrite or a PostgreSQL-backed service) could be introduced without rewriting screens. The supporters wall is the first example (`SupportersRepository` → `SupabaseSupportersRepository` → `SupportersService`). Provider secrets for the supporter platforms stay server-side and are never shipped in app binaries. See [`docs/BACKEND_PORTABILITY.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/BACKEND_PORTABILITY.md).
 
 </details>
 
@@ -1096,7 +1101,7 @@ Orvix separates ordinary preferences from secrets. Typical local preferences (`s
 | Automation | **GitHub Actions** for validation and builds on every platform, CodeRabbit reviews, Renovate dependency updates |
 | Legacy prototype | Go (root `*.go` files and `ui/`) |
 
-Selected dependency versions are documented in [`pubspec.yaml`](pubspec.yaml).
+Selected dependency versions are documented in [`pubspec.yaml`](https://github.com/ish4ra/Orvix/blob/develop/pubspec.yaml).
 
 </details>
 
@@ -1154,7 +1159,7 @@ cd tools/orvix-media-engine && go test ./...
 deno test --allow-read --no-remote supabase/functions/orvix-admin/ supabase/functions/orvix-telemetry/
 ```
 
-The Flutter suite has 90+ focused regression test files in [`test/`](test), covering playback, Free P2P, subtitles, AI Sinhala, layouts, TV focus, accounts, telemetry redaction, the updater contract and release-workflow invariants. Build helpers are syntax-checked with `python3 -m py_compile tools/*.py` and `bash -n tools/*.sh`, and Python helper tests live in `tools/tests/`.
+The Flutter suite has 90+ focused regression test files in [`test/`](https://github.com/ish4ra/Orvix/tree/develop/test), covering playback, Free P2P, subtitles, AI Sinhala, layouts, TV focus, accounts, telemetry redaction, the updater contract and release-workflow invariants. Build helpers are syntax-checked with `python3 -m py_compile tools/*.py` and `bash -n tools/*.sh`, and Python helper tests live in `tools/tests/`.
 
 <details>
 <summary><b>Windows</b></summary>
@@ -1249,7 +1254,7 @@ The release job also applies Orvix branding (`tools/generate_desktop_branding.py
 <summary><b>iPhone and iPad</b></summary>
 <br>
 
-Unsigned sideload IPAs are produced on macOS by `tools/build_ios_ipa.sh` (Modern) and `tools/build_ios_legacy_ipa.sh` (Legacy), then checked with `tools/verify_ios_ipa.sh` and `tools/verify_ios_legacy_ipa.sh`. See [`docs/ios-legacy-build.md`](docs/ios-legacy-build.md) for why Legacy needs its own toolchain.
+Unsigned sideload IPAs are produced on macOS by `tools/build_ios_ipa.sh` (Modern) and `tools/build_ios_legacy_ipa.sh` (Legacy), then checked with `tools/verify_ios_ipa.sh` and `tools/verify_ios_legacy_ipa.sh`. See [`docs/ios-legacy-build.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ios-legacy-build.md) for why Legacy needs its own toolchain.
 
 </details>
 
@@ -1279,7 +1284,7 @@ At the time, the Windows GitHub Actions pipeline created both a portable ZIP and
 
 ### Validation and quality gates
 
-CI ([`ci.yml`](.github/workflows/ci.yml)) and the release workflow ([`prerelease.yml`](.github/workflows/prerelease.yml)) run combinations of: `flutter analyze`; the full Flutter test suite; the Go media-engine tests; the Deno Edge Function tests; AI Sinhala backend smoke tests (including a 96-cue batch); regression coverage around loading, player and subtitle behavior; OpenSubtitles backend wiring smoke tests; build-helper syntax checks; the Windows release build, media-engine and stream-engine smoke tests, Inno Setup packaging, installer, updater-handoff, beta.2-to-new-installer compatibility and single-instance tests; Android Mobile APK generation with signed APK and installability verification and an emulator install test; Android TV APK generation with banner verification; macOS release-build verification; Modern and Legacy iOS IPA verification; updater/signing-continuity checks; and release-asset verification before publishing.
+CI ([`ci.yml`](https://github.com/ish4ra/Orvix/blob/develop/.github/workflows/ci.yml)) and the release workflow ([`prerelease.yml`](https://github.com/ish4ra/Orvix/blob/develop/.github/workflows/prerelease.yml)) run combinations of: `flutter analyze`; the full Flutter test suite; the Go media-engine tests; the Deno Edge Function tests; AI Sinhala backend smoke tests (including a 96-cue batch); regression coverage around loading, player and subtitle behavior; OpenSubtitles backend wiring smoke tests; build-helper syntax checks; the Windows release build, media-engine and stream-engine smoke tests, Inno Setup packaging, installer, updater-handoff, beta.2-to-new-installer compatibility and single-instance tests; Android Mobile APK generation with signed APK and installability verification and an emulator install test; Android TV APK generation with banner verification; macOS release-build verification; Modern and Legacy iOS IPA verification; updater/signing-continuity checks; and release-asset verification before publishing.
 
 ### Release engineering
 
@@ -1287,12 +1292,12 @@ CI ([`ci.yml`](.github/workflows/ci.yml)) and the release workflow ([`prerelease
 <img src="docs/readme/release-line.svg" width="100%" alt="Release assembly line: develop, release branch, metadata, validate, six platform builds, then the publish script uploads a draft, verifies every asset and publishes.">
 </p>
 
-- **Versioning.** [`pubspec.yaml`](pubspec.yaml) is the single source of truth, formatted `X.Y.Z-stage.N+BUILD`. The release tag is `v` plus the version without `+BUILD`. `+BUILD` must increase on every release; it is also the Android `versionCode` of every APK and must stay above 4205, the highest code the old ABI-specific APKs used.
-- **Workflows.** [`ci.yml`](.github/workflows/ci.yml) validates and builds every platform on pushes to `develop` and on pull requests to `develop` or `main`; it never publishes. [`prerelease.yml`](.github/workflows/prerelease.yml) is the only workflow that publishes.
+- **Versioning.** [`pubspec.yaml`](https://github.com/ish4ra/Orvix/blob/develop/pubspec.yaml) is the single source of truth, formatted `X.Y.Z-stage.N+BUILD`. The release tag is `v` plus the version without `+BUILD`. `+BUILD` must increase on every release; it is also the Android `versionCode` of every APK and must stay above 4205, the highest code the old ABI-specific APKs used.
+- **Workflows.** [`ci.yml`](https://github.com/ish4ra/Orvix/blob/develop/.github/workflows/ci.yml) validates and builds every platform on pushes to `develop` and on pull requests to `develop` or `main`; it never publishes. [`prerelease.yml`](https://github.com/ish4ra/Orvix/blob/develop/.github/workflows/prerelease.yml) is the only workflow that publishes.
 - **Release branches.** Each release is cut from `develop` onto a version-specific branch (for example `release/all-v…` or `release/internal-v…` for all-platform builds, `release/android-v…` for Android-only test builds, `release/stable-v…` for a stable release), and `prerelease.yml`'s trigger and concurrency group are updated to match.
 - **Draft first.** The publish script (`tools/publish_orvix_release.sh`) uploads to a draft release, checks that every expected asset is present, and only then publishes. Pushes to non-stable branches stay private drafts by default; a public prerelease needs an explicit `distribution: public` run; stable branches publish a full release.
 - **Release notes** combine optional highlights from `docs/release-notes/v<version>.md`, the download guides for Android, Windows signing and iOS, and GitHub's generated change list.
-- **AltStore source.** Full releases produce a candidate `store.json` entry for the Modern IPA; changes to [`store.json`](store.json) reach `develop` through a normal pull request.
+- **AltStore source.** Full releases produce a candidate `store.json` entry for the Modern IPA; changes to [`store.json`](https://github.com/ish4ra/Orvix/blob/develop/store.json) reach `develop` through a normal pull request.
 - **Update compatibility.** The in-app updater reads GitHub releases (prereleases included), matches assets by name and compares versions, so asset names, tag format and the installer AppId are treated as a contract.
 
 <details>
@@ -1376,7 +1381,7 @@ For P2P issues the exact source matters: "Movie X does not play" is less useful 
 
 ### Contributing
 
-Orvix uses a deliberately small branch model, described in [`AGENTS.md`](AGENTS.md):
+Orvix uses a deliberately small branch model, described in [`AGENTS.md`](https://github.com/ish4ra/Orvix/blob/develop/AGENTS.md):
 
 - `main` is the formal stable branch; `develop` is the canonical prerelease integration branch where current work lands.
 - Short-lived `feature/*`, `fix/*` and `maintenance/*` branches start from `develop` and merge back into `develop` through pull requests.
@@ -1400,13 +1405,13 @@ Contributions are most useful when they are focused and reproducible. Good areas
 <td width="50%" valign="top">
 
 #### Privacy
-Orvix sends usage analytics and crash diagnostics to the Orvix backend every time it runs: a random installation ID, app version, platform, device type and language, with secrets redacted before sending and again on the server. It checks GitHub for updates and loads catalogs from public metadata services. Features send what they need to the service behind them. Your account is optional: without one, your library, watchlist, progress and settings stay on your device. Orvix does not ask for location permission and does not show ads. In-app, Orvix describes this as limited technical diagnostics that do not store raw IP addresses, precise location or unique hardware identifiers. The full policy is in [`PRIVACY.md`](PRIVACY.md).
+Orvix sends usage analytics and crash diagnostics to the Orvix backend every time it runs: a random installation ID, app version, platform, device type and language, with secrets redacted before sending and again on the server. It checks GitHub for updates and loads catalogs from public metadata services. Features send what they need to the service behind them. Your account is optional: without one, your library, watchlist, progress and settings stay on your device. Orvix does not ask for location permission and does not show ads. In-app, Orvix describes this as limited technical diagnostics that do not store raw IP addresses, precise location or unique hardware identifiers. The full policy is in [`PRIVACY.md`](https://github.com/ish4ra/Orvix/blob/develop/PRIVACY.md).
 
 #### License
-Orvix is licensed under the **GNU Affero General Public License v3.0 only (AGPL-3.0-only)**. In practical terms, you may use, study, modify and redistribute Orvix under the terms of the AGPL. Modified versions that are conveyed must remain under the same license, and if a modified version is made available for users to interact with over a network, those users must be offered access to the corresponding source code as required by AGPLv3. See the full [LICENSE](LICENSE) text for the legally controlling terms.
+Orvix is licensed under the **GNU Affero General Public License v3.0 only (AGPL-3.0-only)**. In practical terms, you may use, study, modify and redistribute Orvix under the terms of the AGPL. Modified versions that are conveyed must remain under the same license, and if a modified version is made available for users to interact with over a network, those users must be offered access to the corresponding source code as required by AGPLv3. See the full [LICENSE](https://github.com/ish4ra/Orvix/blob/develop/LICENSE) text for the legally controlling terms.
 
 #### Third-party software
-Flutter and Dart packages ship their combined notices in every build; `stream-server` is MIT-licensed (see [`licenses/stream-server/`](licenses/stream-server)); FFmpeg tools are LGPL builds whose source and checksum are recorded in packages; Noto Sans Sinhala is under the SIL Open Font License ([`assets/fonts/OFL.txt`](assets/fonts/OFL.txt)). Everything is listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Flutter and Dart packages ship their combined notices in every build; `stream-server` is MIT-licensed (see [`licenses/stream-server/`](https://github.com/ish4ra/Orvix/tree/develop/licenses/stream-server)); FFmpeg tools are LGPL builds whose source and checksum are recorded in packages; Noto Sans Sinhala is under the SIL Open Font License ([`assets/fonts/OFL.txt`](https://github.com/ish4ra/Orvix/blob/develop/assets/fonts/OFL.txt)). Everything is listed in [`THIRD_PARTY_NOTICES.md`](https://github.com/ish4ra/Orvix/blob/develop/THIRD_PARTY_NOTICES.md).
 
 </td>
 <td width="50%" valign="top">
@@ -1420,13 +1425,13 @@ Flutter and Dart packages ship their combined notices in every build; `stream-se
 - Do not assume a community/undocumented API will remain stable.
 - Avoid logging secrets in GitHub Actions or debug output.
 
-Tokens and API keys live in platform secure storage. The Supabase security model is in [`docs/SUPABASE_SECURITY.md`](docs/SUPABASE_SECURITY.md). Report vulnerabilities privately to the maintainer through their [GitHub profile](https://github.com/ish4ra) rather than in public issues.
+Tokens and API keys live in platform secure storage. The Supabase security model is in [`docs/SUPABASE_SECURITY.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/SUPABASE_SECURITY.md). Report vulnerabilities privately to the maintainer through their [GitHub profile](https://github.com/ish4ra) rather than in public issues.
 
 #### Content, providers and responsibility
 Orvix is a media client and integration project. It does **not** claim ownership of third-party media, metadata, cloud services, subtitle services or provider content. Users are responsible for complying with the laws that apply to them, using third-party services according to their terms, accessing only content they are authorized to access, and configuring providers responsibly. Third-party service names and trademarks belong to their respective owners.
 
 #### Code signing
-Windows releases are not yet signed; see [Code signing](#code-signing) and [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
+Windows releases are not yet signed; see [Code signing](#code-signing) and [`CODE_SIGNING_POLICY.md`](https://github.com/ish4ra/Orvix/blob/develop/CODE_SIGNING_POLICY.md).
 
 </td>
 </tr>
@@ -1476,18 +1481,18 @@ Supporters can appear on the in-app Supporters wall, which is private by default
 
 | Document | What it covers |
 |---|---|
-| [`CHANGELOG.md`](CHANGELOG.md) | User-visible changes from v0.3.0 to v0.5.7 and the original versioning policy |
-| [`docs/release-notes/`](docs/release-notes) | Hand-written highlights for selected releases (v0.7.9-beta.65, beta.66, beta.70) |
-| [`docs/AI_SINHALA_SUBTITLES.md`](docs/AI_SINHALA_SUBTITLES.md) | AI Sinhala design and its cloud function |
-| [`docs/ORVIX_STREAM_SERVER_MOD.md`](docs/ORVIX_STREAM_SERVER_MOD.md) | Why and how Orvix patches `stream-server` |
-| [`docs/BACKEND_PORTABILITY.md`](docs/BACKEND_PORTABILITY.md) | Keeping backend code behind Orvix interfaces |
-| [`docs/SUPABASE_SECURITY.md`](docs/SUPABASE_SECURITY.md) | Table access model, RPCs and functions |
-| [`docs/ios-legacy-build.md`](docs/ios-legacy-build.md) | Modern vs Legacy iOS builds |
-| [`docs/CODE_SIGNING_INTEGRATION_PLAN.md`](docs/CODE_SIGNING_INTEGRATION_PLAN.md) | SignPath integration plan for Windows |
-| [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md) · [`PRIVACY.md`](PRIVACY.md) · [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Policies and notices |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) | v0.5-era architecture and roadmap, kept for history |
+| [`CHANGELOG.md`](https://github.com/ish4ra/Orvix/blob/develop/CHANGELOG.md) | User-visible changes from v0.3.0 to v0.5.7 and the original versioning policy |
+| [`docs/release-notes/`](https://github.com/ish4ra/Orvix/tree/develop/docs/release-notes) | Hand-written highlights for selected releases (v0.7.9-beta.65, beta.66, beta.70) |
+| [`docs/AI_SINHALA_SUBTITLES.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/AI_SINHALA_SUBTITLES.md) | AI Sinhala design and its cloud function |
+| [`docs/ORVIX_STREAM_SERVER_MOD.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ORVIX_STREAM_SERVER_MOD.md) | Why and how Orvix patches `stream-server` |
+| [`docs/BACKEND_PORTABILITY.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/BACKEND_PORTABILITY.md) | Keeping backend code behind Orvix interfaces |
+| [`docs/SUPABASE_SECURITY.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/SUPABASE_SECURITY.md) | Table access model, RPCs and functions |
+| [`docs/ios-legacy-build.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ios-legacy-build.md) | Modern vs Legacy iOS builds |
+| [`docs/CODE_SIGNING_INTEGRATION_PLAN.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/CODE_SIGNING_INTEGRATION_PLAN.md) | SignPath integration plan for Windows |
+| [`CODE_SIGNING_POLICY.md`](https://github.com/ish4ra/Orvix/blob/develop/CODE_SIGNING_POLICY.md) · [`PRIVACY.md`](https://github.com/ish4ra/Orvix/blob/develop/PRIVACY.md) · [`THIRD_PARTY_NOTICES.md`](https://github.com/ish4ra/Orvix/blob/develop/THIRD_PARTY_NOTICES.md) | Policies and notices |
+| [`docs/ARCHITECTURE.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ARCHITECTURE.md) · [`docs/ROADMAP.md`](https://github.com/ish4ra/Orvix/blob/develop/docs/ROADMAP.md) | v0.5-era architecture and roadmap, kept for history |
 | [`docs/archive/`](docs/archive) | Every earlier README, verbatim: the [v0.5 original](docs/archive/README.legacy-v0.5.md), the [September 2026 `main` README](docs/archive/README.main-branch-2026-09.md) and the [first redesign](docs/archive/README.redesign-v1-2026-12.md) |
-| [`AGENTS.md`](AGENTS.md) | Branch, release and change-scope rules |
+| [`AGENTS.md`](https://github.com/ish4ra/Orvix/blob/develop/AGENTS.md) | Branch, release and change-scope rules |
 | [GitHub Releases](https://github.com/ish4ra/Orvix/releases) | Every published build and its notes |
 
 <br>

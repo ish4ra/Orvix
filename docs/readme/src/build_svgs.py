@@ -118,32 +118,38 @@ def wrap(text, n):
     return lines
 
 
-# ------------------------------------------------------------ nav tickets ---
+# ------------------------------------------------------------- nav tiles ---
+# A 3 x 3 index of the README's chapters. Static on purpose: no sheen, no motion.
 NAV = [
-    ('01', 'Get Orvix'), ('02', 'Experience'), ('03', 'How it works'), ('04', 'Platforms'),
-    ('05', 'Status'), ('06', 'Architecture'), ('07', 'Developers'), ('08', 'Trust'), ('09', 'Support'),
+    ('01', 'Get Orvix', 'Downloads · channels · signing'),
+    ('02', 'Experience', 'Fourteen features, up close'),
+    ('03', 'How it works', 'Pipeline · flows · Free P2P'),
+    ('04', 'Platforms', 'Five builds, side by side'),
+    ('05', 'Status', 'Shipped · beta · roadmap'),
+    ('06', 'Architecture', 'Layers · engines · backend'),
+    ('07', 'Developers', 'Build · validate · release'),
+    ('08', 'Trust', 'Privacy · security · license'),
+    ('09', 'Support', 'Community and support'),
 ]
 
 
-def nav_ticket(num, label):
-    w, h = 176, 60
-    notch = 9
-    path = (f'M14 1 H{w - 14} a13 13 0 0 1 13 13 V{h / 2 - notch} a{notch} {notch} 0 0 0 0 {2 * notch} '
-            f'V{h - 14} a13 13 0 0 1 -13 13 H14 a13 13 0 0 1 -13 -13 V{h / 2 + notch} '
-            f'a{notch} {notch} 0 0 0 0 {-2 * notch} V14 a13 13 0 0 1 13 -13 Z')
+def nav_tile(num, label, sub):
+    w, h = 300, 104
     body = f"""
-<path d="{path}" fill="url(#tk)" stroke="{LIME}" stroke-opacity=".45" stroke-width="1.2"/>
-<line x1="50" y1="9" x2="50" y2="{h - 9}" stroke="{LIME}" stroke-opacity=".5" stroke-dasharray="3 4"/>
-<text x="27" y="36" text-anchor="middle" class="mono" font-size="14" font-weight="700" fill="{LIME}">{num}</text>
-<text x="113" y="36" text-anchor="middle" class="sans" font-size="15" font-weight="650" fill="{INK}">{e(label)}</text>
-<rect x="0" y="0" width="40" height="{h}" fill="url(#sh)" class="shine"/>
+<rect x=".75" y=".75" width="{w - 1.5}" height="{h - 1.5}" rx="16" fill="url(#tile)" stroke="{LIME}" stroke-opacity=".22" stroke-width="1.5"/>
+<rect x="24" y="1" width="{w - 48}" height="1.2" fill="url(#hair)"/>
+<text x="24" y="34" class="mono" font-size="14" font-weight="700" letter-spacing="2" fill="{LIME}">{num}</text>
+<rect x="52" y="29" width="22" height="1.5" rx=".75" fill="{LIME}" fill-opacity=".4"/>
+<text x="23" y="69" class="disp" font-size="28.5" font-weight="700" letter-spacing="-.6" fill="{INK}">{e(label)}</text>
+<text x="24" y="91" class="sans" font-size="13.5" fill="{MUTED}">{e(sub)}</text>
+<circle cx="{w - 34}" cy="52" r="15" fill="{LIME}" fill-opacity=".06" stroke="{LIME}" stroke-opacity=".4" stroke-width="1.2"/>
+<path d="M{w - 34} 45 v13 M{w - 39.5} 53 l5.5 5.5 l5.5 -5.5" fill="none" stroke="{LIME}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
 """
-    css = '.shine { animation: sh 7s ease-in-out infinite both; } @keyframes sh { 0%,70% { transform: translateX(-60px); } 100% { transform: translateX(220px); } }'
-    defs = (f'<linearGradient id="tk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16240F"/><stop offset="1" stop-color="#0B1309"/></linearGradient>'
-            f'<linearGradient id="sh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".09"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>')
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="{e(num + ' ' + label)}">
-<defs>{defs}<clipPath id="c"><path d="{path}"/></clipPath></defs><style>{BASE_CSS}{css}</style>
-<g clip-path="url(#c)">{body}</g></svg>
+    defs = (f'<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111C0D"/><stop offset="1" stop-color="#090F07"/></linearGradient>'
+            f'<linearGradient id="hair" x1="0" x2="1"><stop offset="0" stop-color="{LIME}" stop-opacity="0"/><stop offset=".5" stop-color="{LIME}" stop-opacity=".45"/><stop offset="1" stop-color="{LIME}" stop-opacity="0"/></linearGradient>')
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="{e(num + ' ' + label + ': ' + sub)}">
+<defs>{defs}</defs><style>.sans {{ font-family: {SANS}; }} .disp {{ font-family: {DISPLAY}; }} .mono {{ font-family: {MONO}; }}</style>
+{body}</svg>
 """
 
 
@@ -316,8 +322,8 @@ def support_button(slug):
 
 def main():
     written = []
-    for num, label in NAV:
-        written.append(write(f'nav/{num}.svg', nav_ticket(num, label)))
+    for num, label, sub in NAV:
+        written.append(write(f'nav/{num}.svg', nav_tile(num, label, sub)))
     written.append(write('marquee.svg', marquee()))
     for c in CHAPTERS:
         written.append(write(f'chapters/{c[0]}.svg', chapter(*c)))
