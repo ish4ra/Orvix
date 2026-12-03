@@ -64,7 +64,7 @@ export function classifyDbError(error: unknown): StoreErrorKind {
 }
 
 function withTimeout<T>(promise: PromiseLike<T>, ms: number): Promise<T> {
-  let timer: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     Promise.resolve(promise),
     new Promise<T>((_, reject) => {
