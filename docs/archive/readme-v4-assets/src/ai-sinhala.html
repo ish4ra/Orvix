@@ -1,0 +1,73 @@
+<!doctype html>
+<!--
+  AI Sinhala showcase, rendered by render_raster.js into docs/readme/ai-sinhala.webp.
+  Illustrative only: the scene is abstract artwork, not a screenshot. The Sinhala line is
+  set in the Noto Sans Sinhala font bundled with Orvix (assets/fonts).
+  All durations divide the 8 s loop.
+-->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: OrvixSinhala; src: url(../../../assets/fonts/NotoSansSinhala-Regular.ttf); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1400px; height: 640px; background: #030503; overflow: hidden; font-family: Inter, sans-serif; }
+.wrap { position: relative; width: 1400px; height: 640px; background: radial-gradient(90% 90% at 30% 40%, #0B1508, #030503 70%); }
+.frame { position: absolute; left: 40px; top: 56px; width: 900px; height: 506px; border-radius: 18px; overflow: hidden;
+         box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(185,255,69,.28); }
+.sky { position: absolute; inset: 0; background: linear-gradient(180deg, #0B2A2A 0%, #1E4A1C 45%, #6C8F1E 70%, #D9E86A 100%); }
+.sun { position: absolute; width: 170px; height: 170px; border-radius: 50%; left: 560px; top: 250px;
+       background: radial-gradient(circle, #FFF7C2 0%, #E9FF8A 40%, rgba(185,255,69,0) 70%); animation: sun 8s ease-in-out infinite; }
+@keyframes sun { 0%,100% { transform: translateY(0); } 50% { transform: translateY(10px); } }
+.m { position: absolute; left: -60px; right: -60px; bottom: 0; }
+.m1 { height: 300px; background: #12300E; clip-path: polygon(0 60%,10% 35%,22% 55%,35% 25%,48% 50%,60% 30%,74% 52%,86% 28%,100% 48%,100% 100%,0 100%); animation: par 8s ease-in-out infinite; opacity: .9; }
+.m2 { height: 220px; background: #0A1E08; clip-path: polygon(0 50%,14% 30%,28% 58%,42% 36%,57% 62%,71% 34%,85% 56%,100% 38%,100% 100%,0 100%); animation: par 8s ease-in-out infinite reverse; }
+.m3 { height: 130px; background: #040A03; clip-path: polygon(0 40%,20% 55%,38% 35%,55% 60%,75% 40%,100% 58%,100% 100%,0 100%); }
+@keyframes par { 0%,100% { transform: translateX(0); } 50% { transform: translateX(24px); } }
+.lb { position: absolute; left: 0; right: 0; height: 46px; background: #000; } .lb.t { top: 0; } .lb.b { bottom: 0; }
+.sub { position: absolute; left: 0; right: 0; bottom: 92px; text-align: center; }
+.cue { position: absolute; left: 0; right: 0; bottom: 0; font-size: 36px; color: #FFFFFF; text-shadow: 0 2px 10px rgba(0,0,0,.95), 0 0 2px #000; }
+.en { font-family: Inter, sans-serif; font-weight: 500; animation: en 8s ease-in-out infinite; }
+.si { font-family: OrvixSinhala, sans-serif; font-size: 40px; animation: si 8s ease-in-out infinite; }
+@keyframes en { 0%,30% { opacity: 1; filter: blur(0); } 38%,92% { opacity: 0; filter: blur(8px); } 100% { opacity: 1; filter: blur(0); } }
+@keyframes si { 0%,32% { opacity: 0; filter: blur(8px); transform: translateY(6px); } 42%,88% { opacity: 1; filter: blur(0); transform: translateY(0); } 96%,100% { opacity: 0; filter: blur(8px); } }
+.chrome { position: absolute; left: 24px; right: 24px; bottom: 14px; height: 20px; display: flex; align-items: center; gap: 14px;
+          font: 500 13px "JetBrains Mono", monospace; color: #C9D6BF; }
+.bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.18); position: relative; overflow: hidden; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #B9FF45; transform-origin: left; animation: bar 8s linear infinite; }
+@keyframes bar { from { transform: scaleX(.32); } to { transform: scaleX(.40); } }
+.badge { position: absolute; left: 64px; top: 72px; font: 700 13px "JetBrains Mono", monospace; letter-spacing: 2px; color: #0A0F08;
+         background: #FFC857; padding: 7px 12px; border-radius: 999px; }
+.side { position: absolute; left: 980px; top: 56px; width: 380px; }
+.k { font: 700 13px "JetBrains Mono", monospace; letter-spacing: 4px; color: #B9FF45; }
+.h { font: 760 34px/1.1 "Inter Display", Inter, sans-serif; color: #EEF5DC; margin: 14px 0 6px; letter-spacing: -.6px; }
+.p { font: 400 15px/1.45 Inter, sans-serif; color: #A3B597; margin-bottom: 22px; }
+.step { display: flex; gap: 14px; align-items: flex-start; padding: 13px 14px; margin-bottom: 10px; border-radius: 14px;
+        border: 1px solid rgba(185,255,69,.16); background: rgba(13,22,11,.8); animation: step 8s ease-in-out infinite; }
+.step b { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid #B9FF45; color: #B9FF45; display: grid; place-items: center;
+          font: 800 13px "JetBrains Mono", monospace; }
+.step span { font: 600 15px/1.35 Inter, sans-serif; color: #EEF5DC; } .step small { display: block; font: 400 13px/1.4 Inter, sans-serif; color: #8FA283; margin-top: 2px; }
+.step:nth-child(4) { animation-delay: -6s; } .step:nth-child(5) { animation-delay: -4s; } .step:nth-child(6) { animation-delay: -2s; } .step:nth-child(7) { animation-delay: 0s; }
+@keyframes step { 0%,100% { border-color: rgba(185,255,69,.16); box-shadow: none; } 8%,20% { border-color: rgba(185,255,69,.75); box-shadow: 0 0 24px rgba(185,255,69,.18); } 30% { border-color: rgba(185,255,69,.16); box-shadow: none; } }
+.note { position: absolute; left: 40px; bottom: 26px; font: 500 12px "JetBrains Mono", monospace; letter-spacing: 2px; color: #5E7652; }
+</style></head>
+<body><div class="wrap">
+  <div class="frame">
+    <div class="sky"></div><div class="sun"></div>
+    <div class="m m1"></div><div class="m m2"></div><div class="m m3"></div>
+    <div class="lb t"></div><div class="lb b"></div>
+    <div class="sub"><div class="cue en">Where are you going?</div><div class="cue si">ඔයා කොහෙද යන්නේ?</div></div>
+    <div class="chrome"><span>MPV</span><div class="bar"><i></i></div><span>සිංහල · AI</span></div>
+  </div>
+  <div class="badge">AI SINHALA · BETA</div>
+  <div class="side">
+    <div class="k">AI SINHALA SUBTITLES</div>
+    <div class="h">English cues in, natural Sinhala out.</div>
+    <div class="p">Timing comes from the video itself; only the words change.</div>
+    <div class="step"><b>1</b><span>Hidden English text track<small>the timing ground truth, never shown</small></span></div>
+    <div class="step"><b>2</b><span>Transcript matched by dialogue<small>OpenSubtitles exact file, SubDL fallback</small></span></div>
+    <div class="step"><b>3</b><span>Gemini translation, sliding window<small>through the Orvix backend, retried on failure</small></span></div>
+    <div class="step"><b>4</b><span>Sinhala on the real cue events<small>rendered in the MPV player</small></span></div>
+  </div>
+  <div class="note">ILLUSTRATIVE SCENE · NOT A SCREENSHOT</div>
+</div>
+<script>window.setFrame = ms => document.getAnimations().forEach(a => { a.pause(); a.currentTime = ms; });</script>
+</body></html>

@@ -134,16 +134,46 @@ NAV = [
 
 
 def nav_tile(num, label, sub):
-    w, h = 300, 104
+    """Compact chapter tile: number, heading and description. No arrow, no motion."""
+    w, h = 300, 72
     body = f"""
-<rect x=".75" y=".75" width="{w - 1.5}" height="{h - 1.5}" rx="16" fill="url(#tile)" stroke="{LIME}" stroke-opacity=".22" stroke-width="1.5"/>
-<rect x="24" y="1" width="{w - 48}" height="1.2" fill="url(#hair)"/>
-<text x="24" y="34" class="mono" font-size="14" font-weight="700" letter-spacing="2" fill="{LIME}">{num}</text>
-<rect x="52" y="29" width="22" height="1.5" rx=".75" fill="{LIME}" fill-opacity=".4"/>
-<text x="23" y="69" class="disp" font-size="28.5" font-weight="700" letter-spacing="-.6" fill="{INK}">{e(label)}</text>
-<text x="24" y="91" class="sans" font-size="13.5" fill="{MUTED}">{e(sub)}</text>
-<circle cx="{w - 34}" cy="52" r="15" fill="{LIME}" fill-opacity=".06" stroke="{LIME}" stroke-opacity=".4" stroke-width="1.2"/>
-<path d="M{w - 34} 45 v13 M{w - 39.5} 53 l5.5 5.5 l5.5 -5.5" fill="none" stroke="{LIME}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x=".75" y=".75" width="{w - 1.5}" height="{h - 1.5}" rx="13" fill="url(#tile)" stroke="{LIME}" stroke-opacity=".22" stroke-width="1.5"/>
+<rect x="20" y="1" width="{w - 40}" height="1.2" fill="url(#hair)"/>
+<text x="20" y="24" class="mono" font-size="12" font-weight="700" letter-spacing="1.8" fill="{LIME}">{num}</text>
+<rect x="44" y="19.5" width="16" height="1.4" rx=".7" fill="{LIME}" fill-opacity=".4"/>
+<text x="19.5" y="46" class="disp" font-size="22" font-weight="700" letter-spacing="-.4" fill="{INK}">{e(label)}</text>
+<text x="20" y="62" class="sans" font-size="12.5" fill="{MUTED}">{e(sub)}</text>
+"""
+    defs = (f'<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111C0D"/><stop offset="1" stop-color="#090F07"/></linearGradient>'
+            f'<linearGradient id="hair" x1="0" x2="1"><stop offset="0" stop-color="{LIME}" stop-opacity="0"/><stop offset=".5" stop-color="{LIME}" stop-opacity=".45"/><stop offset="1" stop-color="{LIME}" stop-opacity="0"/></linearGradient>')
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" role="img" aria-label="{e(num + ' ' + label + ': ' + sub)}">
+<defs>{defs}</defs><style>.sans {{ font-family: {SANS}; }} .disp {{ font-family: {DISPLAY}; }} .mono {{ font-family: {MONO}; }}</style>
+{body}</svg>
+"""
+
+
+def nav_tile_phone(num, label, sub):
+    """The same tile for screens under 600 px: same content, larger type, wrapped description."""
+    w, h = 300, 186
+    if ' · ' in sub:  # break after a separator, never before one
+        parts, lines, cur = sub.split(' · '), [], ''
+        for part in parts:
+            cand = f'{cur} · {part}' if cur else part
+            if cur and len(cand) > 19:
+                lines.append(cur + ' ·')
+                cur = part
+            else:
+                cur = cand
+        lines.append(cur)
+    else:
+        lines = wrap(sub, 19)
+    desc = ''.join(f'<text x="22" y="{134 + k * 28}" class="sans" font-size="23" fill="{MUTED}">{e(l)}</text>' for k, l in enumerate(lines[:2]))
+    body = f"""
+<rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="20" fill="url(#tile)" stroke="{LIME}" stroke-opacity=".24" stroke-width="2"/>
+<rect x="22" y="1" width="{w - 44}" height="1.6" fill="url(#hair)"/>
+<text x="22" y="40" class="mono" font-size="20" font-weight="700" letter-spacing="2" fill="{LIME}">{num}</text>
+<text x="21" y="92" class="disp" font-size="35" font-weight="700" letter-spacing="-.6" fill="{INK}">{e(label)}</text>
+{desc}
 """
     defs = (f'<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111C0D"/><stop offset="1" stop-color="#090F07"/></linearGradient>'
             f'<linearGradient id="hair" x1="0" x2="1"><stop offset="0" stop-color="{LIME}" stop-opacity="0"/><stop offset=".5" stop-color="{LIME}" stop-opacity=".45"/><stop offset="1" stop-color="{LIME}" stop-opacity="0"/></linearGradient>')
@@ -324,6 +354,7 @@ def main():
     written = []
     for num, label, sub in NAV:
         written.append(write(f'nav/{num}.svg', nav_tile(num, label, sub)))
+        written.append(write(f'nav-phone/{num}.svg', nav_tile_phone(num, label, sub)))
     written.append(write('marquee.svg', marquee()))
     for c in CHAPTERS:
         written.append(write(f'chapters/{c[0]}.svg', chapter(*c)))
