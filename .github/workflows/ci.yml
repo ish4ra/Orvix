@@ -58,8 +58,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Test analytics Edge Functions
-        run: deno test --allow-read --no-remote supabase/functions/orvix-admin/ supabase/functions/orvix-telemetry/
+      - name: Test analytics Edge Functions and Control Center page
+        run: deno test --allow-read --no-remote supabase/functions/orvix-admin/ supabase/functions/orvix-telemetry/ control-center/
       - name: Validate build helper syntax
         shell: bash
         run: |

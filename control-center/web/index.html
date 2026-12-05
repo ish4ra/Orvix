@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://kpjuisxofwqxhbnnsyzf.supabase.co; base-uri 'none'; form-action 'none'">
+  <title>Orvix Control Center</title>
+  <!--
+    Owner-only analytics. This static page holds no data and no secrets:
+    it signs in with Supabase Auth (publishable key) and asks the
+    orvix-admin Edge Function, which answers only the owner account.
+    Scripts and styles come only from this origin (enforced by the CSP).
+    Source: control-center/ in the Orvix repository; see
+    docs/control-center/ARCHITECTURE.md.
+  -->
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/supabase-js/2.45.4/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o"></script>
+  <script type="module" src="src/app.js"></script>
+</head>
+<body>
+  <div id="root" class="root"><p class="boot">Loading…</p></div>
+  <noscript><p class="boot">The Control Center needs JavaScript.</p></noscript>
+</body>
+</html>

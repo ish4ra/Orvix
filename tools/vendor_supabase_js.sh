@@ -15,7 +15,7 @@ INTEGRITY="sha512-E5p8/zOLaQ3a462MZnmnz03CrduA5ySH9hZyL03Y+QZLIOO4/Gs8Rdy4ZCKDHs
 TARBALL="https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-${VERSION}.tgz"
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-dest="$root/supabase/functions/orvix-admin/web/vendor/supabase-js/$VERSION"
+dest="$root/control-center/web/vendor/supabase-js/$VERSION"
 
 mode=write
 if [ "${1:-}" = "--check" ]; then
@@ -52,4 +52,4 @@ else
   cp "$out"/* "$dest/"
   echo "wrote $dest"
 fi
-echo "script integrity for web/index.html: $sri"
+echo "script integrity for control-center/web/index.html: $sri"
