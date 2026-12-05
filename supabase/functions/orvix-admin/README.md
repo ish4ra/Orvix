@@ -23,7 +23,7 @@ called with the service role.
 | `data/rpc_types.ts` | Shapes returned by the database functions |
 | `core/` | Sections and statuses, time rules, device names, asset classification, version ordering |
 | `domains/` | One module per view area: activity, audience, adoption, releases, accounts, live, installations, reliability, health, telemetry freshness |
-| `fixtures/rpc/` | Real database function output for the test fixture (generated) |
+| `fixtures/rpc.json` | Real database function output for the test fixture (generated) |
 | `test_fixtures.ts`, `*_test.ts` | Tests (not deployed by any import from `index.ts`) |
 
 ## Tests
@@ -35,7 +35,7 @@ node control-center/e2e/control_center_e2e.cjs
 ```
 
 CI runs the Deno tests. After changing a database function or
-`supabase/tests/control_center/fixture.sql`, regenerate `fixtures/rpc/` with
+`supabase/tests/control_center/fixture.sql`, regenerate `fixtures/rpc.json` with
 `supabase/tests/control_center/export_fixtures.sh <scratch database URL>`.
 
 ## Deploying (owner, manual)

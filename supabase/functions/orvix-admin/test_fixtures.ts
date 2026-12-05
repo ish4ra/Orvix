@@ -1,5 +1,5 @@
 // Shared fixtures for the action tests and the Control Center page tests:
-// a store that answers with fixtures/rpc/*.json (the real output of the
+// a store that answers with fixtures/rpc.json (the real output of the
 // database functions on supabase/tests/control_center/fixture.sql) and a
 // cached GitHub release list. Test-only; nothing here is deployed with a
 // handler import.
@@ -14,20 +14,22 @@ export const user = (n: number) => `10000000-0000-4000-8000-00000000000${n}`;
 const read = async (name: string) =>
   JSON.parse(await Deno.readTextFile(new URL(`./fixtures/${name}`, import.meta.url)));
 
+const rpcBundle = await read("rpc.json") as Record<string, unknown>;
+
 export const rpcFixtures: Record<string, unknown> = {
-  orvix_cc_health: await read("rpc/health.json"),
-  orvix_cc_activity: await read("rpc/activity.json"),
-  orvix_cc_versions: await read("rpc/versions.json"),
-  orvix_cc_live: await read("rpc/live.json"),
-  orvix_cc_installations: await read("rpc/installations.json"),
-  orvix_cc_installation: await read("rpc/installation_i1.json"),
-  orvix_cc_account_links: await read("rpc/account_links.json"),
-  orvix_cc_events: await read("rpc/events_30.json"),
-  orvix_cc_errors: await read("rpc/errors_30.json"),
-  orvix_cc_error: await read("rpc/error_4.json"),
+  orvix_cc_health: rpcBundle.health,
+  orvix_cc_activity: rpcBundle.activity,
+  orvix_cc_versions: rpcBundle.versions,
+  orvix_cc_live: rpcBundle.live,
+  orvix_cc_installations: rpcBundle.installations,
+  orvix_cc_installation: rpcBundle.installation_i1,
+  orvix_cc_account_links: rpcBundle.account_links,
+  orvix_cc_events: rpcBundle.events_30,
+  orvix_cc_errors: rpcBundle.errors_30,
+  orvix_cc_error: rpcBundle.error_4,
 };
-const population30 = await read("rpc/population_30.json");
-const populationAll = await read("rpc/population_all.json");
+const population30 = rpcBundle.population_30;
+const populationAll = rpcBundle.population_all;
 const githubReleases = await read("github_releases.json");
 
 export const USERS: AuthUser[] = [

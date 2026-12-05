@@ -326,7 +326,7 @@ always with a label. Every chart has the same numbers in a table nearby.
 | Layer | What | Command |
 |---|---|---|
 | SQL | Every `orvix_cc_*` function against `fixture.sql` with hand-computed expectations: windows and day boundaries, sessions crossing midnight, 24 h cap, future rows, duplicates, unknown platform/country/version, filters, pagination, grants. Re-applying the migration is checked to be harmless. | `supabase/tests/control_center/run.sh postgresql://…/scratch` |
-| SQL → TS contract | `export_fixtures.sh` writes the real function outputs to `supabase/functions/orvix-admin/fixtures/rpc/`; the TypeScript tests read them. | `supabase/tests/control_center/export_fixtures.sh postgresql://…/scratch` |
+| SQL → TS contract | `export_fixtures.sh` writes the real function outputs to `supabase/functions/orvix-admin/fixtures/rpc.json`; the TypeScript tests read them. | `supabase/tests/control_center/export_fixtures.sh postgresql://…/scratch` |
 | Edge Function | Every action on the fixtures (numbers match the hand-computed values), parameter validation, owner check (403 without a valid owner token), unknown action, partial and total failures, migration missing, timeouts, GitHub failures and rate limits, stale telemetry, clock skew, device naming, asset classification, version ordering. | `deno test --allow-read --no-remote supabase/functions/orvix-admin/` |
 | Page (static) | CSP, same-origin scripts and styles, SRI, relative module imports only, no HTML injection APIs, no secrets. | `deno test --allow-read --no-remote control-center/` |
 | Page (logic) | Formatting, routing, filter sanitizing, metric state (failure is never zero), API error kinds, cache behaviour. | same |

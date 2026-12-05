@@ -1,7 +1,7 @@
 // Shapes returned by the orvix_cc_* database functions. Platforms, version
 // keys and countries arrive normalized (orvix_cc_platform,
 // orvix_cc_version_key, orvix_cc_country); null means "not reported".
-// fixtures/rpc/*.json holds real outputs for the test fixture.
+// fixtures/rpc.json holds real outputs for the test fixture.
 
 export type DbHealth = {
   contract: number;

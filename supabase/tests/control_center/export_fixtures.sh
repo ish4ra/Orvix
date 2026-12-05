@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes the output of every Control Center function, run on fixture.sql,
-# to supabase/functions/orvix-admin/fixtures/rpc/. The Edge Function tests
-# read these files, so the TypeScript layer is tested against what the
+# to supabase/functions/orvix-admin/fixtures/rpc.json. The Edge Function tests
+# read this file, so the TypeScript layer is tested against what the
 # database really returns. Re-run after changing a function or the fixture:
 #
 #   supabase/tests/control_center/export_fixtures.sh "postgresql://localhost:5432/scratch"
@@ -14,8 +14,8 @@ fi
 database_url=$1
 here=$(cd "$(dirname "$0")" && pwd)
 migrations="$here/../../migrations"
-out="$here/../../functions/orvix-admin/fixtures/rpc"
-mkdir -p "$out"
+out="$here/../../functions/orvix-admin/fixtures/rpc.json"
+mkdir -p "$(dirname "$out")"
 
 now="timestamptz '2026-10-21 12:00:00+00'"
 calls=(
@@ -34,20 +34,27 @@ calls=(
   "error_4|public.orvix_cc_error($now, 4)"
 )
 
+pairs=""
 for call in "${calls[@]}"; do
   name=${call%%|*}
   expression=${call#*|}
-  {
-    echo '\set ON_ERROR_STOP on'
-    echo 'set client_min_messages = warning;'
-    echo 'begin;'
-    cat "$here/../account_deletion/auth_stub.sql"
-    for migration in "$migrations"/*.sql; do cat "$migration"; done
-    cat "$here/fixture.sql"
-    echo "\\o $out/$name.json"
-    echo "select jsonb_pretty($expression);"
-    echo '\o'
-    echo 'rollback;'
-  } | psql "$database_url" --no-psqlrc --quiet --tuples-only --no-align >/dev/null
+  if [ -n "$pairs" ]; then
+    pairs+=", "
+  fi
+  pairs+="'$name', ($expression)"
 done
-echo "wrote $(ls "$out" | wc -l) fixtures to $out"
+
+{
+  echo '\set ON_ERROR_STOP on'
+  echo 'set client_min_messages = warning;'
+  echo 'begin;'
+  cat "$here/../account_deletion/auth_stub.sql"
+  for migration in "$migrations"/*.sql; do cat "$migration"; done
+  cat "$here/fixture.sql"
+  echo "\\o $out"
+  echo "select jsonb_pretty(jsonb_build_object($pairs));"
+  echo '\o'
+  echo 'rollback;'
+} | psql "$database_url" --no-psqlrc --quiet --tuples-only --no-align >/dev/null
+
+echo "wrote ${#calls[@]} fixtures to $out"

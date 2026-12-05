@@ -1,6 +1,6 @@
 // deno test --allow-read supabase/functions/orvix-admin/
 //
-// End-to-end tests of every action against fixtures/rpc/*.json, the real
+// End-to-end tests of every action against fixtures/rpc.json, the real
 // output of the database functions on supabase/tests/control_center/fixture.sql
 // (regenerate with supabase/tests/control_center/export_fixtures.sh). The
 // expected numbers are the hand-computed values documented in that fixture.

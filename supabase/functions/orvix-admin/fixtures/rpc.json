@@ -1,0 +1,1409 @@
+{
+  "health": {
+    "db_now": "2026-10-21T12:00:00+00:00",
+    "latest": {
+      "error_at": "2026-10-21T11:50:00+00:00",
+      "event_at": "2026-10-21T11:58:00+00:00",
+      "installation_seen_at": "2026-10-21T11:59:30+00:00",
+      "session_heartbeat_at": "2026-10-21T11:59:30+00:00"
+    },
+    "contract": 1,
+    "approx_rows": {
+      "orvix_analytics_errors": 0,
+      "orvix_analytics_events": 0,
+      "orvix_analytics_sessions": 0,
+      "orvix_analytics_installations": 0
+    },
+    "future_rows": {
+      "sessions": 1,
+      "installations": 0
+    }
+  },
+  "activity": {
+    "daily": [
+      {
+        "day": "2026-09-22",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-09-23",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-09-24",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-09-25",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-09-26",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-09-27",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-09-28",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-09-29",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-09-30",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-01",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 1,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-02",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-03",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-04",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-05",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-06",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-07",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-08",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-09",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-10",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-11",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 2,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-12",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-13",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-14",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-15",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-16",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-17",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 1,
+        "active_installations": 0
+      },
+      {
+        "day": "2026-10-18",
+        "errors": 0,
+        "sessions_started": 2,
+        "new_installations": 0,
+        "active_installations": 2
+      },
+      {
+        "day": "2026-10-19",
+        "errors": 1,
+        "sessions_started": 2,
+        "new_installations": 0,
+        "active_installations": 3
+      },
+      {
+        "day": "2026-10-20",
+        "errors": 0,
+        "sessions_started": 0,
+        "new_installations": 0,
+        "active_installations": 1
+      },
+      {
+        "day": "2026-10-21",
+        "errors": 2,
+        "sessions_started": 5,
+        "new_installations": 1,
+        "active_installations": 3
+      }
+    ],
+    "windows": {
+      "now": "2026-10-21T12:00:00+00:00",
+      "active_5m_from": "2026-10-21T11:55:00+00:00",
+      "active_7d_from": "2026-10-14T12:00:00+00:00",
+      "daily_timezone": "UTC",
+      "active_24h_from": "2026-10-20T12:00:00+00:00",
+      "active_30d_from": "2026-09-21T12:00:00+00:00",
+      "daily_first_day": "2026-09-22"
+    },
+    "active_5m": 2,
+    "active_7d": 5,
+    "active_24h": 4,
+    "active_30d": 6,
+    "errors_30d": 3,
+    "sessions_30d": 9,
+    "session_stats": {
+      "sessions": 9,
+      "avg_seconds": 11203,
+      "p90_seconds": 23040,
+      "median_seconds": 870,
+      "capped_sessions": 1,
+      "ended_explicitly": 2,
+      "future_timestamps": 1,
+      "single_message_sessions": 1
+    },
+    "sessions_total": 11,
+    "online_sessions": 2,
+    "fatal_errors_30d": 1,
+    "installations_total": 7,
+    "new_installations_7d": 2,
+    "online_installations": 2,
+    "new_installations_24h": 1,
+    "new_installations_30d": 5,
+    "signed_in_accounts_30d": 2
+  },
+  "population_30": {
+    "from": "2026-09-21T12:00:00+00:00",
+    "quality": {
+      "missing_version": 1,
+      "unknown_country": 2,
+      "future_last_seen": 0,
+      "unknown_platform": 1,
+      "form_factor_mismatch": 0,
+      "tv_flag_inconsistent": 0,
+      "android_without_model": 0,
+      "unknown_platform_labels": [
+        "android"
+      ]
+    },
+    "by_device": [
+      {
+        "model": "SM-S928B",
+        "platform": "Android Mobile",
+        "device_type": "Mobile",
+        "manufacturer": "samsung",
+        "installations": 1
+      },
+      {
+        "model": "MIBOX4",
+        "platform": "Android TV",
+        "device_type": "TV",
+        "manufacturer": "Xiaomi",
+        "installations": 1
+      },
+      {
+        "model": null,
+        "platform": "Linux",
+        "device_type": "Desktop",
+        "manufacturer": null,
+        "installations": 1
+      },
+      {
+        "model": null,
+        "platform": "Unknown",
+        "device_type": null,
+        "manufacturer": null,
+        "installations": 1
+      },
+      {
+        "model": null,
+        "platform": "Windows",
+        "device_type": "Desktop",
+        "manufacturer": null,
+        "installations": 1
+      },
+      {
+        "model": null,
+        "platform": "macOS",
+        "device_type": "Desktop",
+        "manufacturer": null,
+        "installations": 1
+      }
+    ],
+    "by_locale": [
+      {
+        "locale": "en-US",
+        "installations": 2
+      },
+      {
+        "locale": "de-DE",
+        "installations": 1
+      },
+      {
+        "locale": "en-LK",
+        "installations": 1
+      },
+      {
+        "locale": "si-LK",
+        "installations": 1
+      },
+      {
+        "locale": null,
+        "installations": 1
+      }
+    ],
+    "by_country": [
+      {
+        "country": "LK",
+        "installations": 2
+      },
+      {
+        "country": null,
+        "installations": 2
+      },
+      {
+        "country": "DE",
+        "installations": 1
+      },
+      {
+        "country": "US",
+        "installations": 1
+      }
+    ],
+    "by_platform": [
+      {
+        "tv_flag": 0,
+        "platform": "Android Mobile",
+        "installations": 1
+      },
+      {
+        "tv_flag": 1,
+        "platform": "Android TV",
+        "installations": 1
+      },
+      {
+        "tv_flag": 0,
+        "platform": "Linux",
+        "installations": 1
+      },
+      {
+        "tv_flag": 0,
+        "platform": "Unknown",
+        "installations": 1
+      },
+      {
+        "tv_flag": 0,
+        "platform": "Windows",
+        "installations": 1
+      },
+      {
+        "tv_flag": 0,
+        "platform": "macOS",
+        "installations": 1
+      }
+    ],
+    "window_days": 30,
+    "installations": 6,
+    "by_version_platform": [
+      {
+        "version": "0.7.10-beta.4",
+        "platform": "Android TV",
+        "installations": 1
+      },
+      {
+        "version": "0.7.10-beta.4",
+        "platform": "macOS",
+        "installations": 1
+      },
+      {
+        "version": "0.7.9",
+        "platform": "Android Mobile",
+        "installations": 1
+      },
+      {
+        "version": "0.7.9",
+        "platform": "Windows",
+        "installations": 1
+      },
+      {
+        "version": "0.8.0-beta.1",
+        "platform": "Linux",
+        "installations": 1
+      },
+      {
+        "version": null,
+        "platform": "Unknown",
+        "installations": 1
+      }
+    ],
+    "signed_in_installations": 3
+  },
+  "population_all": {
+    "from": null,
+    "quality": {
+      "missing_version": 1,
+      "unknown_country": 2,
+      "future_last_seen": 0,
+      "unknown_platform": 1,
+      "form_factor_mismatch": 1,
+      "tv_flag_inconsistent": 0,
+      "android_without_model": 1,
+      "unknown_platform_labels": [
+        "android"
+      ]
+    },
+    "by_device": [
+      {
+        "model": null,
+        "platform": "Android Mobile",
+        "device_type": "TV",
+        "manufacturer": "Google",
+        "installations": 1
+      },
+      {
+        "model": "SM-S928B",
+        "platform": "Android Mobile",
+        "device_type": "Mobile",
+        "manufacturer": "samsung",
+        "installations": 1
+      },
+      {
+        "model": "MIBOX4",
+        "platform": "Android TV",
+        "device_type": "TV",
+        "manufacturer": "Xiaomi",
+        "installations": 1
+      },
+      {
+        "model": null,
+        "platform": "Linux",
+        "device_type": "Desktop",
+        "manufacturer": null,
+        "installations": 1
+      },
+      {
+        "model": null,
+        "platform": "Unknown",
+        "device_type": null,
+        "manufacturer": null,
+        "installations": 1
+      },
+      {
+        "model": null,
+        "platform": "Windows",
+        "device_type": "Desktop",
+        "manufacturer": null,
+        "installations": 1
+      },
+      {
+        "model": null,
+        "platform": "macOS",
+        "device_type": "Desktop",
+        "manufacturer": null,
+        "installations": 1
+      }
+    ],
+    "by_locale": [
+      {
+        "locale": "en-US",
+        "installations": 2
+      },
+      {
+        "locale": "de-DE",
+        "installations": 1
+      },
+      {
+        "locale": "en-GB",
+        "installations": 1
+      },
+      {
+        "locale": "en-LK",
+        "installations": 1
+      },
+      {
+        "locale": "si-LK",
+        "installations": 1
+      },
+      {
+        "locale": null,
+        "installations": 1
+      }
+    ],
+    "by_country": [
+      {
+        "country": "LK",
+        "installations": 2
+      },
+      {
+        "country": null,
+        "installations": 2
+      },
+      {
+        "country": "DE",
+        "installations": 1
+      },
+      {
+        "country": "GB",
+        "installations": 1
+      },
+      {
+        "country": "US",
+        "installations": 1
+      }
+    ],
+    "by_platform": [
+      {
+        "tv_flag": 0,
+        "platform": "Android Mobile",
+        "installations": 2
+      },
+      {
+        "tv_flag": 1,
+        "platform": "Android TV",
+        "installations": 1
+      },
+      {
+        "tv_flag": 0,
+        "platform": "Linux",
+        "installations": 1
+      },
+      {
+        "tv_flag": 0,
+        "platform": "Unknown",
+        "installations": 1
+      },
+      {
+        "tv_flag": 0,
+        "platform": "Windows",
+        "installations": 1
+      },
+      {
+        "tv_flag": 0,
+        "platform": "macOS",
+        "installations": 1
+      }
+    ],
+    "window_days": null,
+    "installations": 7,
+    "by_version_platform": [
+      {
+        "version": "0.7.10-beta.4",
+        "platform": "Android Mobile",
+        "installations": 1
+      },
+      {
+        "version": "0.7.10-beta.4",
+        "platform": "Android TV",
+        "installations": 1
+      },
+      {
+        "version": "0.7.10-beta.4",
+        "platform": "macOS",
+        "installations": 1
+      },
+      {
+        "version": "0.7.9",
+        "platform": "Android Mobile",
+        "installations": 1
+      },
+      {
+        "version": "0.7.9",
+        "platform": "Windows",
+        "installations": 1
+      },
+      {
+        "version": "0.8.0-beta.1",
+        "platform": "Linux",
+        "installations": 1
+      },
+      {
+        "version": null,
+        "platform": "Unknown",
+        "installations": 1
+      }
+    ],
+    "signed_in_installations": 3
+  },
+  "versions": {
+    "daily": [
+      {
+        "day": "2026-10-18",
+        "version": "0.7.10-beta.4",
+        "installations": 1
+      },
+      {
+        "day": "2026-10-18",
+        "version": "0.7.9",
+        "installations": 1
+      },
+      {
+        "day": "2026-10-19",
+        "version": "0.7.10-beta.4",
+        "installations": 1
+      },
+      {
+        "day": "2026-10-19",
+        "version": "0.7.9",
+        "installations": 2
+      },
+      {
+        "day": "2026-10-20",
+        "version": "0.7.9",
+        "installations": 1
+      },
+      {
+        "day": "2026-10-21",
+        "version": "0.7.10-beta.4",
+        "installations": 2
+      },
+      {
+        "day": "2026-10-21",
+        "version": "0.7.9",
+        "installations": 1
+      }
+    ],
+    "reach": [
+      {
+        "version": "0.7.10-beta.4",
+        "by_platform": [
+          {
+            "platform": "Android Mobile",
+            "installations_30d": 0,
+            "installations_ever": 1
+          },
+          {
+            "platform": "Android TV",
+            "installations_30d": 1,
+            "installations_ever": 1
+          },
+          {
+            "platform": "macOS",
+            "installations_30d": 1,
+            "installations_ever": 1
+          }
+        ],
+        "last_seen_at": "2026-10-21T11:59:30+00:00",
+        "first_seen_at": "2026-09-16T12:00:00+00:00",
+        "sessions_total": 5,
+        "installations_30d": 2,
+        "installations_ever": 3
+      },
+      {
+        "version": "0.7.9",
+        "by_platform": [
+          {
+            "platform": "Android Mobile",
+            "installations_30d": 1,
+            "installations_ever": 1
+          },
+          {
+            "platform": "Android TV",
+            "installations_30d": 1,
+            "installations_ever": 1
+          },
+          {
+            "platform": "Windows",
+            "installations_30d": 1,
+            "installations_ever": 1
+          }
+        ],
+        "last_seen_at": "2026-10-21T11:55:00+00:00",
+        "first_seen_at": "2026-10-18T10:00:00+00:00",
+        "sessions_total": 5,
+        "installations_30d": 3,
+        "installations_ever": 3
+      }
+    ],
+    "daily_first_day": "2026-09-22"
+  },
+  "live": {
+    "counts": {
+      "lost": 1,
+      "ended": 0,
+      "total": 4,
+      "online": 2,
+      "background": 1
+    },
+    "sessions": [
+      {
+        "is_tv": true,
+        "state": "online",
+        "locale": "si-LK",
+        "country": "LK",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "ended_at": null,
+        "platform": "Android TV",
+        "os_version": "9",
+        "session_id": "20000000-0000-4000-8000-000000000001",
+        "started_at": "2026-10-21T11:45:00+00:00",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "TV",
+        "build_number": "4230",
+        "device_model": "MIBOX4",
+        "platform_raw": "Android TV",
+        "installation_id": "00000000-0000-4000-8000-000000000001",
+        "last_heartbeat_at": "2026-10-21T11:59:30+00:00",
+        "device_manufacturer": "Xiaomi"
+      },
+      {
+        "is_tv": false,
+        "state": "online",
+        "locale": "de-DE",
+        "country": "DE",
+        "user_id": "10000000-0000-4000-8000-000000000002",
+        "ended_at": null,
+        "platform": "macOS",
+        "os_version": "Version 15.1 (Build 24B83)",
+        "session_id": "20000000-0000-4000-8000-000000000004",
+        "started_at": "2026-10-21T11:58:00+00:00",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "Desktop",
+        "build_number": "4230",
+        "device_model": null,
+        "platform_raw": "macOS",
+        "installation_id": "00000000-0000-4000-8000-000000000006",
+        "last_heartbeat_at": "2026-10-21T11:58:00+00:00",
+        "device_manufacturer": null
+      },
+      {
+        "is_tv": false,
+        "state": "lost",
+        "locale": "en-US",
+        "country": null,
+        "user_id": null,
+        "ended_at": null,
+        "platform": "Android Mobile",
+        "os_version": "14",
+        "session_id": "20000000-0000-4000-8000-000000000003",
+        "started_at": "2026-10-21T11:50:00+00:00",
+        "app_version": "0.7.9",
+        "device_type": "Mobile",
+        "build_number": "4223",
+        "device_model": "SM-S928B",
+        "platform_raw": "Android Mobile",
+        "installation_id": "00000000-0000-4000-8000-000000000002",
+        "last_heartbeat_at": "2026-10-21T11:55:00+00:00",
+        "device_manufacturer": "samsung"
+      },
+      {
+        "is_tv": true,
+        "state": "background",
+        "locale": "si-LK",
+        "country": "LK",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "ended_at": null,
+        "platform": "Android TV",
+        "os_version": "9",
+        "session_id": "20000000-0000-4000-8000-000000000009",
+        "started_at": "2026-10-21T11:40:00+00:00",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "TV",
+        "build_number": "4230",
+        "device_model": "MIBOX4",
+        "platform_raw": "Android TV",
+        "installation_id": "00000000-0000-4000-8000-000000000001",
+        "last_heartbeat_at": "2026-10-21T11:50:00+00:00",
+        "device_manufacturer": "Xiaomi"
+      }
+    ],
+    "truncated": false,
+    "window_from": "2026-10-21T11:30:00+00:00"
+  },
+  "installations": {
+    "rows": [
+      {
+        "is_tv": true,
+        "locale": "si-LK",
+        "country": "LK",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "platform": "Android TV",
+        "os_version": "9",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "TV",
+        "build_number": "4230",
+        "device_model": "MIBOX4",
+        "last_seen_at": "2026-10-21T11:59:30+00:00",
+        "platform_raw": "Android TV",
+        "first_seen_at": "2026-09-11T12:00:00+00:00",
+        "sessions_total": 3,
+        "installation_id": "00000000-0000-4000-8000-000000000001",
+        "device_manufacturer": "Xiaomi"
+      },
+      {
+        "is_tv": false,
+        "locale": "de-DE",
+        "country": "DE",
+        "user_id": "10000000-0000-4000-8000-000000000002",
+        "platform": "macOS",
+        "os_version": "Version 15.1 (Build 24B83)",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "Desktop",
+        "build_number": "4230",
+        "device_model": null,
+        "last_seen_at": "2026-10-21T11:58:00+00:00",
+        "platform_raw": "macOS",
+        "first_seen_at": "2026-10-17T12:00:00+00:00",
+        "sessions_total": 2,
+        "installation_id": "00000000-0000-4000-8000-000000000006",
+        "device_manufacturer": null
+      },
+      {
+        "is_tv": false,
+        "locale": "en-US",
+        "country": null,
+        "user_id": null,
+        "platform": "Android Mobile",
+        "os_version": "14",
+        "app_version": "0.7.9",
+        "device_type": "Mobile",
+        "build_number": "4223",
+        "device_model": "SM-S928B",
+        "last_seen_at": "2026-10-21T11:00:00+00:00",
+        "platform_raw": "Android Mobile",
+        "first_seen_at": "2026-10-11T12:00:00+00:00",
+        "sessions_total": 3,
+        "installation_id": "00000000-0000-4000-8000-000000000002",
+        "device_manufacturer": "samsung"
+      },
+      {
+        "is_tv": false,
+        "locale": "en-LK",
+        "country": "LK",
+        "user_id": null,
+        "platform": "Linux",
+        "os_version": null,
+        "app_version": "0.8.0-beta.1",
+        "device_type": "Desktop",
+        "build_number": "1",
+        "device_model": null,
+        "last_seen_at": "2026-10-21T11:00:00+00:00",
+        "platform_raw": "Linux",
+        "first_seen_at": "2026-10-21T11:00:00+00:00",
+        "sessions_total": 0,
+        "installation_id": "00000000-0000-4000-8000-000000000008",
+        "device_manufacturer": null
+      },
+      {
+        "is_tv": false,
+        "locale": "en-US",
+        "country": "US",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "platform": "Windows",
+        "os_version": "\"Windows 11 Pro\" 10.0 (Build 22631)",
+        "app_version": "v0.7.9+4210",
+        "device_type": "Desktop",
+        "build_number": "4210",
+        "device_model": null,
+        "last_seen_at": "2026-10-18T12:00:00+00:00",
+        "platform_raw": "Windows",
+        "first_seen_at": "2026-10-01T12:00:00+00:00",
+        "sessions_total": 2,
+        "installation_id": "00000000-0000-4000-8000-000000000003",
+        "device_manufacturer": null
+      },
+      {
+        "is_tv": false,
+        "locale": null,
+        "country": null,
+        "user_id": null,
+        "platform": "Unknown",
+        "os_version": null,
+        "app_version": " ",
+        "device_type": null,
+        "build_number": null,
+        "device_model": null,
+        "last_seen_at": "2026-10-11T12:00:00+00:00",
+        "platform_raw": "android",
+        "first_seen_at": "2026-10-11T12:00:00+00:00",
+        "sessions_total": 0,
+        "installation_id": "00000000-0000-4000-8000-000000000004",
+        "device_manufacturer": null
+      },
+      {
+        "is_tv": false,
+        "locale": "en-GB",
+        "country": "GB",
+        "user_id": null,
+        "platform": "Android Mobile",
+        "os_version": "12",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "TV",
+        "build_number": "4230",
+        "device_model": null,
+        "last_seen_at": "2026-09-16T12:00:00+00:00",
+        "platform_raw": "Android Mobile",
+        "first_seen_at": "2026-08-22T12:00:00+00:00",
+        "sessions_total": 1,
+        "installation_id": "00000000-0000-4000-8000-000000000005",
+        "device_manufacturer": "Google"
+      }
+    ],
+    "limit": 50,
+    "total": 7,
+    "offset": 0
+  },
+  "installation_i1": {
+    "errors": [
+      {
+        "id": 1,
+        "fatal": false,
+        "message": "Playback failed for id 123",
+        "platform": "Android TV",
+        "error_type": "PlatformException",
+        "session_id": "20000000-0000-4000-8000-000000000001",
+        "app_version": "0.7.10-beta.4",
+        "fingerprint": "db4ce872950e",
+        "occurred_at": "2026-10-21T11:00:00+00:00"
+      }
+    ],
+    "events": [
+      {
+        "id": 2,
+        "event_name": "app_resumed",
+        "properties": {},
+        "session_id": "20000000-0000-4000-8000-000000000001",
+        "occurred_at": "2026-10-21T10:00:00+00:00",
+        "event_category": "app"
+      },
+      {
+        "id": 1,
+        "event_name": "app_resumed",
+        "properties": {},
+        "session_id": "20000000-0000-4000-8000-000000000001",
+        "occurred_at": "2026-10-21T11:00:00+00:00",
+        "event_category": "app"
+      }
+    ],
+    "totals": {
+      "errors": 1,
+      "events": 2,
+      "sessions": 3
+    },
+    "accounts": [
+      {
+        "last_at": "2026-10-21T11:59:30+00:00",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "currently_linked": true
+      }
+    ],
+    "sessions": [
+      {
+        "country": "LK",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "ended_at": null,
+        "platform": "Android TV",
+        "session_id": "20000000-0000-4000-8000-000000000001",
+        "started_at": "2026-10-21T11:45:00+00:00",
+        "app_version": "0.7.10-beta.4",
+        "build_number": "4230",
+        "is_foreground": true,
+        "duration_seconds": 870,
+        "last_heartbeat_at": "2026-10-21T11:59:30+00:00"
+      },
+      {
+        "country": "LK",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "ended_at": null,
+        "platform": "Android TV",
+        "session_id": "20000000-0000-4000-8000-000000000009",
+        "started_at": "2026-10-21T11:40:00+00:00",
+        "app_version": "0.7.10-beta.4",
+        "build_number": "4230",
+        "is_foreground": false,
+        "duration_seconds": 600,
+        "last_heartbeat_at": "2026-10-21T11:50:00+00:00"
+      },
+      {
+        "country": "LK",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "ended_at": "2026-10-19T12:30:00+00:00",
+        "platform": "Android TV",
+        "session_id": "20000000-0000-4000-8000-000000000006",
+        "started_at": "2026-10-19T12:00:00+00:00",
+        "app_version": "0.7.9",
+        "build_number": "4223",
+        "is_foreground": true,
+        "duration_seconds": 1800,
+        "last_heartbeat_at": "2026-10-19T12:30:00+00:00"
+      }
+    ],
+    "versions": [
+      {
+        "version": "0.7.10-beta.4",
+        "sessions": 2,
+        "last_seen_at": "2026-10-21T11:59:30+00:00",
+        "first_seen_at": "2026-10-21T11:40:00+00:00"
+      },
+      {
+        "version": "0.7.9",
+        "sessions": 1,
+        "last_seen_at": "2026-10-19T12:30:00+00:00",
+        "first_seen_at": "2026-10-19T12:00:00+00:00"
+      }
+    ],
+    "installation": {
+      "is_tv": true,
+      "locale": "si-LK",
+      "country": "LK",
+      "user_id": "10000000-0000-4000-8000-000000000001",
+      "platform": "Android TV",
+      "os_version": "9",
+      "app_version": "0.7.10-beta.4",
+      "device_type": "TV",
+      "build_number": "4230",
+      "device_model": "MIBOX4",
+      "last_seen_at": "2026-10-21T11:59:30+00:00",
+      "platform_raw": "Android TV",
+      "first_seen_at": "2026-09-11T12:00:00+00:00",
+      "installation_id": "00000000-0000-4000-8000-000000000001",
+      "device_manufacturer": "Xiaomi"
+    }
+  },
+  "account_links": {
+    "links": [
+      {
+        "is_tv": true,
+        "country": "LK",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "platform": "Android TV",
+        "sessions": 3,
+        "os_version": "9",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "TV",
+        "device_model": "MIBOX4",
+        "sessions_30d": 3,
+        "installation_id": "00000000-0000-4000-8000-000000000001",
+        "currently_linked": true,
+        "signed_in_last_at": "2026-10-21T11:59:30+00:00",
+        "signed_in_first_at": "2026-09-11T12:00:00+00:00",
+        "device_manufacturer": "Xiaomi",
+        "installation_last_seen_at": "2026-10-21T11:59:30+00:00"
+      },
+      {
+        "is_tv": false,
+        "country": "DE",
+        "user_id": "10000000-0000-4000-8000-000000000002",
+        "platform": "macOS",
+        "sessions": 2,
+        "os_version": "Version 15.1 (Build 24B83)",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "Desktop",
+        "device_model": null,
+        "sessions_30d": 2,
+        "installation_id": "00000000-0000-4000-8000-000000000006",
+        "currently_linked": true,
+        "signed_in_last_at": "2026-10-21T11:58:00+00:00",
+        "signed_in_first_at": "2026-10-17T12:00:00+00:00",
+        "device_manufacturer": null,
+        "installation_last_seen_at": "2026-10-21T11:58:00+00:00"
+      },
+      {
+        "is_tv": false,
+        "country": "US",
+        "user_id": "10000000-0000-4000-8000-000000000001",
+        "platform": "Windows",
+        "sessions": 1,
+        "os_version": "\"Windows 11 Pro\" 10.0 (Build 22631)",
+        "app_version": "v0.7.9+4210",
+        "device_type": "Desktop",
+        "device_model": null,
+        "sessions_30d": 1,
+        "installation_id": "00000000-0000-4000-8000-000000000003",
+        "currently_linked": true,
+        "signed_in_last_at": "2026-10-18T12:00:00+00:00",
+        "signed_in_first_at": "2026-10-01T12:00:00+00:00",
+        "device_manufacturer": null,
+        "installation_last_seen_at": "2026-10-18T12:00:00+00:00"
+      },
+      {
+        "is_tv": false,
+        "country": "GB",
+        "user_id": "10000000-0000-4000-8000-000000000003",
+        "platform": "Android Mobile",
+        "sessions": 1,
+        "os_version": "12",
+        "app_version": "0.7.10-beta.4",
+        "device_type": "TV",
+        "device_model": null,
+        "sessions_30d": 0,
+        "installation_id": "00000000-0000-4000-8000-000000000005",
+        "currently_linked": false,
+        "signed_in_last_at": "2026-09-16T13:00:00+00:00",
+        "signed_in_first_at": "2026-09-16T12:00:00+00:00",
+        "device_manufacturer": "Google",
+        "installation_last_seen_at": "2026-09-16T12:00:00+00:00"
+      }
+    ],
+    "truncated": false,
+    "total_links": 4
+  },
+  "events_30": {
+    "events": 4,
+    "by_name": [
+      {
+        "events": 3,
+        "category": "app",
+        "event_name": "app_resumed",
+        "installations": 2
+      },
+      {
+        "events": 1,
+        "category": "account",
+        "event_name": "auth_signed_in",
+        "installations": 1
+      }
+    ],
+    "window_days": 30
+  },
+  "errors_30": {
+    "daily": [
+      {
+        "day": "2026-09-22",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-09-23",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-09-24",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-09-25",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-09-26",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-09-27",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-09-28",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-09-29",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-09-30",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-01",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-02",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-03",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-04",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-05",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-06",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-07",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-08",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-09",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-10",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-11",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-12",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-13",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-14",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-15",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-16",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-17",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-18",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-19",
+        "fatal": 0,
+        "errors": 1
+      },
+      {
+        "day": "2026-10-20",
+        "fatal": 0,
+        "errors": 0
+      },
+      {
+        "day": "2026-10-21",
+        "fatal": 1,
+        "errors": 2
+      }
+    ],
+    "since": "2026-09-21T12:00:00+00:00",
+    "groups": [
+      {
+        "fatal": 0,
+        "errors": 2,
+        "versions": [
+          "0.7.10-beta.4",
+          "0.7.9"
+        ],
+        "platforms": [
+          "Android Mobile",
+          "Android TV"
+        ],
+        "error_type": "PlatformException",
+        "fingerprint": "db4ce872950e",
+        "last_seen_at": "2026-10-21T11:00:00+00:00",
+        "first_seen_at": "2026-09-11T12:00:00+00:00",
+        "installations": 2,
+        "sample_message": "Playback failed for id 123",
+        "errors_all_time": 3
+      },
+      {
+        "fatal": 1,
+        "errors": 1,
+        "versions": [
+          "0.7.10-beta.4"
+        ],
+        "platforms": [
+          "macOS"
+        ],
+        "error_type": "StateError",
+        "fingerprint": "da8b66b47866",
+        "last_seen_at": "2026-10-21T11:50:00+00:00",
+        "first_seen_at": "2026-10-21T11:50:00+00:00",
+        "installations": 1,
+        "sample_message": "Bad state: x",
+        "errors_all_time": 1
+      }
+    ],
+    "recent": [
+      {
+        "id": 4,
+        "fatal": true,
+        "message": "Bad state: x",
+        "platform": "macOS",
+        "has_stack": true,
+        "error_type": "StateError",
+        "session_id": null,
+        "app_version": "0.7.10-beta.4",
+        "fingerprint": "da8b66b47866",
+        "occurred_at": "2026-10-21T11:50:00+00:00",
+        "installation_id": "00000000-0000-4000-8000-000000000006"
+      },
+      {
+        "id": 2,
+        "fatal": false,
+        "message": "Playback failed for id 456",
+        "platform": "Android Mobile",
+        "has_stack": false,
+        "error_type": "PlatformException",
+        "session_id": null,
+        "app_version": "0.7.9",
+        "fingerprint": "db4ce872950e",
+        "occurred_at": "2026-10-19T12:00:00+00:00",
+        "installation_id": "00000000-0000-4000-8000-000000000002"
+      },
+      {
+        "id": 1,
+        "fatal": false,
+        "message": "Playback failed for id 123",
+        "platform": "Android TV",
+        "has_stack": true,
+        "error_type": "PlatformException",
+        "session_id": "20000000-0000-4000-8000-000000000001",
+        "app_version": "0.7.10-beta.4",
+        "fingerprint": "db4ce872950e",
+        "occurred_at": "2026-10-21T11:00:00+00:00",
+        "installation_id": "00000000-0000-4000-8000-000000000001"
+      }
+    ],
+    "totals": {
+      "fatal": 1,
+      "errors": 3,
+      "groups": 2,
+      "installations": 3
+    },
+    "window_days": 30,
+    "groups_truncated": false
+  },
+  "error_4": {
+    "id": 4,
+    "fatal": true,
+    "stack": "at main.dart:1",
+    "message": "Bad state: x",
+    "user_id": null,
+    "platform": "macOS",
+    "error_type": "StateError",
+    "session_id": null,
+    "app_version": "0.7.10-beta.4",
+    "fingerprint": "da8b66b47866",
+    "occurred_at": "2026-10-21T11:50:00+00:00",
+    "installation_id": "00000000-0000-4000-8000-000000000006"
+  }
+}
