@@ -826,17 +826,6 @@ class _OrvixShellState extends State<_OrvixShell> {
       minWidth: windowsDesktop ? 72 : 86,
       minExtendedWidth: 226,
       groupAlignment: -0.72,
-      // With Watch Party: ten destinations scroll on short windows, and the
-      // room indicator stays at the foot of the rail.
-      scrollable: watchParty,
-      trailingAtBottom: watchParty,
-      trailing: watchParty
-          ? WatchPartyRailIndicator(
-              extended: railExtended,
-              onOpen: _openWatchParty,
-              hidden: _index == _watchPartyIndex,
-            )
-          : null,
       leading: Padding(
         padding: EdgeInsets.fromLTRB(
           windowsDesktop ? 10 : 7,
@@ -852,9 +841,18 @@ class _OrvixShellState extends State<_OrvixShell> {
       ),
       destinations: railDestinations,
     );
-    // The rail's scroll view must not take the page's primary scroll
-    // controller from the destination beside it.
-    if (watchParty) rail = PrimaryScrollController.none(child: rail);
+    // With Watch Party: ten destinations scroll on short windows, and the
+    // room indicator stays at the foot of the rail.
+    if (watchParty) {
+      rail = _RailWithFooter(
+        rail: rail,
+        footer: WatchPartyRailIndicator(
+          extended: railExtended,
+          onOpen: _openWatchParty,
+          hidden: _index == _watchPartyIndex,
+        ),
+      );
+    }
 
     return Scaffold(
       body: Row(
@@ -966,6 +964,46 @@ class _ContinueResumeHostState extends State<_ContinueResumeHost> {
   );
 }
 
+
+/// The desktop rail in builds with Watch Party: the destinations scroll when
+/// the window is too short for them, and [footer] stays at the rail's foot.
+/// It wraps a plain [NavigationRail] because the rail's own options for this
+/// are newer than the Flutter the Legacy iOS build uses.
+class _RailWithFooter extends StatelessWidget {
+  const _RailWithFooter({required this.rail, required this.footer});
+
+  final Widget rail;
+  final Widget footer;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      // The rail's own colour, under the footer too.
+      color: NavigationRailTheme.of(context).backgroundColor ??
+          Theme.of(context).colorScheme.surface,
+      child: Column(
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, viewport) => SingleChildScrollView(
+                // The page's primary scroll controller belongs to the
+                // destination beside the rail.
+                primary: false,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: viewport.maxHeight),
+                  // As tall as the space when the destinations fit; taller,
+                  // and scrolled, when they do not.
+                  child: IntrinsicHeight(child: rail),
+                ),
+              ),
+            ),
+          ),
+          footer,
+        ],
+      ),
+    );
+  }
+}
 
 class _OrvixBrand extends StatelessWidget {
   const _OrvixBrand({

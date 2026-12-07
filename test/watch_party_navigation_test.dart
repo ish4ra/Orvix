@@ -230,8 +230,12 @@ void main() {
       expect(_railLabels(tester), _before);
       expect(find.text('Watch Party'), findsNothing);
       final rail = _railWidget(tester);
-      expect(rail.scrollable, isFalse);
       expect(rail.trailing, isNull);
+      // A plain rail, as before: nothing scrolls or sizes it.
+      for (final wrapper in [SingleChildScrollView, IntrinsicHeight]) {
+        expect(find.ancestor(of: _rail, matching: find.byType(wrapper)),
+            findsNothing);
+      }
       expect(find.byType(WatchPartyRailIndicator), findsNothing);
       expect(find.byType(WatchPartyScreen, skipOffstage: false), findsNothing);
 
@@ -429,10 +433,20 @@ void main() {
               lessThanOrEqualTo(size.height));
           expect(tester.getTopRight(indicator).dx,
               lessThanOrEqualTo(tester.getTopRight(_rail).dx));
-          // The last destination is reachable on a short window too.
+          // The last destination is reachable on a short window too, and
+          // the indicator stays where it is while the destinations scroll.
+          final indicatorTop = tester.getTopLeft(indicator).dy;
           await tester.ensureVisible(find.descendant(
               of: _rail, matching: find.byIcon(Icons.info_outline_rounded)));
           await settleShell(tester);
+          expect(tester.getTopLeft(indicator).dy, indicatorTop);
+          expect(
+              tester
+                  .getBottomLeft(find.descendant(
+                      of: _rail,
+                      matching: find.byIcon(Icons.info_outline_rounded)))
+                  .dy,
+              lessThanOrEqualTo(indicatorTop));
           expect(tester.takeException(), isNull);
           await finish(tester);
         });
