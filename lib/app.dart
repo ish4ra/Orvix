@@ -15,6 +15,7 @@ import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/sources_screen.dart';
 import 'screens/supporters_screen.dart';
+import 'screens/watch_party_screen.dart';
 import 'services/app_update_service.dart';
 import 'services/catalog_service.dart';
 import 'services/cloud_preferences_service.dart';
@@ -27,11 +28,13 @@ import 'services/playback_service.dart';
 import 'services/platform_profile.dart';
 import 'services/source_provider_service.dart';
 import 'services/torbox_service.dart';
+import 'services/watch_party/watch_party_feature.dart';
 import 'tv/tv_focus.dart';
 import 'tv/tv_shell.dart';
 import 'tv/tv_theme.dart';
 import 'tv/tv_widgets.dart';
 import 'widgets/orvix_update_gate.dart';
+import 'widgets/watch_party_entry.dart';
 
 class OrvixApp extends StatefulWidget {
   const OrvixApp({super.key});
@@ -274,6 +277,25 @@ class _OrvixShellState extends State<_OrvixShell> {
   int _authRevision = 0;
   int _libraryRevision = 0;
 
+  /// Watch Party's destination. It exists only in builds made with
+  /// ORVIX_WATCH_PARTY=true; without it the navigation is unchanged.
+  static const _watchPartyIndex = 9;
+  bool get _watchParty => WatchPartyFeature.enabled;
+
+  /// Desktop and phone build the Watch Party hub on first use, like the TV
+  /// shell builds every destination, so nothing of it runs before then.
+  bool _watchPartyVisited = false;
+
+  /// For leading into Watch Party from elsewhere on Android TV. Only set in
+  /// builds with Watch Party.
+  final _tvShellKey = GlobalKey<TvShellState>();
+
+  /// The destinations' indexes in navigation order. Watch Party, built in,
+  /// follows Sources: it is one of the places to watch from, not a setting.
+  List<int> get _navOrder => _watchParty
+      ? const [0, 1, 2, 3, 4, _watchPartyIndex, 5, 6, 7, 8]
+      : const [0, 1, 2, 3, 4, 5, 6, 7, 8];
+
   void _refreshAfterAccountChange() {
     if (!mounted) return;
     setState(() {
@@ -346,53 +368,90 @@ class _OrvixShellState extends State<_OrvixShell> {
   }
 
   void _selectDestination(int value) {
-    setState(() => _index = value);
+    setState(() {
+      _index = value;
+      if (value == _watchPartyIndex) _watchPartyVisited = true;
+    });
     OrvixAccountService.pushLocalStateIfSignedIn().catchError((_) {});
   }
 
+  /// Shows destination [index], from a control rather than the navigation.
+  /// On Android TV focus moves into it, as OK on its menu entry does.
+  void _showDestination(int index) {
+    final tvShell = _tvShellKey.currentState;
+    if (PlatformProfile.isAndroidTv && tvShell != null) {
+      tvShell.select(_navOrder.indexOf(index));
+    } else {
+      _selectDestination(index);
+    }
+  }
+
+  /// From the room indicators and the Settings entry.
+  void _openWatchParty() => _showDestination(_watchPartyIndex);
+
+  Widget _watchPartyHub() => WatchPartyScreen(
+        embedded: true,
+        onOpenMedia: _openMedia,
+        onOpenAccount: () => _showDestination(6),
+      );
+
   Future<void> _showCompactMoreMenu() async {
+    final watchParty = _watchParty;
     final value = await showModalBottomSheet<int>(
       context: context,
       backgroundColor: const Color(0xFF0D120E),
       showDragHandle: true,
+      // With Watch Party the menu is taller than a bottom sheet's default
+      // share of a small phone: let it size to its rows and scroll.
+      isScrollControlled: watchParty,
       builder: (sheetContext) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.cloud_rounded),
-                title: const Text('Clouds'),
-                onTap: () => Navigator.pop(sheetContext, 3),
-              ),
-              ListTile(
-                leading: const Icon(Icons.settings_rounded),
-                title: const Text('Settings'),
-                onTap: () => Navigator.pop(sheetContext, 5),
-              ),
-              ListTile(
-                leading: const Icon(Icons.person_rounded),
-                title: const Text('Account'),
-                onTap: () => Navigator.pop(sheetContext, 6),
-              ),
-              ListTile(
-                leading: const Icon(Icons.favorite_rounded),
-                title: const Text('Support'),
-                onTap: () => Navigator.pop(sheetContext, 7),
-              ),
-              ListTile(
-                leading: const Icon(Icons.info_rounded),
-                title: const Text('About'),
-                onTap: () => Navigator.pop(sheetContext, 8),
-              ),
-            ],
+          child: _scrollIf(
+            watchParty,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (watchParty)
+                  WatchPartyMoreTile(
+                    onTap: () => Navigator.pop(sheetContext, _watchPartyIndex),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.cloud_rounded),
+                  title: const Text('Clouds'),
+                  onTap: () => Navigator.pop(sheetContext, 3),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.settings_rounded),
+                  title: const Text('Settings'),
+                  onTap: () => Navigator.pop(sheetContext, 5),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.person_rounded),
+                  title: const Text('Account'),
+                  onTap: () => Navigator.pop(sheetContext, 6),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.favorite_rounded),
+                  title: const Text('Support'),
+                  onTap: () => Navigator.pop(sheetContext, 7),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.info_rounded),
+                  title: const Text('About'),
+                  onTap: () => Navigator.pop(sheetContext, 8),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
     if (value != null) _selectDestination(value);
   }
+
+  static Widget _scrollIf(bool scroll, Widget child) =>
+      scroll ? SingleChildScrollView(primary: false, child: child) : child;
 
   int get _compactNavigationIndex {
     switch (_index) {
@@ -408,6 +467,61 @@ class _OrvixShellState extends State<_OrvixShell> {
         return 4;
     }
   }
+
+  /// Desktop navigation rail, in the order of the destination screens.
+  static const _railDestinations = <NavigationRailDestination>[
+    NavigationRailDestination(
+      icon: Icon(Icons.home_outlined),
+      selectedIcon: Icon(Icons.home_rounded),
+      label: Text('Home'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.search_rounded),
+      selectedIcon: Icon(Icons.manage_search_rounded),
+      label: Text('Search'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.video_library_outlined),
+      selectedIcon: Icon(Icons.video_library_rounded),
+      label: Text('Library'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.cloud_outlined),
+      selectedIcon: Icon(Icons.cloud_rounded),
+      label: Text('Clouds'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.hub_outlined),
+      selectedIcon: Icon(Icons.hub_rounded),
+      label: Text('Sources'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.settings_outlined),
+      selectedIcon: Icon(Icons.settings_rounded),
+      label: Text('Settings'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.person_outline_rounded),
+      selectedIcon: Icon(Icons.person_rounded),
+      label: Text('Account'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.favorite_border_rounded),
+      selectedIcon: Icon(Icons.favorite_rounded),
+      label: Text('Support'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.info_outline_rounded),
+      selectedIcon: Icon(Icons.info_rounded),
+      label: Text('About'),
+    ),
+  ];
+
+  static const _railWatchParty = NavigationRailDestination(
+    icon: Icon(Icons.groups_outlined),
+    selectedIcon: Icon(Icons.groups_rounded),
+    label: Text('Watch Party'),
+  );
 
   /// Android TV navigation. One outlined icon family at one weight; the
   /// selected destination changes colour, not glyph, so the icons do not
@@ -463,6 +577,25 @@ class _OrvixShellState extends State<_OrvixShell> {
   /// Settings, Account, Support and About sit below a divider.
   static const _tvSecondaryStart = 5;
 
+  /// The TV menu with Watch Party after Sources, for builds that have it.
+  static final _tvDestinationsWithWatchParty = <TvDestination>[
+    ..._tvDestinations.take(_tvSecondaryStart),
+    const TvDestination(
+      icon: Icons.groups_outlined,
+      selectedIcon: Icons.groups_outlined,
+      label: 'Watch Party',
+      badge: _tvWatchPartyBadge,
+      caption: _tvWatchPartyCaption,
+    ),
+    ..._tvDestinations.skip(_tvSecondaryStart),
+  ];
+
+  static Widget _tvWatchPartyBadge(bool focused) =>
+      WatchPartyNavBadge(focused: focused);
+
+  static Widget _tvWatchPartyCaption(bool focused) =>
+      WatchPartyNavCaption(focused: focused);
+
   /// Android TV destinations. Built only once visited (see TvShell), so the
   /// Account QR login only runs while Account is open.
   Widget _tvScreen(int index) {
@@ -504,7 +637,10 @@ class _OrvixShellState extends State<_OrvixShell> {
       case 4:
         return SourcesScreen(sources: widget.sources);
       case 5:
-        return SettingsScreen(onOpenMedia: _openMedia);
+        return SettingsScreen(
+          onOpenMedia: _openMedia,
+          onOpenWatchParty: _watchParty ? _openWatchParty : null,
+        );
       case 6:
         return AccountScreen(
           active: _index == 6,
@@ -512,6 +648,8 @@ class _OrvixShellState extends State<_OrvixShell> {
         );
       case 7:
         return const SupportersScreen();
+      case _watchPartyIndex when _watchParty:
+        return _watchPartyHub();
       default:
         return const _AboutScreen();
     }
@@ -520,11 +658,18 @@ class _OrvixShellState extends State<_OrvixShell> {
   @override
   Widget build(BuildContext context) {
     if (PlatformProfile.isAndroidTv) {
+      final order = _navOrder;
+      final watchParty = _watchParty;
       return TvShell(
-        destinations: _tvDestinations,
-        selectedIndex: _index,
-        onSelected: _selectDestination,
-        secondaryStart: _tvSecondaryStart,
+        key: watchParty ? _tvShellKey : null,
+        destinations:
+            watchParty ? _tvDestinationsWithWatchParty : _tvDestinations,
+        selectedIndex: order.indexOf(_index),
+        onSelected: (position) => _selectDestination(order[position]),
+        secondaryStart:
+            watchParty ? _tvSecondaryStart + 1 : _tvSecondaryStart,
+        // Ten entries need a little less than 40 points each on 960x540.
+        fitCompactMenu: watchParty,
         brand: (expanded) => Padding(
           padding: const EdgeInsets.only(left: 20),
           child: _OrvixBrand(
@@ -533,7 +678,7 @@ class _OrvixShellState extends State<_OrvixShell> {
             showWordmark: expanded,
           ),
         ),
-        screenBuilder: (context, index) => _tvScreen(index),
+        screenBuilder: (context, position) => _tvScreen(order[position]),
       );
     }
 
@@ -569,13 +714,18 @@ class _OrvixShellState extends State<_OrvixShell> {
         onAuthChanged: () => setState(() => _authRevision++),
       ),
       SourcesScreen(sources: widget.sources),
-      SettingsScreen(onOpenMedia: _openMedia),
+      SettingsScreen(
+        onOpenMedia: _openMedia,
+        onOpenWatchParty: _watchParty ? _openWatchParty : null,
+      ),
       AccountScreen(
         key: ValueKey('account-$_authRevision'),
         onAuthChanged: _refreshAfterAccountChange,
       ),
       const SupportersScreen(),
       const _AboutScreen(),
+      if (_watchParty)
+        _watchPartyVisited ? _watchPartyHub() : const SizedBox.shrink(),
     ];
 
     final width = MediaQuery.sizeOf(context).width;
@@ -594,59 +744,117 @@ class _OrvixShellState extends State<_OrvixShell> {
     );
 
     if (compact) {
+      final navigationBar = NavigationBar(
+        selectedIndex: _compactNavigationIndex,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        onDestinationSelected: (value) {
+          switch (value) {
+            case 0:
+              _selectDestination(0);
+              break;
+            case 1:
+              _selectDestination(1);
+              break;
+            case 2:
+              _selectDestination(2);
+              break;
+            case 3:
+              _selectDestination(4);
+              break;
+            default:
+              _showCompactMoreMenu();
+          }
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.search_rounded),
+            selectedIcon: Icon(Icons.manage_search_rounded),
+            label: 'Search',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.video_library_outlined),
+            selectedIcon: Icon(Icons.video_library_rounded),
+            label: 'Library',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.hub_outlined),
+            selectedIcon: Icon(Icons.hub_rounded),
+            label: 'Sources',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.more_horiz_rounded),
+            selectedIcon: Icon(Icons.more_rounded),
+            label: 'More',
+          ),
+        ],
+      );
       return Scaffold(
         body: SafeArea(child: body),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _compactNavigationIndex,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          onDestinationSelected: (value) {
-            switch (value) {
-              case 0:
-                _selectDestination(0);
-                break;
-              case 1:
-                _selectDestination(1);
-                break;
-              case 2:
-                _selectDestination(2);
-                break;
-              case 3:
-                _selectDestination(4);
-                break;
-              default:
-                _showCompactMoreMenu();
-            }
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.search_rounded),
-              selectedIcon: Icon(Icons.manage_search_rounded),
-              label: 'Search',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.video_library_outlined),
-              selectedIcon: Icon(Icons.video_library_rounded),
-              label: 'Library',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.hub_outlined),
-              selectedIcon: Icon(Icons.hub_rounded),
-              label: 'Sources',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.more_horiz_rounded),
-              selectedIcon: Icon(Icons.more_rounded),
-              label: 'More',
-            ),
-          ],
-        ),
+        bottomNavigationBar: _watchParty
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  WatchPartyRoomBar(
+                    onOpen: _openWatchParty,
+                    hidden: _index == _watchPartyIndex,
+                  ),
+                  navigationBar,
+                ],
+              )
+            : navigationBar,
       );
     }
+
+    final watchParty = _watchParty;
+    final order = _navOrder;
+    final railDestinations = <NavigationRailDestination>[
+      ..._railDestinations.take(5),
+      if (watchParty) _railWatchParty,
+      ..._railDestinations.skip(5),
+    ];
+    Widget rail = NavigationRail(
+      selectedIndex: watchParty ? order.indexOf(_index) : _index,
+      onDestinationSelected: watchParty
+          ? (position) => _selectDestination(order[position])
+          : _selectDestination,
+      extended: railExtended,
+      minWidth: windowsDesktop ? 72 : 86,
+      minExtendedWidth: 226,
+      groupAlignment: -0.72,
+      // With Watch Party: ten destinations scroll on short windows, and the
+      // room indicator stays at the foot of the rail.
+      scrollable: watchParty,
+      trailingAtBottom: watchParty,
+      trailing: watchParty
+          ? WatchPartyRailIndicator(
+              extended: railExtended,
+              onOpen: _openWatchParty,
+              hidden: _index == _watchPartyIndex,
+            )
+          : null,
+      leading: Padding(
+        padding: EdgeInsets.fromLTRB(
+          windowsDesktop ? 10 : 7,
+          windowsDesktop ? 14 : 18,
+          windowsDesktop ? 10 : 7,
+          windowsDesktop ? 24 : 28,
+        ),
+        child: _OrvixBrand(
+          iconSize: windowsDesktop ? 48 : 72,
+          fontSize: 20,
+          showWordmark: railExtended,
+        ),
+      ),
+      destinations: railDestinations,
+    );
+    // The rail's scroll view must not take the page's primary scroll
+    // controller from the destination beside it.
+    if (watchParty) rail = PrimaryScrollController.none(child: rail);
 
     return Scaffold(
       body: Row(
@@ -655,74 +863,7 @@ class _OrvixShellState extends State<_OrvixShell> {
             decoration: const BoxDecoration(
               border: Border(right: BorderSide(color: Color(0xFF18251A))),
             ),
-            child: NavigationRail(
-              selectedIndex: _index,
-              onDestinationSelected: _selectDestination,
-              extended: railExtended,
-              minWidth: windowsDesktop ? 72 : 86,
-              minExtendedWidth: 226,
-              groupAlignment: -0.72,
-              leading: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  windowsDesktop ? 10 : 7,
-                  windowsDesktop ? 14 : 18,
-                  windowsDesktop ? 10 : 7,
-                  windowsDesktop ? 24 : 28,
-                ),
-                child: _OrvixBrand(
-                  iconSize: windowsDesktop ? 48 : 72,
-                  fontSize: 20,
-                  showWordmark: railExtended,
-                ),
-              ),
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home_rounded),
-                  label: Text('Home'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.search_rounded),
-                  selectedIcon: Icon(Icons.manage_search_rounded),
-                  label: Text('Search'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.video_library_outlined),
-                  selectedIcon: Icon(Icons.video_library_rounded),
-                  label: Text('Library'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.cloud_outlined),
-                  selectedIcon: Icon(Icons.cloud_rounded),
-                  label: Text('Clouds'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.hub_outlined),
-                  selectedIcon: Icon(Icons.hub_rounded),
-                  label: Text('Sources'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  selectedIcon: Icon(Icons.settings_rounded),
-                  label: Text('Settings'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.person_outline_rounded),
-                  selectedIcon: Icon(Icons.person_rounded),
-                  label: Text('Account'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.favorite_border_rounded),
-                  selectedIcon: Icon(Icons.favorite_rounded),
-                  label: Text('Support'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.info_outline_rounded),
-                  selectedIcon: Icon(Icons.info_rounded),
-                  label: Text('About'),
-                ),
-              ],
-            ),
+            child: rail,
           ),
           Expanded(child: body),
         ],

@@ -14,6 +14,28 @@ class WatchPartyText {
         WatchPartyConnection.reconnecting => 'Reconnecting…',
       };
 
+  /// The room's state in a word or two, for the navigation indicators.
+  static String liveStatus(WatchPartyConnection connection) =>
+      switch (connection) {
+        WatchPartyConnection.live || WatchPartyConnection.polling => 'Live',
+        WatchPartyConnection.connecting => 'Connecting…',
+        WatchPartyConnection.reconnecting => 'Reconnecting…',
+      };
+
+  /// Whether [liveStatus] is a healthy "Live".
+  static bool isLive(WatchPartyConnection connection) =>
+      connection == WatchPartyConnection.live ||
+      connection == WatchPartyConnection.polling;
+
+  /// This device's part in the room.
+  static String role(WatchPartySession session) =>
+      session.isHost ? 'Host' : 'Guest';
+
+  /// "3 of 10 people".
+  static String people(WatchPartySession session) =>
+      '${session.roster.participants.length} of '
+      '${session.room.maxParticipants} people';
+
   /// One line about this device's playback relative to the room.
   static String sync(WatchPartySession session) {
     if (session.connection == WatchPartyConnection.reconnecting) {
