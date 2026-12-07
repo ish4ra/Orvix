@@ -1041,8 +1041,6 @@ class _ContinueWideCard extends StatefulWidget {
     required this.height,
     required this.imageWidth,
     required this.onTap,
-    this.onPreview,
-    this.autofocus = false,
   });
 
   final ContinueWatchingEntry entry;
@@ -1050,8 +1048,6 @@ class _ContinueWideCard extends StatefulWidget {
   final double height;
   final double imageWidth;
   final VoidCallback onTap;
-  final VoidCallback? onPreview;
-  final bool autofocus;
 
   @override
   State<_ContinueWideCard> createState() => _ContinueWideCardState();
@@ -1083,10 +1079,7 @@ class _ContinueWideCardState extends State<_ContinueWideCard> {
           ].join('  •  ');
 
     return MouseRegion(
-      onEnter: (_) {
-        setState(() => _hovered = true);
-        widget.onPreview?.call();
-      },
+      onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedScale(
         scale: active ? 1.018 : 1,
@@ -1100,14 +1093,10 @@ class _ContinueWideCardState extends State<_ContinueWideCard> {
             borderRadius: BorderRadius.circular(14),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              autofocus: widget.autofocus,
               focusColor: Colors.transparent,
               hoverColor: Colors.transparent,
               splashColor: Colors.transparent,
-              onFocusChange: (value) {
-                setState(() => _focused = value);
-                if (value) widget.onPreview?.call();
-              },
+              onFocusChange: (value) => setState(() => _focused = value),
               onTap: widget.onTap,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 115),

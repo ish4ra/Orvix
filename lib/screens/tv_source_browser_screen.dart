@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models/media_item.dart';
 import '../services/free_p2p_live_probe_service.dart';
@@ -1776,13 +1775,11 @@ class _TvHeaderButton extends StatefulWidget {
     required this.tooltip,
     required this.icon,
     required this.onPressed,
-    this.autofocus = false,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback? onPressed;
-  final bool autofocus;
 
   @override
   State<_TvHeaderButton> createState() => _TvHeaderButtonState();
@@ -1814,7 +1811,6 @@ class _TvHeaderButtonState extends State<_TvHeaderButton> {
           color: Colors.transparent,
           shape: const CircleBorder(),
           child: InkWell(
-            autofocus: widget.autofocus,
             canRequestFocus: enabled,
             customBorder: const CircleBorder(),
             focusColor: Colors.transparent,
