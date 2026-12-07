@@ -134,7 +134,7 @@ Database security notes are in [`SUPABASE_SECURITY.md`](SUPABASE_SECURITY.md).
 
 `OrvixTelemetryService` sends a session start, a heartbeat every 60 seconds in the foreground, session end, events and redacted errors to the `orvix-telemetry` Edge Function. What is collected is described in [`PRIVACY.md`](../PRIVACY.md). There is currently no in-app switch to turn analytics off.
 
-The owner-only **Control Center V2** reads aggregated data through the `orvix-admin` Edge Function (per-view API, contract version 2). Its database aggregation is in `supabase/migrations/20261203120000_control_center_v2_analytics.sql`, and its static console is in `control-center/web/`, published separately on the owner's site. Details: [`control-center/ARCHITECTURE.md`](control-center/ARCHITECTURE.md).
+The owner-only **Control Center V2** reads aggregated data through the `orvix-admin` Edge Function (per-view API, contract version 2). Its database aggregation is in `supabase/migrations/20261203120000_control_center_v2_analytics.sql`, and its static console is in `control-center/web/`, published separately on the owner's site. Details: [`control-center/ARCHITECTURE.md`](control-center/ARCHITECTURE.md). Deployment: [`control-center/DEPLOY_RUNBOOK.md`](control-center/DEPLOY_RUNBOOK.md).
 
 ## Updates
 
