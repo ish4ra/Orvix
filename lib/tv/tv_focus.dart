@@ -371,6 +371,8 @@ class TvTextField extends StatefulWidget {
     this.autofocus = false,
     this.preferred = false,
     this.width,
+    this.inputFormatters,
+    this.textCapitalization = TextCapitalization.none,
   });
 
   final TextEditingController controller;
@@ -388,6 +390,10 @@ class TvTextField extends StatefulWidget {
   final bool autofocus;
   final bool preferred;
   final double? width;
+
+  /// Applied to typed and pasted text, as on [TextField].
+  final List<TextInputFormatter>? inputFormatters;
+  final TextCapitalization textCapitalization;
 
   @override
   State<TvTextField> createState() => TvTextFieldState();
@@ -546,6 +552,8 @@ class TvTextFieldState extends State<TvTextField> {
       enableSuggestions: !widget.obscureText,
       keyboardType: widget.keyboardType,
       textInputAction: widget.textInputAction,
+      inputFormatters: widget.inputFormatters,
+      textCapitalization: widget.textCapitalization,
       onTap: startEditing,
       onChanged: widget.onChanged,
       onSubmitted: _submitted,
