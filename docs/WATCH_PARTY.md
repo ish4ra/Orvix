@@ -29,8 +29,11 @@ position and chat text.
 
 ## How people use it
 
-1. Settings → Watch Party (shown only when the feature is compiled in). An
-   Orvix account is required.
+1. Open **Watch Party** from the navigation, shown only when the feature is
+   compiled in: in the desktop rail and the Android TV menu it follows
+   Sources; on phones it leads the More menu. Settings → Watch Party opens
+   the same place. An Orvix account is required; signed out, the page leads
+   to Account.
 2. **Host:** Create room, share the code, then open any movie or episode and
    press play as usual. That title becomes the room's title.
 3. **Everyone else:** Join with the code. The lobby shows the title; "Open
@@ -39,6 +42,16 @@ position and chat text.
 4. In the player a small pill shows the sync state. On phones, tablets and
    desktop, tapping it opens chat. On Android TV the pill is display only;
    chat is written in the lobby.
+5. While this device is in a room, the navigation says so and leads back to
+   it: a pill at the foot of the desktop rail (code, Live or Reconnecting,
+   host or guest, people), a bar above the phone tabs, and on Android TV a
+   head count on the menu's Watch Party icon with "Live · code" under its
+   label. Each is hidden on Watch Party itself, and none exists in a build
+   without the feature.
+
+Invite codes are typed in any case, with or without the dash; the field
+upper-cases them and places the dash. On desktop and phones, Paste takes the
+code out of a copied invitation ("Join my room: ABCD-EFGH").
 
 Rules a viewer will notice:
 
@@ -75,7 +88,9 @@ Rules a viewer will notice:
 | Server clock estimate | `lib/services/watch_party/watch_party_clock.dart` |
 | Backend boundary and Supabase implementation | `watch_party_backend.dart`, `supabase_watch_party_backend.dart` |
 | Entry point used by players and screens | `lib/services/watch_party/watch_party_service.dart` |
-| Screen, chat, overlay, Settings entry | `lib/screens/watch_party_screen.dart`, `lib/widgets/watch_party_*.dart` |
+| Screen, chat, overlay, Settings entry, room indicators | `lib/screens/watch_party_screen.dart`, `lib/widgets/watch_party_*.dart` |
+| Navigation destination (desktop rail, phone More menu, Android TV menu) | `lib/app.dart`, `lib/tv/tv_shell.dart` |
+| Invite code formatting | `lib/services/watch_party/watch_party_invite_code.dart` |
 | Database | `supabase/migrations/20261112120000_create_watch_party.sql` |
 
 ### Authoritative state and ordering
@@ -296,12 +311,17 @@ Automated, in this repository:
 | Wire format, clock, chat rules | `test/watch_party_models_test.dart` |
 | Create/join, lobby, host controls, chat, error and recovery messages, Android TV remote navigation | `test/watch_party_screen_test.dart` |
 | Feature flag, ExoPlayer screen following and driving a room, overlay, Settings entry, MPV wiring | `test/watch_party_player_wiring_test.dart` |
+| Navigation with the feature off (unchanged) and on: desktop rail, phone More menu, Android TV menu and remote, room indicators, Settings entry, layouts at 1280x800, 360x640/780 and 1920x1080 | `test/watch_party_navigation_test.dart` |
+| Invite code typing and pasting, the page as a destination, host and guest, indicators with large text | `test/watch_party_hub_test.dart` |
+| TV menu badge and caption, a ten-entry menu at 960x540 | `test/tv_shell_status_test.dart` |
 
 ```sh
 supabase/tests/watch_party/run.sh         "postgresql://localhost:5432/scratch"
 supabase/tests/watch_party/concurrency.sh "postgresql://localhost:5432/postgres"
 flutter test test/watch_party_sync_test.dart test/watch_party_models_test.dart \
-             test/watch_party_screen_test.dart test/watch_party_player_wiring_test.dart
+             test/watch_party_screen_test.dart test/watch_party_player_wiring_test.dart \
+             test/watch_party_navigation_test.dart test/watch_party_hub_test.dart \
+             test/tv_shell_status_test.dart
 ```
 
 Not verified, and not claimed:
@@ -343,9 +363,10 @@ Android phone and Windows.
 10. Each engine as host and as participant: Android TV ExoPlayer, Android
     Mobile MPV, Android Mobile ExoPlayer, Windows. A Free P2P source and a
     debrid source on each side.
-11. Android TV: every control in Settings → Watch Party and the lobby with
-    the DPAD only; type a name, a code and a chat message with the on-screen
-    keyboard; Back from each screen.
+11. Android TV: the Watch Party menu entry, Settings → Watch Party and the
+    lobby with the DPAD only; type a name, a code and a chat message with the
+    on-screen keyboard; Back from each screen. With a room open elsewhere,
+    the menu shows its head count and code.
 12. Solo playback with the feature compiled in and no room joined, on every
     product: nothing looks or behaves differently.
 13. Leave the app in a room for 12 hours on a test project: the room expires
@@ -358,7 +379,6 @@ Android phone and Windows.
 - Choose the room's title from a title page before anyone plays, and a
   "start when everyone is ready" countdown.
 - Invite links and a QR code on TV for joining from a phone.
-- A room indicator outside Settings (navigation or a persistent pill).
 - Optional "wait for buffering" and "anyone may pause" room settings.
 - Reactions; chat while watching on TV; simple chat moderation.
 - Synchronising videos without a catalog id by file hash.
