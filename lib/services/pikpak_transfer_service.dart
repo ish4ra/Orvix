@@ -334,28 +334,6 @@ class PikPakTransferService {
     return _mediaUrl(entries.first);
   }
 
-  int _mediaHeight(Map<String, dynamic> media) {
-    final video = media['video'];
-    if (video is Map<String, dynamic>) {
-      final height = _parseInt(video['height']);
-      if (height != null && height > 0) return height;
-    }
-
-    final resolution = media['resolution_name']?.toString().toLowerCase() ?? '';
-    if (resolution.contains('4k')) return 2160;
-    final match = RegExp(r'(\d{3,4})p').firstMatch(resolution);
-    if (match != null) return int.tryParse(match.group(1) ?? '') ?? 0;
-    return 0;
-  }
-
-  int _mediaBitRate(Map<String, dynamic> media) {
-    final video = media['video'];
-    if (video is Map<String, dynamic>) {
-      return _parseInt(video['bit_rate']) ?? 0;
-    }
-    return 0;
-  }
-
   String? _mediaUrl(Map<String, dynamic> media) {
     final link = media['link'];
     if (link is Map<String, dynamic>) {
@@ -478,7 +456,7 @@ class PikPakTransferService {
         'thumbnail_size': 'SIZE_MEDIUM',
         'limit': '500',
         'with_audit': 'true',
-        if (pageToken != null && pageToken!.isNotEmpty) 'page_token': pageToken!,
+        if (pageToken != null && pageToken.isNotEmpty) 'page_token': pageToken,
       };
       final uri = Uri.parse('$_driveBase/drive/v1/files').replace(
         queryParameters: query,

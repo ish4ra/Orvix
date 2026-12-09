@@ -42,7 +42,6 @@ class OrvixTelemetryService with WidgetsBindingObserver {
 
   final Random _random = Random.secure();
 
-  StreamSubscription<AuthState>? _authSubscription;
   Timer? _heartbeatTimer;
   String? _installationId;
   String? _sessionId;
@@ -98,8 +97,7 @@ class OrvixTelemetryService with WidgetsBindingObserver {
     _initialized = true;
 
     WidgetsBinding.instance.addObserver(this);
-    _authSubscription =
-        Supabase.instance.client.auth.onAuthStateChange.listen((state) {
+    Supabase.instance.client.auth.onAuthStateChange.listen((state) {
       switch (state.event) {
         case AuthChangeEvent.signedIn:
           unawaited(track(

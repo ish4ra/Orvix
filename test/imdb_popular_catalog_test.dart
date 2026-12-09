@@ -52,4 +52,103 @@ void main() {
     expect(results.first.year, '2026');
     expect(results.first.rating, 7.8);
   });
+
+  group('IMDb chart fallback to the Cinemeta catalog', () {
+    const imdbUrl = 'https://caching.graphql.imdb.com/';
+    const cinemetaPopularMovies =
+        'https://v3-cinemeta.strem.io/catalog/movie/top.json';
+
+    http.Response cinemetaCatalog() {
+      return http.Response(
+        jsonEncode({
+          'metas': [
+            {'id': 'tt7654321', 'name': 'Fallback Test'},
+          ],
+        }),
+        200,
+      );
+    }
+
+    // Each case records the requests it saw, so a test also proves how many
+    // times the fallback catalog was asked.
+    CatalogService catalogWith(
+      List<String> requests,
+      Future<http.Response> Function(http.Request request) handler,
+    ) {
+      final catalog = CatalogService(
+        client: MockClient((request) {
+          requests.add(request.url.toString());
+          return handler(request);
+        }),
+      );
+      addTearDown(catalog.dispose);
+      return catalog;
+    }
+
+    test('an unusable chart answer shows the fallback catalog', () async {
+      final requests = <String>[];
+      final catalog = catalogWith(requests, (request) async {
+        if (request.url.toString() == imdbUrl) {
+          return http.Response(
+            jsonEncode({
+              'data': {
+                'chartTitles': {'edges': []},
+              },
+            }),
+            200,
+          );
+        }
+        return cinemetaCatalog();
+      });
+
+      final results = await catalog.popularMovies(limit: 10);
+      expect(results.map((item) => item.title), ['Fallback Test']);
+      expect(requests, [imdbUrl, cinemetaPopularMovies]);
+    });
+
+    test('a failing fallback after an unusable chart answer reaches the caller',
+        () async {
+      final requests = <String>[];
+      final catalog = catalogWith(requests, (request) async {
+        if (request.url.toString() == imdbUrl) {
+          return http.Response('unavailable', 503);
+        }
+        return http.Response('down', 500);
+      });
+
+      await expectLater(
+        catalog.popularMovies(limit: 10),
+        throwsA(isA<CatalogException>()),
+      );
+      expect(requests, [imdbUrl, cinemetaPopularMovies]);
+    });
+
+    test('a failed chart request falls back once and swallows its failure',
+        () async {
+      final requests = <String>[];
+      final catalog = catalogWith(requests, (request) async {
+        if (request.url.toString() == imdbUrl) {
+          throw http.ClientException('offline', request.url);
+        }
+        return http.Response('down', 500);
+      });
+
+      expect(await catalog.popularMovies(limit: 10), isEmpty);
+      expect(requests, [imdbUrl, cinemetaPopularMovies]);
+    });
+
+    test('a malformed chart body takes the guarded fallback', () async {
+      final requests = <String>[];
+      final catalog = catalogWith(requests, (request) async {
+        if (request.url.toString() == imdbUrl) {
+          return http.Response('{not json', 200);
+        }
+        return cinemetaCatalog();
+      });
+
+      final results = await catalog.popularMovies(limit: 10);
+      expect(results.map((item) => item.title), ['Fallback Test']);
+      expect(requests, [imdbUrl, cinemetaPopularMovies]);
+    });
+  });
 }

@@ -52,7 +52,6 @@ class PikPakService {
   final FlutterSecureStorage _storage;
 
   String? _pendingCaptchaToken;
-  String? _pendingCaptchaUrl;
   String? _pendingUsername;
   DateTime? _pendingCaptchaExpiry;
 
@@ -167,7 +166,6 @@ class PikPakService {
     }
 
     _pendingCaptchaToken = null;
-    _pendingCaptchaUrl = null;
     _pendingUsername = null;
     _pendingCaptchaExpiry = null;
 
@@ -359,7 +357,6 @@ class PikPakService {
   void _rememberPendingCaptcha(String username, _CaptchaResult result) {
     _pendingUsername = username;
     _pendingCaptchaToken = result.token;
-    _pendingCaptchaUrl = result.url;
     _pendingCaptchaExpiry = DateTime.now().add(
       Duration(seconds: result.expiresIn <= 0 ? 300 : result.expiresIn),
     );

@@ -89,7 +89,7 @@ class OnlineSubtitleService {
         cleanHash.length == 16 &&
         !RegExp(r'[^a-f0-9]').hasMatch(cleanHash);
     if (validHash) {
-      extras.add('videoHash=${Uri.encodeComponent(cleanHash!)}');
+      extras.add('videoHash=${Uri.encodeComponent(cleanHash)}');
     }
     final cleanRelease = releaseHint?.trim();
     if (cleanRelease != null && cleanRelease.isNotEmpty) {
