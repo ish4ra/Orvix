@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 72" width="300" height="72" role="img" aria-label="08 Trust: Privacy · security · license">
+<defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111C0D"/><stop offset="1" stop-color="#090F07"/></linearGradient><linearGradient id="hair" x1="0" x2="1"><stop offset="0" stop-color="#B9FF45" stop-opacity="0"/><stop offset=".5" stop-color="#B9FF45" stop-opacity=".45"/><stop offset="1" stop-color="#B9FF45" stop-opacity="0"/></linearGradient></defs><style>.sans { font-family: Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .disp { font-family: 'Inter Display', Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; } .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'Cascadia Code', Menlo, Consolas, monospace; }</style>
+
+<rect x=".75" y=".75" width="298.5" height="70.5" rx="13" fill="url(#tile)" stroke="#B9FF45" stroke-opacity=".22" stroke-width="1.5"/>
+<rect x="20" y="1" width="260" height="1.2" fill="url(#hair)"/>
+<text x="20" y="24" class="mono" font-size="12" font-weight="700" letter-spacing="1.8" fill="#B9FF45">08</text>
+<rect x="44" y="19.5" width="16" height="1.4" rx=".7" fill="#B9FF45" fill-opacity=".4"/>
+<text x="19.5" y="46" class="disp" font-size="22" font-weight="700" letter-spacing="-.4" fill="#EEF5DC">Trust</text>
+<text x="20" y="62" class="sans" font-size="12.5" fill="#A3B597">Privacy · security · license</text>
+</svg>

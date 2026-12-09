@@ -1,5 +1,123 @@
 # Orvix Changelog
 
+This file tracks user-visible changes to Orvix. Entries from v0.5.8 onward were reconciled with the tagged source and the published GitHub Release notes. Dates are GitHub Release publication dates (UTC). Versions with an `-alpha` or `-beta` suffix are **prereleases**. v0.7.8 was also published as a prerelease; every other version without a suffix is a stable release. Prerelease lines are summarized as one entry; each prerelease's own notes are on its GitHub Release.
+
+## v0.7.10-beta.4 — public beta (prerelease), 2026-10-14
+
+**Prerelease.** v0.7.9 remains the current stable release. v0.7.10-beta.1 to beta.3 were private test builds and were never published. Full notes: [`docs/release-notes/v0.7.10-beta.4.md`](docs/release-notes/v0.7.10-beta.4.md).
+
+- Android TV plays in ExoPlayer (Media3) by default; MPV stays available as a manual choice. Android phones and tablets keep MPV as the default and can choose ExoPlayer in Settings.
+- ExoPlayer startup waits for real playback progress instead of a fixed timeout. Failures show *Try MPV*, *Retry* and *Details*, and the subtitle menu reports each track's real format (SRT, ASS, PGS, VobSub).
+- Android TV redesign: navigation with distinct focus and selection, source picker, player controls and buffering states, full-bleed launcher banner and Continue Watching cards.
+- Rebuilt update checker on every platform, using the public GitHub release list without an account. Stable releases are offered at startup; betas only through **Settings › App updates › Check for updates**. *Later* is remembered for 24 hours per version, and a failed check says so instead of reporting "up to date". On Android TV the update banner can be reached with the remote, and Android checks a downloaded APK before opening the installer.
+- Phone QR scanner for TV sign-in explains its camera use, recovers from camera start failures, and keeps *Enter TV code* available.
+- Provider credential sync between phone and TV reports what happened without showing keys. Clouds › TorBox on Android TV can restore the TorBox connection from the Orvix account.
+- Windows, macOS, iPhone and iPad mainly receive the new update checker. The Windows installer and macOS app are not code signed or notarized.
+
+## v0.7.9 — stable, 2026-10-11
+
+Stable release after the v0.7.9-beta.1 to beta.69 prereleases (beta.70 and beta.71 were private draft builds).
+
+- **iPhone and iPad:** unsigned sideload IPAs in two builds: Modern (iOS 15.5 or later, also listed in the AltStore / SideStore source `store.json`) and Legacy (iOS 12 or later, built with an older Flutter toolchain). Built-in Free P2P is not available on iOS.
+- **Accounts:** Android TV sign-in by QR code approved from the phone app, or with a TV code; in-app password recovery with a six-digit code; password change; permanent account deletion; cloud and debrid provider credentials can sync between devices through the Orvix account.
+- **Android TV:** rebuilt TV interface with D-pad navigation and focus fixes.
+- **Free P2P:** live-first source selection that no longer auto-picks a torrent that failed its probe, respects Source Priority, and falls back within bounds after a failed start; Android playback reliability fixes.
+- **Android playback:** MPV is the Auto player on Android Mobile and Android TV; ExoPlayer stays an explicit choice. Android Mobile restores native subtitle rendering (including PGS through a full libmpv build), adds video resize modes, and crops black bars encoded into the video.
+- **Playback:** skip-intro and recap segments from IntroDB in the MPV and ExoPlayer players, with a setting.
+- **AI Sinhala:** translation is opt-in, and users can supply their own Gemini API key.
+- **Windows:** reliable player Back, Escape and fullscreen; layouts that stay usable in narrow windows; stale P2P cache cleanup; bundled FFmpeg is the static LGPL build from BtbN.
+- **Android Mobile:** universal and ABI-specific APKs install over each other.
+- **Updates:** the updater version follows the installed build, update downloads can be cancelled, and Android update downloads resume after background disconnects.
+- **Community:** Support Orvix page with supporters and community links.
+- **Privacy:** usage analytics and crash diagnostics (random installation and session IDs, app version, platform and device type, language, and a country code the backend resolves) feed the owner's private analytics Control Center, as described in [`PRIVACY.md`](PRIVACY.md). Error text is redacted before it is sent. There is no in-app switch to turn analytics off yet.
+- The Windows installer and portable ZIP are not code signed.
+
+## v0.7.8 — icon correction (published as a prerelease), 2026-09-26
+
+- Icon-only corrective build of v0.7.7, first published as `v0.7.7-beta`. The app icon ends cleanly at its rounded border with transparent outer corners. Windows, Android Mobile, Android TV and macOS icon assets were regenerated from the corrected artwork, and CI checks the transparent corners before packaging.
+- Only the icon assets and release and update metadata changed.
+
+## v0.7.7 — stable, new Orvix branding, 2026-09-26
+
+Stable release promoted from v0.7.6-beta.45.
+
+- New Orvix app icon and wordmark on every platform: Windows EXE, installer and shortcut icons; Android Mobile launcher and adaptive icons; Android TV launcher icon and 16:9 banner; macOS AppIcon set.
+- Includes the v0.7.6 beta line below. Playback, P2P, debrid, subtitle and AI Sinhala behaviour are otherwise those of v0.7.6-beta.45.
+- Platforms: Windows x64 installer and portable ZIP; Android Mobile universal APK plus arm64-v8a, armeabi-v7a and x86_64 APKs; Android TV APK; macOS app ZIP.
+
+## v0.7.6-beta.1 to beta.45 — beta line (prereleases), 2026-09-21 to 2026-09-25
+
+There is no v0.7.6 stable release; these changes reached stable users in v0.7.7.
+
+- Continue Watching redesigned as wide information cards with a poster panel, episode or year, and a progress bar with watched percentage.
+- Real-Debrid and Premiumize cloud providers alongside PikPak and TorBox.
+- The Orvix media engine (Go) and the native stream server prepare cloud, debrid and P2P media before the player opens; Windows debrid playback goes through the Orvix stream engine.
+- AI Sinhala prepares a complete Sinhala SRT from the exact media's embedded English subtitle before playback, instead of translating cues live. TorBox subtitle files from the same torrent are used before external fallbacks.
+- Mouse-friendly horizontal rail controls and a native Windows updater helper.
+
+## v0.7.5 — stable, 2026-09-21
+
+First stable release after the v0.7.3 alpha, v0.7.4 alpha and v0.7.5 beta lines; promoted from v0.7.5-beta.19.
+
+- Free P2P ranks sources by live playability from sustained multi-window swarm probes, not by resolution alone. A successfully probed torrent stays warm briefly and is handed straight to playback.
+- Explicit wrong-year and wrong-episode source matches are filtered out.
+- Windows: local-P2P player exit is serialized to avoid native teardown races. In-app updates use a detached handoff helper that waits for Orvix to exit, verifies the installation and relaunches the installed build.
+- Android Mobile and Android TV gain the signed in-app APK update path.
+- Android TV gets its own remote-first screens, including a full-screen source browser, and a native ExoPlayer (Media3) playback path. Android playback can be set to Auto, ExoPlayer or MPV in Settings.
+- Platforms: Windows x64 installer and portable ZIP; Android Mobile universal APK plus per-ABI APKs; Android TV APK.
+
+## v0.7.4-alpha.01 to alpha.23 — alpha line (prereleases), 2026-09-18 to 2026-09-19
+
+- Android Mobile compatibility: Android API 24 or later, a persistent Orvix signing certificate, v2/v3 APK signing, extracted native libraries and legacy JNI packaging for custom ROMs.
+- AI Sinhala uses the selected video's native English text track as the timing authority and generates a cached Sinhala SRT. English transcripts come from the embedded track, an exact-file OpenSubtitles match, or dialogue matching against OpenSubtitles and SubDL.
+- SubDL is queried through the Orvix backend with a server-side key. SubDL ZIP downloads are unpacked safely and only text subtitle formats are accepted.
+
+## v0.7.3-alpha.1 to alpha.12 — alpha line (prereleases), 2026-09-17 to 2026-09-18
+
+- First multi-platform test builds (from alpha.5): Windows, Android Mobile, Android TV and macOS. From alpha.12 the release targets are Windows, Android Mobile and Android TV; macOS releases are paused.
+- Built-in local P2P torrent streaming, first on Windows and later enabled for Android and macOS. Direct HTTP streams play without PikPak or TorBox.
+- English audio is preferred when a correctly tagged English track exists.
+- OpenSubtitles v3 add-on with an online picker, subtitle appearance and language preferences.
+- AIOStreams manifest integration, pinned-source continuity, local-only storage of source credentials and a custom source result count.
+
+## v0.7.2 — stable, smart AI Sinhala subtitle sync, 2026-09-17
+
+- Matches OpenSubtitles against the selected video by OpenSubtitles hash, file size and filename when the stream supports range reads, and falls back to title and episode matching.
+- Uses an embedded English text track as a hidden timing reference to calibrate the prepared Sinhala timeline; image subtitles (PGS, VobSub) are excluded from automatic calibration.
+- Adds a per-video Earlier/Later 0.5 s sync control as a fallback and remembers the adjustment.
+
+## v0.7.1 — stable, buffered AI Sinhala subtitles, 2026-09-17
+
+- Prepares a synced English text subtitle and translates an initial buffer before the player opens, then keeps translating upcoming cues in background batches.
+- Shows prepared Sinhala cues on the original subtitle timestamps, replacing v0.7.0's live per-cue translation.
+- Adds a persistent Settings toggle for AI Sinhala subtitles.
+
+## v0.7.0 — stable, AI Sinhala subtitle beta, 2026-09-17
+
+- First AI Sinhala subtitle beta: an embedded or local text subtitle track is translated to Sinhala through the authenticated Orvix Supabase backend, with dialogue context and an in-memory cache. The original subtitle stays visible while a translation is pending or unavailable.
+- The Gemini API key stays server-side and is not shipped in the app.
+
+## v0.6.2 — stable, 2026-09-17
+
+- Fixes account email verification by verifying the six-digit code as an email OTP.
+
+## v0.6.1 — stable, 2026-09-17
+
+- In-app six-digit email verification for Orvix accounts, with a resend cooldown and clearer authentication errors.
+
+## v0.6.0 — stable, optional Orvix account and cloud sync, 2026-09-17
+
+- Optional Orvix account with local-first Supabase sync for Library, Watchlist, Continue Watching and resume progress, and app preferences. PikPak and TorBox credentials stay on the device.
+
+## v0.5.9 — stable, 2026-09-17
+
+- Adds a Free Streaming source mode for users without a debrid service, ranking healthy seed swarms while keeping quality and resolution.
+- Moves the source result-count control to Settings.
+
+## v0.5.8 — stable, rich metadata, 2026-09-17
+
+- AIOMetadata becomes the default rich metadata provider, with Cinemeta as the fallback, and IMDb episode ratings are shown.
+
 ## v0.5.7 — live IMDb top-rated catalogs
 
 - Fixed the Home Top Rated Movies and Top Rated TV shelves so they use IMDb's live ranked charts instead of Cinemeta's misleading imdbRating catalog order.
@@ -76,8 +194,6 @@
 - Huge PikPak remuxes now prefer a cloud transcode, with 70GB-class files biased toward a safer 1080p rendition before falling back to the raw origin.
 - Restored patched media_kit's native Windows decoder defaults instead of forcing `auto-safe`.
 - Replaced the always-on 512MiB/300s/cache-pause profile with Debrify's vetted Large + Extended network profile (256MiB/120s + reconnect), avoiding repeated visible cache-pause stalls.
-
-This file tracks user-visible changes to Orvix. GitHub Releases are published automatically for packaged version tags.
 
 ## v0.4.0 — Library, richer Continue Watching & customizable Home
 
@@ -168,7 +284,10 @@ This file tracks user-visible changes to Orvix. GitHub Releases are published au
 
 ## Versioning policy
 
+- `pubspec.yaml` is the version source of truth, in the form `X.Y.Z-stage.N+BUILD` (stable releases have no `-stage.N`). The release tag is `v` plus the version without `+BUILD`.
+- A version with an `-alpha.N` or `-beta.N` suffix is published as a GitHub prerelease. Only versions without a suffix are stable releases.
+- `+BUILD` increases with every release; it is also the Android versionCode.
 - Patch releases contain fixes and incremental UX/playback improvements.
-- Each packaged release should include a Windows installer and portable ZIP.
+- Each packaged release includes builds for its active platforms; its release notes list the exact files.
 - User-facing changes should be recorded here before a release is published.
 

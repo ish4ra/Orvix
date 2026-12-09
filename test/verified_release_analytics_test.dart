@@ -1,17 +1,18 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 
-void main() {
-  test('owner analytics exposes verified device counts by version', () {
-    final admin =
-        File('supabase/functions/orvix-admin/index.ts').readAsStringSync();
+import 'support/orvix_admin_source.dart';
 
-    expect(admin, contains('loadAllVersionSessions'));
-    expect(admin, contains('buildVerifiedVersionStats'));
-    expect(admin, contains('verified_versions'));
-    expect(admin, contains('unique_devices'));
-    expect(admin, contains('devices_by_platform'));
+void main() {
+  test('owner analytics exposes verified installation reach by version', () {
+    final admin = orvixAdminSource();
+
+    // Per-version reach comes from sessions (orvix_cc_versions), split by
+    // platform. It counts installations, never "devices".
+    expect(admin, contains('orvix_cc_versions'));
+    expect(admin, contains('installations_ever'));
+    expect(admin, contains('installations_30d'));
+    expect(admin, contains('by_platform'));
+    expect(admin, isNot(contains('unique_devices')));
     expect(admin, contains('"Android Mobile"'));
     expect(admin, contains('"Android TV"'));
     expect(admin, contains('"Windows"'));

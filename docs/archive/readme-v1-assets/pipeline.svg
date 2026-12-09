@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" width="1200" height="500" role="img" aria-labelledby="t d">
+  <title id="t">How Orvix turns a title into playback</title>
+  <desc id="d">Four stages. Discover: catalog metadata from AIO Metadata with Cinemeta fallback and IMDb charts, plus library, watchlist and continue watching. Resolve: the Source Engine queries Torrentio-compatible, Comet, MediaFusion, optional AIOStreams and user-added manifests, then ranks, pins and live-checks results. Route: cloud and debrid (PikPak, TorBox, Real-Debrid, Premiumize), Free P2P through a local stream engine on Android and Windows, or direct links. Play: MPV through media_kit and libmpv, or ExoPlayer on Android, with embedded and online subtitles, AI Sinhala in beta and IntroDB skip segments.</desc>
+  <defs>
+    <clipPath id="frame"><rect width="1200" height="500" rx="26"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A110A"/><stop offset="1" stop-color="#050806"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#101C0C"/><stop offset="1" stop-color="#0A1108"/>
+    </linearGradient>
+    <linearGradient id="wire" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3E6B1A"/><stop offset="1" stop-color="#6FA82A"/>
+    </linearGradient>
+    <filter id="glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="4"/></filter>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#B9FF45" stroke-opacity="0.04"/>
+    </pattern>
+    <path id="w1" d="M260 262 H330"/>
+    <path id="w2" d="M570 262 C605 262 605 126 640 126"/>
+    <path id="w3" d="M570 262 H640"/>
+    <path id="w4" d="M570 262 C605 262 605 398 640 398"/>
+    <path id="w5" d="M890 126 C925 126 925 262 960 262"/>
+    <path id="w6" d="M890 262 H960"/>
+    <path id="w7" d="M890 398 C925 398 925 262 960 262"/>
+  </defs>
+  <style>
+    .sans { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Consolas, monospace; }
+    .k { font-size: 13px; letter-spacing: 2.2px; fill: #B9FF45; font-weight: 600; }
+    .h { font-size: 23px; font-weight: 700; fill: #EEF5DC; }
+    .l { font-size: 17px; fill: #B4C4A8; }
+    .s { font-size: 16px; fill: #B4C4A8; }
+    .wire { fill: none; stroke: url(#wire); stroke-width: 2; stroke-dasharray: 5 7; animation: flow 1.6s linear infinite; }
+    .card { animation: breathe 6s ease-in-out infinite; }
+    .card.b { animation-delay: 1.5s; } .card.c { animation-delay: 3s; } .card.d { animation-delay: 4.5s; }
+    @keyframes flow { to { stroke-dashoffset: -24; } }
+    @keyframes breathe { 0%,100% { stroke-opacity: .35; } 50% { stroke-opacity: .9; } }
+    @media (prefers-reduced-motion: reduce) { .wire, .card { animation: none; } .dot { display: none; } }
+  </style>
+
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="500" fill="url(#bg)"/>
+    <rect width="1200" height="500" fill="url(#grid)"/>
+
+    <text x="30" y="46" class="mono k">HOW A TITLE BECOMES PLAYBACK</text>
+    <text x="1170" y="46" text-anchor="end" class="mono" font-size="13" letter-spacing="2" fill="#6E8A5E">DISCOVER → RESOLVE → ROUTE → PLAY</text>
+
+    <!-- wires -->
+    <use href="#w1" class="wire"/><use href="#w2" class="wire"/><use href="#w3" class="wire"/><use href="#w4" class="wire"/>
+    <use href="#w5" class="wire"/><use href="#w6" class="wire"/><use href="#w7" class="wire"/>
+
+    <!-- travelling signals -->
+    <g class="dot" fill="#CBFF75">
+      <g><circle r="9" fill="#B9FF45" opacity=".5" filter="url(#glow)"/><circle r="4.5"/>
+        <animateMotion dur="5.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.22;1" calcMode="linear"><mpath href="#w1"/></animateMotion></g>
+      <g><circle r="9" fill="#B9FF45" opacity=".5" filter="url(#glow)"/><circle r="4.5"/>
+        <animateMotion dur="5.4s" begin="1.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.22;1" calcMode="linear"><mpath href="#w2"/></animateMotion></g>
+      <g><circle r="9" fill="#B9FF45" opacity=".5" filter="url(#glow)"/><circle r="4.5"/>
+        <animateMotion dur="5.4s" begin="1.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.22;1" calcMode="linear"><mpath href="#w3"/></animateMotion></g>
+      <g><circle r="9" fill="#B9FF45" opacity=".5" filter="url(#glow)"/><circle r="4.5"/>
+        <animateMotion dur="5.4s" begin="1.2s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.22;1" calcMode="linear"><mpath href="#w4"/></animateMotion></g>
+      <g><circle r="9" fill="#B9FF45" opacity=".5" filter="url(#glow)"/><circle r="4.5"/>
+        <animateMotion dur="5.4s" begin="2.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.22;1" calcMode="linear"><mpath href="#w5"/></animateMotion></g>
+      <g><circle r="9" fill="#B9FF45" opacity=".5" filter="url(#glow)"/><circle r="4.5"/>
+        <animateMotion dur="5.4s" begin="2.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.22;1" calcMode="linear"><mpath href="#w6"/></animateMotion></g>
+      <g><circle r="9" fill="#B9FF45" opacity=".5" filter="url(#glow)"/><circle r="4.5"/>
+        <animateMotion dur="5.4s" begin="2.4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;0.22;1" calcMode="linear"><mpath href="#w7"/></animateMotion></g>
+    </g>
+
+    <!-- 01 discover -->
+    <rect x="30" y="96" width="230" height="332" rx="18" fill="url(#card)" stroke="#B9FF45" class="card"/>
+    <text x="52" y="132" class="mono k">01 · DISCOVER</text>
+    <text x="52" y="168" class="sans h">Catalog</text>
+    <g class="sans l">
+      <text x="52" y="210">AIO Metadata</text>
+      <text x="52" y="238">Cinemeta v3 fallback</text>
+      <text x="52" y="266">IMDb live charts</text>
+      <text x="52" y="294">Seasons · episodes</text>
+      <text x="52" y="336">Library · Watchlist</text>
+      <text x="52" y="364">Continue Watching</text>
+      <text x="52" y="392">Custom Home rows</text>
+    </g>
+
+    <!-- 02 resolve -->
+    <rect x="330" y="96" width="240" height="332" rx="18" fill="url(#card)" stroke="#B9FF45" class="card b"/>
+    <text x="352" y="132" class="mono k">02 · RESOLVE</text>
+    <text x="352" y="168" class="sans h">Source Engine</text>
+    <g class="sans l">
+      <text x="352" y="210">Torrentio-compatible</text>
+      <text x="352" y="238">Comet · MediaFusion</text>
+      <text x="352" y="266">AIOStreams (optional)</text>
+      <text x="352" y="294">Your own manifests</text>
+      <text x="352" y="336">Priority · Smooth</text>
+      <text x="352" y="364">Pins · release groups</text>
+      <text x="352" y="392">Live P2P checks</text>
+    </g>
+
+    <!-- 03 route -->
+    <rect x="640" y="76" width="250" height="100" rx="16" fill="url(#card)" stroke="#B9FF45" class="card c"/>
+    <text x="660" y="106" class="mono k">CLOUD &amp; DEBRID</text>
+    <text x="660" y="136" class="sans s" fill="#EEF5DC" font-weight="600">PikPak · TorBox</text>
+    <text x="660" y="160" class="sans s">Real-Debrid · Premiumize</text>
+
+    <rect x="640" y="212" width="250" height="100" rx="16" fill="url(#card)" stroke="#B9FF45" class="card c"/>
+    <text x="660" y="242" class="mono k">FREE P2P</text>
+    <text x="660" y="272" class="sans s" fill="#EEF5DC" font-weight="600">Local stream engine</text>
+    <text x="660" y="296" class="sans s">Android · Windows</text>
+
+    <rect x="640" y="348" width="250" height="100" rx="16" fill="url(#card)" stroke="#B9FF45" class="card c"/>
+    <text x="660" y="378" class="mono k">DIRECT</text>
+    <text x="660" y="408" class="sans s" fill="#EEF5DC" font-weight="600">HTTP(S) links</text>
+    <text x="660" y="432" class="sans s">from your providers</text>
+
+    <text x="765" y="470" text-anchor="middle" class="mono" font-size="12" letter-spacing="2" fill="#6E8A5E">03 · ROUTE</text>
+
+    <!-- 04 play -->
+    <rect x="960" y="76" width="210" height="372" rx="18" fill="url(#card)" stroke="#B9FF45" class="card d"/>
+    <text x="982" y="112" class="mono k">04 · PLAY</text>
+    <text x="982" y="148" class="sans h">Player</text>
+    <g class="sans l">
+      <text x="982" y="188">MPV · libmpv</text>
+      <text x="982" y="216">ExoPlayer · Android</text>
+    </g>
+    <line x1="982" y1="240" x2="1148" y2="240" stroke="#2A4515"/>
+    <text x="982" y="270" class="mono k">SUBTITLES</text>
+    <g class="sans l">
+      <text x="982" y="304">Embedded tracks</text>
+      <text x="982" y="332">OpenSubtitles · SubDL</text>
+      <text x="982" y="360">AI Sinhala · beta</text>
+      <text x="982" y="400">Skip intro · IntroDB</text>
+      <text x="982" y="428">Resume playback</text>
+    </g>
+  </g>
+  <rect x="0.75" y="0.75" width="1198.5" height="498.5" rx="25.5" fill="none" stroke="#B9FF45" stroke-opacity="0.2" stroke-width="1.5"/>
+</svg>
