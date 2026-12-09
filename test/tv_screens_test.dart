@@ -28,6 +28,7 @@ import 'package:orvix/services/playback_service.dart';
 import 'package:orvix/services/source_provider_service.dart';
 import 'package:orvix/services/torbox_service.dart';
 import 'package:orvix/tv/tv_shell.dart';
+import 'package:orvix/tv/tv_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // ---------------------------------------------------------------- fakes ----
@@ -452,6 +453,35 @@ void main() {
           'Down enters the TorBox form');
     });
 
+    testWidgets('TorBox: "Get TorBox from my Orvix account" is reachable '
+        'and keeps focus after a failed restore', (tester) async {
+      account.user =
+          const OrvixAccountUser(id: 'u', email: 'viewer@example.com');
+      _setSize(tester, wide);
+      await _pump(tester, _clouds());
+      await _key(tester, LogicalKeyboardKey.arrowRight);
+      await _key(tester, LogicalKeyboardKey.select);
+      await _key(tester, LogicalKeyboardKey.arrowDown);
+      _expectFocus(tester, find.byKey(const ValueKey('tv-torbox-from-account')),
+          'signed in: the account restore comes first');
+      _expectFocusVisible(tester);
+
+      await _key(tester, LogicalKeyboardKey.arrowDown);
+      _expectFocus(tester, find.byKey(const ValueKey('tv-torbox-device')),
+          'then device login');
+      await _key(tester, LogicalKeyboardKey.arrowUp);
+      _expectFocus(tester, find.byKey(const ValueKey('tv-torbox-from-account')),
+          'Up returns to the account restore');
+
+      // The fake account has no cloud data: the restore fails and says so,
+      // without dropping focus.
+      await _key(tester, LogicalKeyboardKey.select);
+      await _settle(tester);
+      expect(find.textContaining('Orvix account'), findsWidgets);
+      _expectFocus(tester, find.byKey(const ValueKey('tv-torbox-from-account')),
+          'focus stays on the action after it finishes');
+    });
+
     testWidgets('TorBox: API key field to Connect with the DPAD',
         (tester) async {
       _setSize(tester, wide);
@@ -757,6 +787,23 @@ void main() {
         'Down enters Continue Watching');
     expect(find.byType(LinearProgressIndicator), findsWidgets,
         reason: 'Continue Watching shows progress');
+    // Same card language as Windows and phones: title, episode line, time.
+    expect(find.byType(TvContinueCard), findsNWidgets(2));
+    expect(find.text('Movie  •  2023'), findsOneWidget);
+    expect(find.text('1h left'), findsOneWidget);
+    expect(find.text('S01E02  •  Second'), findsOneWidget);
+    expect(find.text('40m left'), findsOneWidget);
+    _expectFocus(tester, find.byKey(const ValueKey('tv-continue-0')),
+        'Continue Watching starts on its first card');
+    await _key(tester, LogicalKeyboardKey.arrowRight);
+    _expectFocus(tester, find.byKey(const ValueKey('tv-continue-1')),
+        'Right moves along Continue Watching');
+    await _key(tester, LogicalKeyboardKey.arrowRight);
+    _expectFocus(tester, find.byKey(const ValueKey('tv-continue-1')),
+        'Right stops at the last card');
+    await _key(tester, LogicalKeyboardKey.arrowLeft);
+    _expectFocus(tester, find.byKey(const ValueKey('tv-continue-0')),
+        'Left moves back');
 
     await _key(tester, LogicalKeyboardKey.arrowDown);
     _expectFocus(tester, find.byKey(const ValueKey('tv-home-popularMovies')),
