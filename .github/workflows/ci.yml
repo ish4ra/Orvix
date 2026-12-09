@@ -63,6 +63,11 @@ jobs:
           set -euo pipefail
           cd tools/orvix-media-engine
           go test ./...
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Test analytics Edge Functions and Control Center page
+        run: deno test --allow-read --no-remote supabase/functions/orvix-admin/ supabase/functions/orvix-telemetry/ control-center/
       - name: Validate build helper syntax
         shell: bash
         run: |
@@ -89,6 +94,7 @@ jobs:
           bash -n tools/bundle_macos_stream_engine.sh
           bash -n tools/macos_stream_engine_smoke_test.sh
           bash -n tools/macos_sandbox_engine_test.sh
+          bash -n tools/vendor_supabase_js.sh
       - name: Test Android APK installability gate
         run: python3 -m unittest discover -s tools/tests -v
       - name: Guard canonical maintenance rules

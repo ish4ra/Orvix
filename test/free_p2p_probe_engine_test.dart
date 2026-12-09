@@ -122,6 +122,14 @@ const _fast = Duration(milliseconds: 200);
 const _extended = Duration(milliseconds: 600);
 const _sample = Duration(milliseconds: 500);
 
+/// How far before its deadline a timer may end, as measured by a [Stopwatch].
+/// The Dart VM truncates a timer's duration to whole milliseconds, and the
+/// probe's last timer waits for the microsecond-precise remainder of the
+/// extended deadline, so it can end up to a millisecond early (CI measured
+/// 599.897 ms against 600 ms). Lower bounds on the extended deadline allow
+/// for this; the upper bounds in these tests stay exact.
+const _timerJitter = Duration(milliseconds: 5);
+
 Future<LocalTorrentProbeResult> _probe(
   SourceResult source, {
   bool retain = true,
@@ -171,9 +179,13 @@ void main() {
     expect(result.metadataResolved, isFalse);
     expect(result.confirmedLive, isFalse);
     expect(result.discoveredPeers, 12);
-    // Promising candidates keep the same request up to the extended deadline.
-    expect(watch.elapsed, greaterThanOrEqualTo(_extended));
-    expect(result.metadataElapsed, greaterThanOrEqualTo(_extended));
+    // Promising candidates keep the same request up to the extended deadline
+    // (far past the 200 ms fast deadline), within the VM's timer jitter.
+    expect(watch.elapsed, greaterThanOrEqualTo(_extended - _timerJitter));
+    expect(
+      result.metadataElapsed,
+      greaterThanOrEqualTo(_extended - _timerJitter),
+    );
     // A metadata timeout is never reported as a confirmed empty swarm.
     expect(result.status, isNot(LocalTorrentProbeStatus.noPeers));
     // The abandoned probe session is detached.

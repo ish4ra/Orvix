@@ -453,13 +453,11 @@ class SourceProviderService {
         now.difference(lastFailure).abs() < const Duration(days: 7);
 
     if (successFresh &&
-        (!failureFresh ||
-            lastFailure == null ||
-            lastSuccess!.isAfter(lastFailure))) {
+        (!failureFresh || lastSuccess.isAfter(lastFailure))) {
       return 2;
     }
     if (failureFresh &&
-        (lastSuccess == null || lastFailure!.isAfter(lastSuccess))) {
+        (lastSuccess == null || lastFailure.isAfter(lastSuccess))) {
       return -2;
     }
     if (history.successes > history.failures) return 1;

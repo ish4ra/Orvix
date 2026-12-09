@@ -639,118 +639,49 @@ class CatalogService {
           )
           .timeout(const Duration(seconds: 20));
 
-      if (response.statusCode != 200) {
-        return _catalog(kind, fallbackCatalog, limit: limit);
-      }
+      final chartRows = _imdbChartRows(response);
+      if (chartRows != null) {
+        final metadata = enrichMetadata
+            ? await Future.wait(
+                chartRows.map((row) => _metaByImdbId(row.id, kind)),
+              )
+            : await Future.wait(
+                chartRows.indexed.map(
+                  (entry) => entry.$1 < 4
+                      ? _metaByImdbId(entry.$2.id, kind)
+                      : Future<MediaItem?>.value(null),
+                ),
+              );
 
-      final body = jsonDecode(response.body);
-      if (body is! Map<String, dynamic>) {
-        return _catalog(kind, fallbackCatalog, limit: limit);
+        final out = <MediaItem>[];
+        for (var i = 0; i < chartRows.length; i++) {
+          final row = chartRows[i];
+          final meta = metadata[i];
+          out.add(
+            MediaItem(
+              id: row.id,
+              kind: kind,
+              title: row.title ?? meta?.title ?? row.id,
+              year: row.year ?? meta?.year,
+              poster: row.poster ?? meta?.poster,
+              background: meta?.background ?? row.poster,
+              logo: meta?.logo,
+              description: meta?.description,
+              rating: row.rating ?? meta?.rating,
+              runtime: meta?.runtime ?? row.runtime,
+              genres: meta?.genres ?? const [],
+              episodes: meta?.episodes ?? const [],
+              cast: meta?.cast ?? const [],
+              castMembers: meta?.castMembers ?? const [],
+              seasonPosters: meta?.seasonPosters ?? const [],
+              directors: meta?.directors ?? const [],
+              country: meta?.country,
+              certification: meta?.certification,
+            ),
+          );
+        }
+        return out.take(limit).toList(growable: false);
       }
-      final data = body['data'];
-      if (data is! Map<String, dynamic>) {
-        return _catalog(kind, fallbackCatalog, limit: limit);
-      }
-      final chart = data['chartTitles'];
-      if (chart is! Map<String, dynamic>) {
-        return _catalog(kind, fallbackCatalog, limit: limit);
-      }
-      final edges = chart['edges'];
-      if (edges is! List || edges.isEmpty) {
-        return _catalog(kind, fallbackCatalog, limit: limit);
-      }
-
-      final chartRows = <_ImdbChartRow>[];
-      for (final edge in edges.whereType<Map<String, dynamic>>()) {
-        final node = edge['node'];
-        if (node is! Map<String, dynamic>) continue;
-        final id = node['id']?.toString() ?? '';
-        if (!RegExp(r'^tt\d{7,10}$').hasMatch(id)) continue;
-
-        final titleText = node['titleText'];
-        final title = titleText is Map<String, dynamic>
-            ? titleText['text']?.toString()
-            : null;
-        final image = node['primaryImage'];
-        final poster = image is Map<String, dynamic>
-            ? image['url']?.toString()
-            : null;
-        final releaseYear = node['releaseYear'];
-        final yearValue = releaseYear is Map<String, dynamic>
-            ? releaseYear['year']
-            : null;
-        final year = yearValue == null ? null : yearValue.toString();
-        final ratings = node['ratingsSummary'];
-        final rawRating = ratings is Map<String, dynamic>
-            ? ratings['aggregateRating']
-            : null;
-        final rating = rawRating is num
-            ? rawRating.toDouble()
-            : double.tryParse(rawRating?.toString() ?? '');
-        final runtime = node['runtime'];
-        final rawSeconds = runtime is Map<String, dynamic>
-            ? runtime['seconds']
-            : null;
-        final seconds = rawSeconds is num
-            ? rawSeconds.toInt()
-            : int.tryParse(rawSeconds?.toString() ?? '');
-
-        chartRows.add(
-          _ImdbChartRow(
-            id: id,
-            title: title,
-            year: year,
-            poster: poster,
-            rating: rating,
-            runtime: _runtimeLabel(seconds),
-          ),
-        );
-      }
-
-      if (chartRows.isEmpty) {
-        return _catalog(kind, fallbackCatalog, limit: limit);
-      }
-
-      final metadata = enrichMetadata
-          ? await Future.wait(
-              chartRows.map((row) => _metaByImdbId(row.id, kind)),
-            )
-          : await Future.wait(
-              chartRows.indexed.map(
-                (entry) => entry.$1 < 4
-                    ? _metaByImdbId(entry.$2.id, kind)
-                    : Future<MediaItem?>.value(null),
-              ),
-            );
-
-      final out = <MediaItem>[];
-      for (var i = 0; i < chartRows.length; i++) {
-        final row = chartRows[i];
-        final meta = metadata[i];
-        out.add(
-          MediaItem(
-            id: row.id,
-            kind: kind,
-            title: row.title ?? meta?.title ?? row.id,
-            year: row.year ?? meta?.year,
-            poster: row.poster ?? meta?.poster,
-            background: meta?.background ?? row.poster,
-            logo: meta?.logo,
-            description: meta?.description,
-            rating: row.rating ?? meta?.rating,
-            runtime: meta?.runtime ?? row.runtime,
-            genres: meta?.genres ?? const [],
-            episodes: meta?.episodes ?? const [],
-            cast: meta?.cast ?? const [],
-            castMembers: meta?.castMembers ?? const [],
-            seasonPosters: meta?.seasonPosters ?? const [],
-            directors: meta?.directors ?? const [],
-            country: meta?.country,
-            certification: meta?.certification,
-          ),
-        );
-      }
-      return out.take(limit).toList(growable: false);
     } catch (_) {
       try {
         return await _catalog(kind, fallbackCatalog, limit: limit);
@@ -758,6 +689,72 @@ class CatalogService {
         return const [];
       }
     }
+    // The chart answered without usable titles. Unlike the fallback in the
+    // catch above, a failure of this one reaches the caller.
+    return _catalog(kind, fallbackCatalog, limit: limit);
+  }
+
+  /// The rows of an IMDb chart answer, or null when it has no usable titles.
+  static List<_ImdbChartRow>? _imdbChartRows(http.Response response) {
+    if (response.statusCode != 200) return null;
+
+    final body = jsonDecode(response.body);
+    if (body is! Map<String, dynamic>) return null;
+    final data = body['data'];
+    if (data is! Map<String, dynamic>) return null;
+    final chart = data['chartTitles'];
+    if (chart is! Map<String, dynamic>) return null;
+    final edges = chart['edges'];
+    if (edges is! List || edges.isEmpty) return null;
+
+    final chartRows = <_ImdbChartRow>[];
+    for (final edge in edges.whereType<Map<String, dynamic>>()) {
+      final node = edge['node'];
+      if (node is! Map<String, dynamic>) continue;
+      final id = node['id']?.toString() ?? '';
+      if (!RegExp(r'^tt\d{7,10}$').hasMatch(id)) continue;
+
+      final titleText = node['titleText'];
+      final title = titleText is Map<String, dynamic>
+          ? titleText['text']?.toString()
+          : null;
+      final image = node['primaryImage'];
+      final poster = image is Map<String, dynamic>
+          ? image['url']?.toString()
+          : null;
+      final releaseYear = node['releaseYear'];
+      final yearValue = releaseYear is Map<String, dynamic>
+          ? releaseYear['year']
+          : null;
+      final year = yearValue == null ? null : yearValue.toString();
+      final ratings = node['ratingsSummary'];
+      final rawRating = ratings is Map<String, dynamic>
+          ? ratings['aggregateRating']
+          : null;
+      final rating = rawRating is num
+          ? rawRating.toDouble()
+          : double.tryParse(rawRating?.toString() ?? '');
+      final runtime = node['runtime'];
+      final rawSeconds = runtime is Map<String, dynamic>
+          ? runtime['seconds']
+          : null;
+      final seconds = rawSeconds is num
+          ? rawSeconds.toInt()
+          : int.tryParse(rawSeconds?.toString() ?? '');
+
+      chartRows.add(
+        _ImdbChartRow(
+          id: id,
+          title: title,
+          year: year,
+          poster: poster,
+          rating: rating,
+          runtime: _runtimeLabel(seconds),
+        ),
+      );
+    }
+
+    return chartRows.isEmpty ? null : chartRows;
   }
 
   static String? _runtimeLabel(int? seconds) {
