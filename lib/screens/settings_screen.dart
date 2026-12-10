@@ -40,11 +40,15 @@ const _subtitleLanguages = <(String, String)>[
 ];
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, this.onOpenMedia});
+  const SettingsScreen({super.key, this.onOpenMedia, this.onOpenWatchParty});
 
   /// Opens a title's details. Used by Watch Party to take a participant to
   /// the room's title.
   final Future<void> Function(MediaItem item)? onOpenMedia;
+
+  /// Shows Watch Party's own navigation destination, in builds that have
+  /// one. Without it the Watch Party entry opens the room screen on top.
+  final VoidCallback? onOpenWatchParty;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -255,7 +259,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _tvSection('App updates', const [TvUpdateCheckSection()]),
                 if (WatchPartyFeature.enabled)
                   _tvSection('Watch Party', [
-                    WatchPartyEntry(onOpenMedia: widget.onOpenMedia, tv: true),
+                    WatchPartyEntry(
+                      onOpenMedia: widget.onOpenMedia,
+                      onOpen: widget.onOpenWatchParty,
+                      tv: true,
+                    ),
                   ]),
                 _tvSection('Player engine', [
                   TvTabGroup(
@@ -389,7 +397,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const UpdateCheckCard(),
               const SizedBox(height: 22),
               if (WatchPartyFeature.enabled) ...[
-                WatchPartyEntry(onOpenMedia: widget.onOpenMedia),
+                WatchPartyEntry(
+                  onOpenMedia: widget.onOpenMedia,
+                  onOpen: widget.onOpenWatchParty,
+                ),
                 const SizedBox(height: 22),
               ],
               Container(

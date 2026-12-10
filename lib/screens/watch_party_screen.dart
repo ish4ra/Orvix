@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../models/media_item.dart';
 import '../services/platform_profile.dart';
 import '../services/watch_party/watch_party_chat_policy.dart';
+import '../services/watch_party/watch_party_invite_code.dart';
 import '../services/watch_party/watch_party_models.dart';
 import '../services/watch_party/watch_party_service.dart';
 import '../services/watch_party/watch_party_session.dart';
@@ -26,10 +27,23 @@ const _muted = Color(0xFF9CA99E);
 /// Each person plays the title from their own source. The room only shares
 /// what is being watched, the play position and chat.
 class WatchPartyScreen extends StatefulWidget {
-  const WatchPartyScreen({super.key, this.onOpenMedia});
+  const WatchPartyScreen({
+    super.key,
+    this.onOpenMedia,
+    this.embedded = false,
+    this.onOpenAccount,
+  });
 
   /// Opens a title's details so the person can pick their own source.
   final Future<void> Function(MediaItem item)? onOpenMedia;
+
+  /// Shown as one of the app's navigation destinations rather than a page
+  /// pushed on top: no app bar or back button, and on Android TV the
+  /// navigation shell owns the focus area and Back.
+  final bool embedded;
+
+  /// Opens the Account destination. Offered when signed out.
+  final VoidCallback? onOpenAccount;
 
   @override
   State<WatchPartyScreen> createState() => _WatchPartyScreenState();
@@ -74,7 +88,17 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
   void _focusFirst() {
     if (!_tv) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _regionKey.currentState?.focusInitial();
+      if (!mounted) return;
+      if (!widget.embedded) {
+        _regionKey.currentState?.focusInitial();
+        return;
+      }
+      // In the TV navigation, only while focus is in Watch Party: a room
+      // that starts or ends while another destination is open must not pull
+      // the remote away from it. If the focused control simply went away,
+      // the shell puts focus back on this destination itself.
+      final region = TvFocusRegion.maybeOf(context);
+      if (region != null && region.scope.hasFocus) region.focusInitial();
     });
   }
 
@@ -166,6 +190,31 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
 
   Future<void> _join() =>
       _open(() => _service.join(_codeController.text, _nameController.text));
+
+  /// Fills the invite code from the clipboard, also when the code arrived
+  /// inside a message ("Join my room: ABCD-EFGH").
+  Future<void> _pasteCode() async {
+    String? text;
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } catch (_) {}
+    if (!mounted) return;
+    final code = WatchPartyInviteCode.find(text ?? '');
+    if (code == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No invite code on the clipboard'),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+    _codeController.value = TextEditingValue(
+      text: code,
+      selection: TextSelection.collapsed(offset: code.length),
+    );
+    if (_error != null) setState(() => _error = null);
+  }
 
   Future<void> _copyCode(WatchPartySession session) async {
     await Clipboard.setData(ClipboardData(text: session.room.formattedCode));
@@ -310,6 +359,19 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
     }
 
     if (_tv) {
+      // Inside the TV navigation the shell draws the background and is the
+      // focus area; the page only keeps the usual margins.
+      if (widget.embedded) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            TvMetrics.pageHorizontal,
+            TvMetrics.pageTop,
+            TvMetrics.pageHorizontal,
+            TvMetrics.pageBottom - 8,
+          ),
+          child: body,
+        );
+      }
       return Scaffold(
         backgroundColor: TvColors.background,
         body: SafeArea(
@@ -329,6 +391,7 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
         ),
       );
     }
+    if (widget.embedded) return body;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Watch Party'),
@@ -345,6 +408,9 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
     const title = 'Sign in to use Watch Party';
     const message =
         'Rooms are private to Orvix accounts. Sign in from Account, then come back here.';
+    // As a destination of its own there is nothing to go back to: the way
+    // forward is the Account destination.
+    final openAccount = widget.embedded ? widget.onOpenAccount : null;
     if (_tv) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -355,38 +421,61 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
               icon: Icons.lock_outline_rounded,
               title: title,
               message: message,
-              action: TvButton(
-                key: const ValueKey('watch-party-back'),
-                label: 'Back',
-                icon: Icons.arrow_back_rounded,
-                preferred: true,
-                autofocus: true,
-                onPressed: () => Navigator.of(context).maybePop(),
-              ),
+              action: openAccount != null
+                  ? TvButton(
+                      key: const ValueKey('watch-party-open-account'),
+                      kind: TvButtonKind.primary,
+                      label: 'Open Account',
+                      icon: Icons.account_circle_outlined,
+                      preferred: true,
+                      onPressed: openAccount,
+                    )
+                  : widget.embedded
+                      ? null
+                      : TvButton(
+                          key: const ValueKey('watch-party-back'),
+                          label: 'Back',
+                          icon: Icons.arrow_back_rounded,
+                          preferred: true,
+                          autofocus: true,
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
             ),
           ),
         ],
       );
     }
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(Icons.lock_outline_rounded, size: 44, color: _lime),
-            SizedBox(height: 14),
-            Text(
+          children: [
+            const Icon(Icons.lock_outline_rounded, size: 44, color: _lime),
+            const SizedBox(height: 14),
+            const Text(
               title,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
             ),
-            SizedBox(height: 8),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: _muted, height: 1.45),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: const Text(
+                message,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: _muted, height: 1.45),
+              ),
             ),
+            if (openAccount != null) ...[
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                key: const ValueKey('watch-party-open-account'),
+                onPressed: openAccount,
+                icon: const Icon(Icons.person_rounded),
+                label: const Text('Open Account'),
+              ),
+            ],
           ],
         ),
       ),
@@ -398,121 +487,247 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
   static const _explainer =
       'Everyone plays the title from their own source. Orvix shares only what is being watched, the play position and chat.';
 
+  /// The page title when Watch Party is a navigation destination, as the
+  /// other destinations (Settings, Account) show theirs.
+  Widget _pageHeader(
+    BuildContext context, {
+    String? subtitle,
+    Widget? trailing,
+  }) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Watch Party',
+                key: const ValueKey('watch-party-header'),
+                style: theme.textTheme.headlineMedium
+                    ?.copyWith(fontWeight: FontWeight.w900),
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (trailing != null) ...[
+          const SizedBox(width: 12),
+          trailing,
+        ],
+      ],
+    );
+  }
+
+  /// How far along the invite code is: "5 of 8 characters", then
+  /// "Ready to join". Joining stays possible at any point; the room decides.
+  Widget _codeProgress({bool tv = false}) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _codeController,
+      builder: (context, value, _) {
+        final count = WatchPartyInviteCode.characters(value.text).length;
+        final complete = count == WatchPartyInviteCode.length;
+        final text = complete
+            ? 'Ready to join'
+            : count == 0
+                ? 'The host shares an eight-character code.'
+                : '$count of ${WatchPartyInviteCode.length} characters';
+        final color = complete
+            ? (tv ? TvColors.primary : _lime)
+            : (tv ? TvColors.textMuted : _muted);
+        return Row(
+          key: const ValueKey('watch-party-code-progress'),
+          children: [
+            Icon(
+              complete
+                  ? Icons.check_circle_rounded
+                  : Icons.info_outline_rounded,
+              size: tv ? 17 : 16,
+              color: color,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                text,
+                style: tv
+                    ? TvText.caption.copyWith(color: color)
+                    : TextStyle(
+                        color: color,
+                        fontSize: 12.5,
+                        fontWeight:
+                            complete ? FontWeight.w800 : FontWeight.w500,
+                      ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _start(BuildContext context) {
     final notice = _endNotice;
     final error = _error;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
-      children: [
-        Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Watch together',
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 8),
-                const Text(_explainer,
-                    style: TextStyle(color: _muted, height: 1.45)),
-                if (notice != null) ...[
-                  const SizedBox(height: 16),
-                  _Banner(icon: Icons.info_outline_rounded, text: notice),
-                ],
-                const SizedBox(height: 20),
-                TextField(
-                  key: const ValueKey('watch-party-name'),
-                  controller: _nameController,
-                  enabled: !_busy,
-                  maxLength: WatchPartyChatPolicy.maxNameLength,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Your name in the room',
-                    prefixIcon: Icon(Icons.badge_outlined),
-                    counterText: '',
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _Panel(
-                  title: 'Start a room',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text(
-                        'You get an invite code to share. Up to 10 people.',
-                        style: TextStyle(color: _muted, height: 1.4),
-                      ),
-                      const SizedBox(height: 14),
-                      FilledButton.icon(
-                        key: const ValueKey('watch-party-create'),
-                        onPressed: _busy ? null : _create,
-                        icon: const Icon(Icons.add_rounded),
-                        label: const Text('Create room'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                _Panel(
-                  title: 'Join a room',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextField(
-                        key: const ValueKey('watch-party-code'),
-                        controller: _codeController,
-                        enabled: !_busy,
-                        textCapitalization: TextCapitalization.characters,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => _join(),
-                        style: const TextStyle(
-                          letterSpacing: 3,
-                          fontWeight: FontWeight.w800,
-                        ),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                              RegExp(r'[A-Za-z0-9\- ]')),
-                          LengthLimitingTextInputFormatter(11),
-                        ],
-                        decoration: const InputDecoration(
-                          labelText: 'Invite code',
-                          hintText: 'ABCD-EFGH',
-                          prefixIcon: Icon(Icons.vpn_key_outlined),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      OutlinedButton.icon(
-                        key: const ValueKey('watch-party-join'),
-                        onPressed: _busy ? null : _join,
-                        icon: const Icon(Icons.login_rounded),
-                        label: const Text('Join room'),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_busy) ...[
-                  const SizedBox(height: 18),
-                  const LinearProgressIndicator(minHeight: 3),
-                ],
-                if (error != null) ...[
-                  const SizedBox(height: 16),
-                  _Banner(
-                    key: const ValueKey('watch-party-error'),
-                    icon: Icons.error_outline_rounded,
-                    text: error,
-                    danger: true,
-                  ),
-                ],
-              ],
-            ),
+    final embedded = widget.embedded;
+    return LayoutBuilder(
+      // Its own key: the lobby must not inherit this page's scroll offset.
+      key: const ValueKey('watch-party-start'),
+      builder: (context, constraints) {
+        // Side by side once both cards keep a comfortable width.
+        final wide = constraints.maxWidth >= 760;
+        final create = _Panel(
+          title: 'Start a room',
+          expandChild: wide,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'You get an invite code to share. Up to 10 people.',
+                style: TextStyle(color: _muted, height: 1.4),
+              ),
+              if (wide) const Spacer() else const SizedBox(height: 14),
+              FilledButton.icon(
+                key: const ValueKey('watch-party-create'),
+                onPressed: _busy ? null : _create,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Create room'),
+              ),
+            ],
           ),
-        ),
-      ],
+        );
+        final join = _Panel(
+          title: 'Join a room',
+          expandChild: wide,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                key: const ValueKey('watch-party-code'),
+                controller: _codeController,
+                enabled: !_busy,
+                textCapitalization: TextCapitalization.characters,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _join(),
+                style: const TextStyle(
+                  letterSpacing: 3,
+                  fontWeight: FontWeight.w800,
+                ),
+                inputFormatters: const [WatchPartyInviteCodeFormatter()],
+                decoration: InputDecoration(
+                  labelText: 'Invite code',
+                  hintText: 'ABCD-EFGH',
+                  prefixIcon: const Icon(Icons.vpn_key_outlined),
+                  suffixIcon: IconButton(
+                    key: const ValueKey('watch-party-paste'),
+                    tooltip: 'Paste invite code',
+                    onPressed: _busy ? null : _pasteCode,
+                    icon: const Icon(Icons.content_paste_rounded),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              _codeProgress(),
+              if (wide) const Spacer() else const SizedBox(height: 14),
+              OutlinedButton.icon(
+                key: const ValueKey('watch-party-join'),
+                onPressed: _busy ? null : _join,
+                icon: const Icon(Icons.login_rounded),
+                label: const Text('Join room'),
+              ),
+            ],
+          ),
+        );
+        return ListView(
+          padding: embedded
+              ? EdgeInsets.fromLTRB(
+                  wide ? 34 : 20, wide ? 34 : 20, wide ? 34 : 20, 28)
+              : const EdgeInsets.fromLTRB(22, 8, 22, 28),
+          children: [
+            Align(
+              alignment: embedded ? Alignment.topLeft : Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: wide ? 880 : 560),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (embedded)
+                      _pageHeader(context, subtitle: _explainer)
+                    else ...[
+                      const Text(
+                        'Watch together',
+                        style: TextStyle(
+                            fontSize: 26, fontWeight: FontWeight.w900),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(_explainer,
+                          style: TextStyle(color: _muted, height: 1.45)),
+                    ],
+                    if (notice != null) ...[
+                      const SizedBox(height: 16),
+                      _Banner(icon: Icons.info_outline_rounded, text: notice),
+                    ],
+                    const SizedBox(height: 20),
+                    TextField(
+                      key: const ValueKey('watch-party-name'),
+                      controller: _nameController,
+                      enabled: !_busy,
+                      maxLength: WatchPartyChatPolicy.maxNameLength,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'Your name in the room',
+                        prefixIcon: Icon(Icons.badge_outlined),
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    if (wide)
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: create),
+                            const SizedBox(width: 16),
+                            Expanded(child: join),
+                          ],
+                        ),
+                      )
+                    else ...[
+                      create,
+                      const SizedBox(height: 16),
+                      join,
+                    ],
+                    if (_busy) ...[
+                      const SizedBox(height: 18),
+                      const LinearProgressIndicator(minHeight: 3),
+                    ],
+                    if (error != null) ...[
+                      const SizedBox(height: 16),
+                      _Banner(
+                        key: const ValueKey('watch-party-error'),
+                        icon: Icons.error_outline_rounded,
+                        text: error,
+                        danger: true,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -557,8 +772,12 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
                   label: 'Invite code',
                   hint: 'ABCD-EFGH',
                   icon: Icons.vpn_key_outlined,
+                  textCapitalization: TextCapitalization.characters,
+                  inputFormatters: const [WatchPartyInviteCodeFormatter()],
                   onSubmitted: (_) => _join(),
                 ),
+                const SizedBox(height: 8),
+                _codeProgress(tv: true),
                 const SizedBox(height: 14),
                 TvButton(
                   key: const ValueKey('watch-party-join'),
@@ -591,9 +810,12 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
   String _titleHint(WatchPartySession session) {
     final media = session.room.media;
     if (media == null) {
-      return session.isHost
-          ? 'Go back, open any movie or episode and press play. It becomes the room\'s title and everyone is invited to open it.'
-          : 'The host has not picked a title yet. You will see it here.';
+      if (!session.isHost) {
+        return 'The host has not picked a title yet. You will see it here.';
+      }
+      return widget.embedded
+          ? 'Open any movie or episode from Home or Search and press play. It becomes the room\'s title and everyone is invited to open it.'
+          : 'Go back, open any movie or episode and press play. It becomes the room\'s title and everyone is invited to open it.';
     }
     if (session.hasPlayer) return WatchPartyText.sync(session);
     final episode = media.episodeLabel;
@@ -603,48 +825,78 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
   }
 
   Widget _lobby(BuildContext context, WatchPartySession session) {
-    final wide = MediaQuery.sizeOf(context).width >= 900;
-    final details = <Widget>[
-      _codeCard(session),
-      const SizedBox(height: 14),
-      _titleCard(session),
-      const SizedBox(height: 14),
-      _peopleCard(session),
-      const SizedBox(height: 14),
-      _lobbyActions(session),
-    ];
-    final chat = _Panel(
-      title: 'Chat',
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      child: SizedBox(
-        height: wide ? null : 340,
-        child: WatchPartyChat(session: session),
-      ),
-    );
-    if (!wide) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
-        children: [...details, const SizedBox(height: 14), chat],
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 4, 28, 24),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(flex: 5, child: ListView(children: details)),
-          const SizedBox(width: 22),
-          Expanded(
-            flex: 4,
-            child: _Panel(
-              title: 'Chat',
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-              expandChild: true,
-              child: WatchPartyChat(session: session),
+    return LayoutBuilder(
+      key: const ValueKey('watch-party-lobby'),
+      builder: (context, constraints) {
+        // The page's own width: beside the navigation rail it is narrower
+        // than the window.
+        final wide = constraints.maxWidth >= 900;
+        final embedded = widget.embedded;
+        final header = _pageHeader(
+          context,
+          trailing: _RoleChip(host: session.isHost),
+        );
+        final details = <Widget>[
+          _codeCard(session),
+          const SizedBox(height: 14),
+          _titleCard(session),
+          const SizedBox(height: 14),
+          _peopleCard(session),
+          const SizedBox(height: 14),
+          _lobbyActions(session),
+        ];
+        if (!wide) {
+          return ListView(
+            padding: EdgeInsets.fromLTRB(18, embedded ? 20 : 4, 18, 24),
+            children: [
+              if (embedded) ...[header, const SizedBox(height: 18)],
+              ...details,
+              const SizedBox(height: 14),
+              _Panel(
+                title: 'Chat',
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                child: SizedBox(
+                  height: 340,
+                  child: WatchPartyChat(session: session),
+                ),
+              ),
+            ],
+          );
+        }
+        final columns = Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(flex: 5, child: ListView(children: details)),
+            const SizedBox(width: 22),
+            Expanded(
+              flex: 4,
+              child: _Panel(
+                title: 'Chat',
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                expandChild: true,
+                child: WatchPartyChat(session: session),
+              ),
             ),
+          ],
+        );
+        if (!embedded) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(28, 4, 28, 24),
+            child: columns,
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(34, 30, 34, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header,
+              const SizedBox(height: 20),
+              Expanded(child: columns),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -807,6 +1059,7 @@ class _WatchPartyScreenState extends State<WatchPartyScreen> {
                   title: 'Watch Party',
                   subtitle:
                       '${WatchPartyText.connection(session.connection)} · '
+                      '${session.isHost ? 'You are the host' : 'You are a guest'} · '
                       '${session.roster.participants.length} of '
                       '${session.room.maxParticipants} people',
                 ),
@@ -1115,6 +1368,50 @@ class _Tag extends StatelessWidget {
           fontSize: 11.5,
           fontWeight: FontWeight.w800,
         ),
+      ),
+    );
+  }
+}
+
+/// Which part this device plays in the room, beside the page title.
+class _RoleChip extends StatelessWidget {
+  const _RoleChip({required this.host});
+
+  final bool host;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = host ? _lime : const Color(0xFFCBFF75);
+    return Container(
+      key: const ValueKey('watch-party-role'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: host ? const Color(0xFF1A2812) : _card,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: host ? _lime.withValues(alpha: .5) : _cardBorder,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            host
+                ? Icons.workspace_premium_outlined
+                : Icons.person_outline_rounded,
+            size: 16,
+            color: color,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            host ? 'You are the host' : 'You are a guest',
+            style: TextStyle(
+              color: color,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
       ),
     );
   }

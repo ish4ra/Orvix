@@ -1,19 +1,35 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'tv_focus.dart';
 import 'tv_theme.dart';
 
+/// Draws live state on a navigation entry. [focused] is true while the
+/// remote is on the entry, whose pill is then solid lime.
+typedef TvDestinationStatusBuilder = Widget Function(bool focused);
+
 class TvDestination {
   const TvDestination({
     required this.icon,
     required this.selectedIcon,
     required this.label,
+    this.badge,
+    this.caption,
   });
 
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+
+  /// A small marker on the icon's corner, visible in both widths (for
+  /// example the people in an active Watch Party room). It is drawn only,
+  /// never focused.
+  final TvDestinationStatusBuilder? badge;
+
+  /// A short line under the label while the navigation is expanded.
+  final TvDestinationStatusBuilder? caption;
 }
 
 /// The Android TV app frame: a side navigation that shows icons while the
@@ -39,6 +55,7 @@ class TvShell extends StatefulWidget {
     required this.screenBuilder,
     this.brand,
     this.secondaryStart,
+    this.fitCompactMenu = false,
   });
 
   final List<TvDestination> destinations;
@@ -50,6 +67,11 @@ class TvShell extends StatefulWidget {
   final ValueChanged<int> onSelected;
   final Widget Function(BuildContext context, int index) screenBuilder;
   final Widget Function(bool expanded)? brand;
+
+  /// Whether a menu longer than a compact screen (960x540) holds tightens
+  /// its rows, never below 36 points, to stay on screen. Off, the rows keep
+  /// their 40 points whatever the menu's length.
+  final bool fitCompactMenu;
 
   static const homeIndex = 0;
 
@@ -127,6 +149,10 @@ class TvShellState extends State<TvShell> {
     final node = _navNodes[widget.selectedIndex];
     if (tvCanFocus(node)) tvRequestFocus(node);
   }
+
+  /// Opens destination [index] and moves focus into it, as OK on its menu
+  /// entry does. For controls that lead to another destination.
+  void select(int index) => _select(index, enterContent: true);
 
   void _select(int index, {required bool enterContent}) {
     if (index != widget.selectedIndex) {
@@ -291,6 +317,7 @@ class TvShellState extends State<TvShell> {
                 expanded: _navExpanded,
                 brand: widget.brand,
                 secondaryStart: widget.secondaryStart,
+                fitCompact: widget.fitCompactMenu,
                 onKeyEvent: _handleNavigationKey,
                 onSelected: (index) => _select(index, enterContent: true),
               ),
@@ -311,6 +338,7 @@ class _TvNavigation extends StatelessWidget {
     required this.expanded,
     required this.brand,
     required this.secondaryStart,
+    required this.fitCompact,
     required this.onKeyEvent,
     required this.onSelected,
   });
@@ -322,6 +350,7 @@ class _TvNavigation extends StatelessWidget {
   final bool expanded;
   final Widget Function(bool expanded)? brand;
   final int? secondaryStart;
+  final bool fitCompact;
   final FocusOnKeyEventCallback onKeyEvent;
   final ValueChanged<int> onSelected;
 
@@ -361,9 +390,14 @@ class _TvNavigation extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final compact = constraints.maxHeight < 560;
-                  final itemHeight = compact ? 40.0 : 44.0;
+                  final vertical = compact ? 18.0 : 26.0;
+                  final brandGap = compact ? 14.0 : 24.0;
+                  final itemHeight = compact
+                      ? _compactItemHeight(
+                          constraints.maxHeight - 2 * vertical - 40 - brandGap)
+                      : 44.0;
                   return Padding(
-                    padding: EdgeInsets.symmetric(vertical: compact ? 18 : 26),
+                    padding: EdgeInsets.symmetric(vertical: vertical),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -371,7 +405,7 @@ class _TvNavigation extends StatelessWidget {
                           height: 40,
                           child: brand?.call(expanded) ?? const SizedBox(),
                         ),
-                        SizedBox(height: compact ? 14 : 24),
+                        SizedBox(height: brandGap),
                         Expanded(
                           child: SingleChildScrollView(
                             physics: const NeverScrollableScrollPhysics(),
@@ -407,10 +441,29 @@ class _TvNavigation extends StatelessWidget {
       ),
     );
   }
+
+  /// Row height on a compact screen (960x540): 40 points. With [fitCompact],
+  /// a menu longer than [available] (Watch Party adds an entry) tightens its
+  /// rows just enough to stay on screen, never below 36, instead of running
+  /// off the bottom.
+  double _compactItemHeight(double available) {
+    const natural = 40.0;
+    final rows = destinations.length;
+    final dividers = secondaryStart == null ? 0.0 : _TvNavDivider.compactHeight;
+    if (!fitCompact ||
+        rows == 0 ||
+        rows * (natural + 4) + dividers <= available) {
+      return natural;
+    }
+    return math.max(36.0, (available - dividers) / rows - 4);
+  }
 }
 
 class _TvNavDivider extends StatelessWidget {
   const _TvNavDivider({required this.compact, required this.expanded});
+
+  /// Height on a compact screen: the line and its padding.
+  static const compactHeight = 13.0;
 
   final bool compact;
   final bool expanded;
@@ -453,6 +506,36 @@ class _TvNavItem extends StatelessWidget {
   final bool expanded;
   final double height;
   final VoidCallback onPressed;
+
+  /// The icon with the destination's badge on its top-right corner.
+  Widget _withBadge(bool focused, Widget icon) {
+    final badge = destination.badge;
+    if (badge == null) return icon;
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        icon,
+        Positioned(
+          left: TvMetrics.navCollapsedWidth / 2 + 4,
+          bottom: 9,
+          child: badge(focused),
+        ),
+      ],
+    );
+  }
+
+  /// The label with the destination's caption under it. With very large
+  /// text the caption is cut at the row's edge; the label keeps its size.
+  Widget _withCaption(bool focused, Widget label) {
+    final caption = destination.caption;
+    if (caption == null) return label;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [label, Flexible(child: caption(focused))],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -509,34 +592,42 @@ class _TvNavItem extends StatelessWidget {
                   children: [
                     SizedBox(
                       width: TvMetrics.navCollapsedWidth,
-                      child: Icon(
-                        selected ? destination.selectedIcon : destination.icon,
-                        size: 22,
-                        color: foreground,
-                        semanticLabel: null,
+                      child: _withBadge(
+                        focused,
+                        Icon(
+                          selected
+                              ? destination.selectedIcon
+                              : destination.icon,
+                          size: 22,
+                          color: foreground,
+                          semanticLabel: null,
+                        ),
                       ),
                     ),
                     Expanded(
                       child: AnimatedOpacity(
                         opacity: expanded ? 1 : 0,
                         duration: const Duration(milliseconds: 140),
-                        child: Text(
-                          destination.label,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: focused
-                                ? TvColors.onPrimary
-                                : selected
-                                    ? TvColors.text
-                                    : TvColors.textMuted,
-                            fontSize: 15.5,
-                            height: 1.1,
-                            letterSpacing: .1,
-                            fontWeight: focused || selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
+                        child: _withCaption(
+                          focused,
+                          Text(
+                            destination.label,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: focused
+                                  ? TvColors.onPrimary
+                                  : selected
+                                      ? TvColors.text
+                                      : TvColors.textMuted,
+                              fontSize: 15.5,
+                              height: 1.1,
+                              letterSpacing: .1,
+                              fontWeight: focused || selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
                           ),
                         ),
                       ),
