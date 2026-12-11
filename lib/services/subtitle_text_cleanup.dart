@@ -8,7 +8,7 @@ import 'dart:convert';
 ///   and ellipses (bytes 0x80–0x9F) into invisible C1 control characters
 ///   that the TV font draws as boxes or "?";
 /// * markup the parser leaves behind: HTML entities (`&amp;`, `&#39;`), ASS
-///   hard spaces (`\h`) and zero-width characters.
+///   hard spaces (`\h`), zero-width spaces and stray BOMs.
 class SubtitleTextCleanup {
   const SubtitleTextCleanup._();
 
@@ -83,9 +83,14 @@ class SubtitleTextCleanup {
   };
 
   /// Characters that are never visible text: C0 controls other than a line
-  /// break, DEL, C1 controls, zero-width spaces/joiners and the BOM.
+  /// break, DEL, C1 controls, the zero-width space, the word joiner and the
+  /// BOM.
+  ///
+  /// The zero-width non-joiner (U+200C) and zero-width joiner (U+200D) are
+  /// kept: Sinhala needs them to form conjuncts such as ක්‍ර (rakaransaya),
+  /// ක්‍ය (yansaya) and ශ්‍රී, and removing them changes how the word is drawn.
   static final _invisible = RegExp(
-      '[\u0000-\u0009\u000B-\u001F\u007F-\u009F​-‍⁠﻿]');
+      '[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B\u2060\uFEFF]');
 
   /// Cleans one cue for display. Keeps line breaks; never removes visible
   /// characters such as ♪ or text the subtitle author wrote.
