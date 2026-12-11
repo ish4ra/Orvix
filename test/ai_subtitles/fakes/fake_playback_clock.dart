@@ -3,8 +3,11 @@
 //
 // Position is computed from a ManualTimeSource: while playing it advances at
 // [speed] times source time, and it stops at [duration] when one is set.
-// Every state change is recorded in [changes] and broadcast on [onChange].
+// Every state change is recorded in [changes] and broadcast on [onChange];
+// [events] reports the same changes as PlaybackClock ClockEvents.
 import 'dart:async';
+
+import 'package:orvix/ai_subtitles/core/playback_clock.dart';
 
 import 'manual_time_source.dart';
 
@@ -63,7 +66,7 @@ class FakeClockChange {
   }
 }
 
-class FakePlaybackClock {
+class FakePlaybackClock implements PlaybackClock {
   FakePlaybackClock({
     ManualTimeSource? time,
     Duration position = Duration.zero,
@@ -99,11 +102,36 @@ class FakePlaybackClock {
   /// Every change, delivered synchronously as it happens.
   Stream<FakeClockChange> get onChange => _changes.stream;
 
+  @override
+  Stream<ClockEvent> get events => onChange.map(toClockEvent);
+
+  /// The [ClockEvent] a [PlaybackClock] adapter reports for [change].
+  static ClockEvent toClockEvent(FakeClockChange change) {
+    switch (change.kind) {
+      case FakeClockChangeKind.seek:
+        return ClockEvent.seek(from: change.from!, position: change.position);
+      case FakeClockChangeKind.rateChange:
+        return ClockEvent.rateChange(
+            speed: change.speed!, position: change.position);
+      case FakeClockChangeKind.playStateChange:
+        return ClockEvent.playStateChange(
+            playing: change.playing!, position: change.position);
+      case FakeClockChangeKind.trackChange:
+        return ClockEvent.trackChange(
+            trackId: change.trackId, position: change.position);
+      case FakeClockChangeKind.ended:
+        return ClockEvent.ended(position: change.position);
+    }
+  }
+
+  @override
   double get speed => _speed;
+  @override
   bool get playing => _playing;
   bool get ended => _ended;
   String? get trackId => _trackId;
 
+  @override
   Duration get position {
     var value = _anchorPosition;
     if (_playing) {
