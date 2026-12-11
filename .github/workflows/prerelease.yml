@@ -599,6 +599,44 @@ jobs:
         with:
           go-version: '1.27.x'
 
+      - name: Ensure unzip for Flutter setup
+        # Newer windows-latest images (20261207+) no longer ship unzip in Git
+        # Bash, which subosito/flutter-action needs to extract the SDK. Images
+        # that still have it skip this; otherwise a small 7-Zip shim is used.
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null 2>&1; then
+            echo "unzip available: $(command -v unzip)"
+            exit 0
+          fi
+          sevenzip="$(command -v 7z || true)"
+          if [ -z "$sevenzip" ] && [ -x "/c/Program Files/7-Zip/7z.exe" ]; then
+            sevenzip="/c/Program Files/7-Zip/7z.exe"
+          fi
+          if [ -z "$sevenzip" ]; then
+            echo "::error::Neither unzip nor 7-Zip is available on this runner."
+            exit 1
+          fi
+          shim_dir="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim_dir"
+          {
+            echo '#!/usr/bin/env bash'
+            echo '# unzip [-q] [-o] ARCHIVE -d DEST, as flutter-action calls it.'
+            echo 'set -euo pipefail'
+            echo 'archive=""; dest="."'
+            echo 'while [ $# -gt 0 ]; do'
+            echo '  case "$1" in'
+            echo '    -d) dest="$2"; shift 2 ;;'
+            echo '    -*) shift ;;'
+            echo '    *) archive="$1"; shift ;;'
+            echo '  esac'
+            echo 'done'
+            printf 'exec "%s" x -y -bso0 -bsp0 "-o$(cygpath -w "$dest")" "$(cygpath -w "$archive")"\n' "$sevenzip"
+          } > "$shim_dir/unzip"
+          chmod +x "$shim_dir/unzip"
+          cygpath -w "$shim_dir" >> "$GITHUB_PATH"
+          echo "unzip not found; using 7-Zip shim ($sevenzip)"
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
