@@ -34,7 +34,9 @@ Approved by the project owner. Change them only with the owner's approval.
 
 ## Module map (`lib/ai_subtitles/`)
 
-Present after Phase 1 (pure Dart, not imported by any runtime code):
+Nothing outside `lib/ai_subtitles/` and `test/` imports these modules yet.
+
+Present after Phase 1 (pure Dart):
 
 | Path | Contents |
 | --- | --- |
@@ -49,30 +51,71 @@ Present after Phase 1 (pure Dart, not imported by any runtime code):
 | `parse/ass_parser.dart` | `Format:`-aware ASS/SSA parser (drops comments and `\p` drawings, classifies italics, top and signs) |
 | `parse/cue_normalizer.dart` | `CueNormalizer`: one entry point from file bytes or text to `List<NormalizedCue>` |
 
-Planned (names provisional until their phase starts): `providers/` (D6),
-`translate/` (batching, cache and quota handling), `align/` (D5 anchor
-alignment), `render/` (`SinhalaSubtitleLayer`, D4) and an engine facade
-behind the kill switch.
+Added in Phase 2:
+
+| Path | Contents |
+| --- | --- |
+| `store/store_files.dart` | safe path segments, `titleKeyFor()`, atomic temp-file + rename writes, directory sizes |
+| `store/translation_journal.dart` | `TranslationJournal`: append-only JSONL memory at `<root>/<titleKey>/tm.<target>.<providerModelHash>.<promptVersion>.jsonl`, records `{k, c, si, t}`; lookup by `(textKey, ctxHash)`, then `textKey`, then (optionally, read-only) older model/prompt journals; torn last line cut off on load |
+| `store/source_cache.dart` | `SourceCache`, `SourceCacheEntry`, `AlignmentParams`: normalized English cues, `TimingTrust` and alignment at `<root>/<titleKey>/sources/<transcriptId>.json` |
+| `store/cache_index.dart` | `CacheIndex`: `<root>/index.json` LRU over whole title folders, 150 MB default budget, never evicts the active title; evict one title, clear all |
+| `translate/glossary.dart` | `Glossary`: bounded name → Sinhala glossary learned from accepted batches (stem co-occurrence), plus pinned entries |
+| `translate/redactor.dart` | `Redactor`: masks registered secrets, `key=`-style query values, auth headers and debrid query strings |
+| `translate/contract/prompt_builder.dart` | `PromptBuilder` (stable system prompt, `TranslationTone.spoken`/`formal`, source-language tag), `PromptContext`, `SpeakerDashDecomposer` (`17a`/`17b`), protocol escaping, 1200-character cap, `kPromptVersion` |
+| `translate/contract/line_protocol.dart` | `LineProtocolParser`: incremental `<id>\|<Sinhala>` parser for streamed chunks |
+| `translate/contract/json_protocol.dart` | `JsonProtocolParser` (strict JSON fallback), `ResponseProtocolSelector` (JSON after 2 malformed line replies) |
+| `translate/validation/error_taxonomy.dart` | `ErrorClass`, `ClassifiedError`, `TranslationFailure`, `ErrorClassifier` (HTTP status/body, `Retry-After`, Gemini `retryDelay`, refusals, network errors) |
+| `translate/validation/cue_validator.dart` | `CueValidator`: the ten per-item checks; good items commit even when others fail |
+| `translate/rate/rate_governor.dart` | `RateGovernor` (RPM/TPM buckets, AIMD concurrency, `Retry-After` pause, circuit breaker, halt on quota/auth/config), `CapacityEstimator` |
+| `translate/provider.dart` | `ProviderKind`, `ProviderDescriptor`, `TranslationRequest`, `ItemOk`/`ItemRejected`/`BatchFailed`, `ProbeResult`, `SubtitleTranslationProvider` |
+| `translate/provider_config.dart` | `ProviderConfig` (no secrets), `EndpointPolicy` (https, or http only for loopback, RFC 1918 and `*.local`) |
+| `translate/provider_registry.dart` | `ProviderRegistry`: presets (OpenRouter, Groq, DeepSeek, Together, Ollama, LM Studio, llama.cpp) and provider factory |
+| `translate/providers/http_support.dart` | per-request clients, cancellation, timeout, SSE decoding, redacted tracing |
+| `translate/providers/gemini_direct_provider.dart` | BYOK Gemini: SSE streaming, JSON fallback, key in `x-goog-api-key` only |
+| `translate/providers/openai_compatible_provider.dart` | `/chat/completions` with SSE or JSON, optional bearer key |
+| `translate/providers/orvix_managed_provider.dart` | client side of the `v: 2` Edge Function contract (below) |
+| `secrets/key_vault.dart` | `KeyVault`: `flutter_secure_storage` with read-back check, `0600` private-file fallback (D7), `KeyStorageBackend` |
+
+Still to come: `align/` (D5 anchor alignment), the translation scheduler
+that drives the store, providers, validator and governor, `render/`
+(`SinhalaSubtitleLayer`, D4) and an engine facade behind the kill switch.
 
 Test support: `test/fixtures/subtitles/` (golden files),
 `test/ai_subtitles/fakes/` (`ManualTimeSource`, `FakePlaybackClock`).
 
+### Orvix Managed `v: 2` contract (client side)
+
+`POST translate-subtitle-si` with `Authorization: Bearer <user JWT>` and the
+public `apikey`, body
+`{v: 2, target, tone, sourceLanguage, protocol: "lines", metadata, glossary, before: [{en, si}], after: [en], items: [{id, en}]}`.
+The server builds the prompt and uses the Orvix key; the client never sends
+a user key. Reply `text/event-stream`: each `data:` is one `<id>|<Sinhala>`
+line; `event: error` carries `{error, status, retryAfterSeconds}`;
+`event: done` may carry `{finishReason}`; `data: [DONE]` ends it. A body
+`{v: 2, probe: true}` is a credentials check. The server side is Phase 6.
+
 ## Phases
 
-Phases 0 and 1 are in progress. Phases 4 to 7 follow from D2, D4 and D8. The
-split of work between Phases 2 and 3 is **provisional** and must be confirmed
-before either starts.
+Phases 0 and 1 are merged. Phase 2's scope is final (below). Phases 4 to 7
+follow from D2, D4 and D8. The scope of Phase 3 is **provisional** and must be
+confirmed before it starts.
 
-- [ ] **Phase 0: foundation.** ZWJ/ZWNJ fix in `SubtitleTextCleanup`; golden
+- [x] **Phase 0: foundation.** ZWJ/ZWNJ fix in `SubtitleTextCleanup`; golden
   fixtures; deterministic fakes; legacy parser characterization tests;
   corrected legacy docs; this plan.
-- [ ] **Phase 1: core models and parsers.** `lib/ai_subtitles/core` and
+- [x] **Phase 1: core models and parsers.** `lib/ai_subtitles/core` and
   `lib/ai_subtitles/parse`, with unit tests. Not used at runtime.
-- [ ] **Phase 2 (provisional): translation pipeline.** Provider interface and
-  the D6 providers, batching, cancellation, a cache keyed by
-  `transcriptId` + `textKey`, BYOK key storage including D7.
-- [ ] **Phase 3 (provisional): source acquisition and alignment.** Transcript
-  sources, D5 anchor alignment, `TimingTrust` assignment.
+- [ ] **Phase 2: store, translation contract and providers** (scope final).
+  `store/` (JSONL translation memory, source cache, LRU index),
+  `translate/` (prompt contract, line and JSON protocols, validator, error
+  taxonomy, rate governor, glossary, redactor, the three D6 provider
+  families with presets), and `secrets/key_vault.dart` (BYOK storage with
+  the D7 keychain probe and private-file fallback). Unit tests only; no
+  runtime wiring. Not in Phase 2: the batch scheduler, TV key provisioning
+  (account sync, LAN QR pairing) and the Edge Function side of Managed v2.
+- [ ] **Phase 3 (provisional): source acquisition, alignment and
+  scheduling.** Transcript sources, D5 anchor alignment, `TimingTrust`
+  assignment, and the translation scheduler over the Phase 2 modules.
 - [ ] **Phase 4: stream-server progressive route** (D8).
 - [ ] **Phase 5: player integration.** `SinhalaSubtitleLayer` and
   `PlaybackClock` adapters for MPV and ExoPlayer, D3 soft gate, kill switch

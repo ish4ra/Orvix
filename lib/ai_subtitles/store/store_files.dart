@@ -43,13 +43,22 @@ final Random _tempRandom = Random();
 /// file in the same directory, are flushed, and the temporary file is then
 /// renamed over [target]. A crash leaves either the old or the new file,
 /// never a torn one. A stale temporary file may be left behind; it never
-/// shadows [target].
-Future<void> writeFileAtomically(File target, String contents) async {
+/// shadows [target]. [beforeWrite] runs on the empty temporary file before
+/// any content is written (to restrict its permissions, for example).
+Future<void> writeFileAtomically(
+  File target,
+  String contents, {
+  Future<void> Function(File temp)? beforeWrite,
+}) async {
   await target.parent.create(recursive: true);
   final suffix = '${DateTime.now().microsecondsSinceEpoch}-'
       '${_tempRandom.nextInt(1 << 32)}';
   final temp = File('${target.path}.tmp-$suffix');
   try {
+    if (beforeWrite != null) {
+      await temp.create(exclusive: true);
+      await beforeWrite(temp);
+    }
     final handle = await temp.open(mode: FileMode.write);
     try {
       await handle.writeFrom(utf8.encode(contents));
