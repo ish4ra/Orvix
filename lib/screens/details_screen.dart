@@ -2094,11 +2094,11 @@ class DetailsScreenState extends State<DetailsScreen> {
 
     SourceResolutionFeed? feed;
     try {
+      // One cloud/debrid check for this whole play action (resolution, the
+      // source list and playback), read while the providers are asked.
+      final cloudCheck = _hasCloudConnection();
       // Providers answer one by one. The source list opens with the first
-      // answer and fills in as slower providers answer. Normal Play outside
-      // Android, which may auto-pick a pinned or live-checked source, still
-      // decides on every provider's answer.
-      final waitForAllProviders = autoUsePinned && !_androidPlayback;
+      // answer and fills in as slower providers answer.
       final sourceFeed = feed = SourceResolutionFeed(
         widget.sources.resolveProgressive(
           item,
@@ -2111,6 +2111,21 @@ class DetailsScreenState extends State<DetailsScreen> {
           forceRefresh: forceRefresh,
         ),
       );
+      final hasCloudConnection = await cloudCheck;
+      // Normal Play outside Android may auto-pick a source. With a cloud path
+      // or a pin it decides on every provider's answer, since the pin may
+      // come from a slow provider. The Free P2P live check without a pin
+      // starts on the first answers and takes in later ones as it goes.
+      final freeP2pAutoPick =
+          autoUsePinned && !_androidPlayback && !hasCloudConnection;
+      final hasPin = autoUsePinned &&
+          ((await widget.sources.getPinnedSourceIdentity(
+                    widget.sources.sourceTargetKey(item, episode: episode),
+                  )) ??
+                  '')
+              .isNotEmpty;
+      final waitForAllProviders =
+          autoUsePinned && !_androidPlayback && (!freeP2pAutoPick || hasPin);
       var update = await sourceFeed.firstUsable;
       if (waitForAllProviders) update = await sourceFeed.done;
       final results = update.results;
@@ -2121,8 +2136,6 @@ class DetailsScreenState extends State<DetailsScreen> {
         await _showNoSourcesDialog(item, episode: episode);
         return;
       }
-
-      final hasCloudConnection = await _hasCloudConnection();
 
       SourceResult? chosen;
       SourceResult? pinnedResult;
@@ -2181,6 +2194,10 @@ class DetailsScreenState extends State<DetailsScreen> {
             results,
             widget.sources,
             preferred: pinnedResult,
+            // Providers still answering add candidates to later batches.
+            latestResults: waitForAllProviders
+                ? null
+                : () => sourceFeed.value.results,
             onUpdate: (completed, total) {
               if (!mounted) return;
               setState(() {
@@ -2240,6 +2257,7 @@ class DetailsScreenState extends State<DetailsScreen> {
               episode,
               probeSession: probeSession,
               feed: sourceFeed,
+              knownCloudConnection: hasCloudConnection,
             ),
             prepareAndPlay: (selected) async {
               _preparingSource = selected;
@@ -2849,10 +2867,13 @@ class DetailsScreenState extends State<DetailsScreen> {
     EpisodeItem? episode, {
     FreeP2pLiveProbeService? probeSession,
     SourceResolutionFeed? feed,
+    bool? knownCloudConnection,
   }) async {
     // Same eligibility as Normal Play and playback: Free P2P ranking and live
-    // probing apply only when no cloud/debrid provider is connected.
-    final hasCloudConnection = await _hasCloudConnection();
+    // probing apply only when no cloud/debrid provider is connected. A play
+    // action that already checked passes its answer in.
+    final hasCloudConnection =
+        knownCloudConnection ?? await _hasCloudConnection();
     // The list is shown again after a player closed: a later Re-check may
     // probe again.
     probeSession?.resumeAfterPlayback();

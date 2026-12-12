@@ -86,7 +86,9 @@ class FreeP2pLiveProbeService {
   /// three keeps the UI responsive without many competing downloads.
   static const int probeConcurrency = 3;
 
-  /// Normal Play does not start another probe round after this much time.
+  /// Normal Play's whole live check takes at most this long: no batch starts
+  /// after it, and a batch still running when it runs out is not waited for
+  /// (its probes finish in the background and their evidence is kept).
   static const Duration autoPickRoundBudget = Duration(seconds: 20);
 
   static final RegExp _btih =
@@ -395,7 +397,29 @@ class FreeP2pLiveProbeService {
     return out;
   }
 
-  Future<void> _probeBatch(List<SourceResult> batch) async {
+  /// Probes [batch] concurrently. With [until], returns when it completes
+  /// even if a probe is still running; that probe keeps its lock and records
+  /// its result when it finishes, so nothing is probed twice.
+  Future<void> _probeBatch(List<SourceResult> batch, {Future<void>? until}) {
+    final all = _probeAll(batch);
+    if (until == null) return all;
+    final done = Completer<void>();
+    all.then<void>(
+      (_) {
+        if (!done.isCompleted) done.complete();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        // An error after the budget ran out has nobody left to report to.
+        if (!done.isCompleted) done.completeError(error, stackTrace);
+      },
+    );
+    until.then<void>((_) {
+      if (!done.isCompleted) done.complete();
+    });
+    return done.future;
+  }
+
+  Future<void> _probeAll(List<SourceResult> batch) async {
     await Future.wait(
       batch.map((source) async {
         final key = _key(source);
@@ -613,16 +637,37 @@ class FreeP2pLiveProbeService {
   /// at once. A pinned torrent is probed first and auto-picked only when it
   /// is confirmed live; otherwise the best confirmed-live alternative (or
   /// null) is returned exactly as without a pin.
+  ///
+  /// [latestResults], when given, returns the sources known now while
+  /// providers are still answering ([SourceProviderService.resolveProgressive]):
+  /// probing starts on [results] (the first answers) and each later batch is
+  /// chosen from, and the pick ranked against, the latest sources.
+  ///
+  /// The whole check is bounded by [autoPickRoundBudget], including a batch
+  /// whose probes are still running when it runs out.
   Future<SourceResult?> probeBestCandidate(
     Iterable<SourceResult> results,
     SourceProviderService sources, {
     void Function(int completed, int total)? onUpdate,
     SourceResult? preferred,
+    Iterable<SourceResult> Function()? latestResults,
   }) async {
     if (preferred != null && !preferred.isMagnet) return preferred;
     final pin = preferred;
-    final base = sources.sortForFreeStreaming(results);
+    var base = sources.sortForFreeStreaming(results);
     if (base.isEmpty) return null;
+    // Takes in sources that arrived since the last batch. True when new ones
+    // did.
+    bool refreshBase() {
+      final latest = latestResults?.call();
+      if (latest == null) return false;
+      final next = sources.sortForFreeStreaming(latest);
+      if (next.isEmpty) return false;
+      final known = base.map(_key).toSet();
+      final grew = next.any((source) => !known.contains(_key(source)));
+      base = next;
+      return grew;
+    }
 
     bool pinConfirmedLive() =>
         pin != null && _evidenceFor(pin)?.confirmedLive == true;
@@ -642,64 +687,87 @@ class FreeP2pLiveProbeService {
       return base.first;
     }
 
-    final watch = Stopwatch()..start();
-    final probed = <String>{};
-    final stages = <int>[initialShortlistSize, expansionBatchSize];
-    var completed = 0;
-    var total = 0;
+    // One timer bounds the whole check, including a batch still running
+    // when it fires.
+    final budget = Completer<void>();
+    final budgetTimer = Timer(autoPickRoundBudget, () {
+      if (!budget.isCompleted) budget.complete();
+    });
+    bool budgetSpent() => budget.isCompleted;
+    try {
+      final probed = <String>{};
+      final stages = <int>[initialShortlistSize, expansionBatchSize];
+      var completed = 0;
+      var total = 0;
 
-    for (var stage = 0; stage < stages.length; stage++) {
-      if (stage > 0 && hasPlayableResult) break;
-      final List<SourceResult> candidates;
-      if (stage == 0 && pin != null) {
-        // The pin leads the first batch and takes one of its slots, so the
-        // check stays bounded.
-        probed.add(_key(pin));
-        candidates = [
-          pin,
-          ..._selectCandidates(base, sources, stages[stage] - 1, probed),
-        ];
-      } else {
-        candidates = _selectCandidates(base, sources, stages[stage], probed);
-      }
-      if (candidates.isEmpty) break;
-      probed.addAll(candidates.map(_key));
-      total += candidates.length;
-
-      for (var start = 0;
-          start < candidates.length;
-          start += probeConcurrency) {
-        if (watch.elapsed >= autoPickRoundBudget) break;
-        final end = (start + probeConcurrency).clamp(0, candidates.length);
-        final batch = candidates.sublist(start, end);
-        _markChecking(batch);
-        await _probeBatch(batch);
-        completed += batch.length;
-        onUpdate?.call(completed, total);
-        _checkpoint();
-
-        // A confirmed-live pin is the user's preference: play it.
-        if (pinConfirmedLive()) return pin;
-
-        final best = rank(base, sources).first;
-        final live = _evidenceFor(best);
-        // Stop as soon as one candidate has strong two-window evidence that
-        // also covers this file's bitrate need.
-        if (best.isMagnet &&
-            live != null &&
-            live.statusFor(best, mediaDuration: mediaDuration) ==
-                LocalTorrentProbeStatus.readyNow) {
-          return best;
+      for (var stage = 0; stage < stages.length; stage++) {
+        if (stage > 0 && hasPlayableResult) break;
+        refreshBase();
+        List<SourceResult> candidates;
+        if (stage == 0 && pin != null) {
+          // The pin leads the first batch and takes one of its slots, so the
+          // check stays bounded.
+          probed.add(_key(pin));
+          candidates = [
+            pin,
+            ..._selectCandidates(base, sources, stages[stage] - 1, probed),
+          ];
+        } else {
+          candidates = _selectCandidates(base, sources, stages[stage], probed);
         }
-      }
-      if (watch.elapsed >= autoPickRoundBudget) break;
-    }
+        if (candidates.isEmpty) break;
+        probed.addAll(candidates.map(_key));
+        total += candidates.length;
 
-    _checkpoint();
-    final best = rank(base, sources).first;
-    if (!best.isMagnet) return best;
-    // Never auto-launch a torrent that did not prove it can play right now.
-    return _evidenceFor(best)?.confirmedLive == true ? best : null;
+        for (var start = 0;
+            start < candidates.length;
+            start += probeConcurrency) {
+          if (budgetSpent()) break;
+          // Providers answered since the stage began: choose the rest of
+          // this stage from every source known now.
+          if (start > 0 && refreshBase()) {
+            final quota = candidates.length - start;
+            probed.removeAll(candidates.skip(start).map(_key));
+            final rest = _selectCandidates(base, sources, quota, probed);
+            probed.addAll(rest.map(_key));
+            total += rest.length - quota;
+            candidates = [...candidates.take(start), ...rest];
+            if (start >= candidates.length) break;
+          }
+          final end = (start + probeConcurrency).clamp(0, candidates.length);
+          final batch = candidates.sublist(start, end);
+          _markChecking(batch);
+          await _probeBatch(batch, until: budget.future);
+          completed += batch.length;
+          onUpdate?.call(completed, total);
+          _checkpoint();
+
+          // A confirmed-live pin is the user's preference: play it.
+          if (pinConfirmedLive()) return pin;
+
+          final best = rank(base, sources).first;
+          final live = _evidenceFor(best);
+          // Stop as soon as one candidate has strong two-window evidence that
+          // also covers this file's bitrate need.
+          if (best.isMagnet &&
+              live != null &&
+              live.statusFor(best, mediaDuration: mediaDuration) ==
+                  LocalTorrentProbeStatus.readyNow) {
+            return best;
+          }
+        }
+        if (budgetSpent()) break;
+      }
+
+      _checkpoint();
+      refreshBase();
+      final best = rank(base, sources).first;
+      if (!best.isMagnet) return best;
+      // Never auto-launch a torrent that did not prove it can play right now.
+      return _evidenceFor(best)?.confirmedLive == true ? best : null;
+    } finally {
+      budgetTimer.cancel();
+    }
   }
 
   void freezeRanking(
