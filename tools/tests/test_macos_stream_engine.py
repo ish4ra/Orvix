@@ -2,7 +2,9 @@
 every macOS build. An app without it shows ENGINE ERROR for every source."""
 
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -114,6 +116,96 @@ class BuildTest(unittest.TestCase):
             self.assertIn(expectation, SMOKE)
 
 
+class PinnedDependencyTest(unittest.TestCase):
+    """Boost and OpenSSL are downloaded at pinned versions, checked against
+    pinned SHA-256 sums before anything is unpacked, and never come from
+    Homebrew, whose Intel source builds outlasted the 90-minute CI job."""
+
+    PINS = ("BOOST_VERSION", "BOOST_SHA256", "OPENSSL_VERSION", "OPENSSL_SHA256")
+
+    def pin(self, name):
+        match = re.search(rf"^{name}=(\S+)$", BUILD, re.M)
+        self.assertIsNotNone(match, f"{name} is not pinned")
+        return match.group(1)
+
+    def verify_function(self):
+        match = re.search(r"^verify_sha256\(\) \{\n.*?^\}\n", BUILD, re.S | re.M)
+        self.assertIsNotNone(match, "verify_sha256 not found")
+        return match.group(0)
+
+    def test_script_parses(self):
+        subprocess.run(
+            ["bash", "-n", str(ROOT / "tools" / "build_macos_stream_engine.sh")], check=True
+        )
+
+    def test_versions_and_checksums_are_pinned(self):
+        for name in self.PINS:
+            value = self.pin(name)
+            if name.endswith("SHA256"):
+                self.assertRegex(value, r"^[0-9a-f]{64}$")
+            else:
+                self.assertRegex(value, r"^\d+\.\d+\.\d+$")
+        self.assertIn(
+            "boost-$BOOST_VERSION/boost-$BOOST_VERSION-b2-nodocs.tar.xz", BUILD
+        )
+        self.assertIn(
+            "openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz", BUILD
+        )
+
+    def test_nothing_comes_from_homebrew(self):
+        code = "\n".join(l for l in BUILD.splitlines() if not l.lstrip().startswith("#"))
+        self.assertNotIn("brew ", code)
+        self.assertNotIn("HOMEBREW", code)
+
+    def test_every_download_is_verified_before_it_is_unpacked(self):
+        for archive, sha in (
+            ('"$work/boost.tar.xz"', '"$BOOST_SHA256"'),
+            ('"$work/openssl.tar.gz"', '"$OPENSSL_SHA256"'),
+            ('"$tarball"', None),
+        ):
+            with self.subTest(archive=archive):
+                unpack = BUILD.index(f"tar -x", BUILD.index(archive))
+                if sha is not None:
+                    self.assertIn(f"{archive} {sha}", BUILD)
+                    self.assertLess(BUILD.index(f"{archive} {sha}"), unpack)
+        self.assertLess(BUILD.index('shasum -a 256 -c -'), BUILD.index('tar -xzf "$tarball"'))
+
+    def test_boost_is_headers_only_and_openssl_static_only(self):
+        self.assertIn('--strip-components=1 "boost-$BOOST_VERSION/boost"', BUILD)
+        self.assertIn("-DBoost_NO_SYSTEM_PATHS=ON", BUILD)
+        self.assertIn('-DBOOST_ROOT="$boost"', BUILD)
+        self.assertIn("no-shared", BUILD)
+        self.assertIn('-DOPENSSL_ROOT_DIR="$ssl"', BUILD)
+        self.assertIn("arm64) openssl_target=darwin64-arm64-cc", BUILD)
+        self.assertIn("x86_64) openssl_target=darwin64-x86_64-cc", BUILD)
+
+    def run_verify(self, content: bytes, expected: str):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "archive.tar.gz"
+            archive.write_bytes(content)
+            result = subprocess.run(
+                ["bash", "-c", self.verify_function() + 'verify_sha256 "$1" "$2"', "-",
+                 str(archive), expected],
+                capture_output=True, text=True,
+            )
+            return result, archive.exists()
+
+    def test_checksum_mismatch_fails_closed(self):
+        import hashlib
+
+        content = b"pinned archive"
+        good = hashlib.sha256(content).hexdigest()
+        result, kept = self.run_verify(content, good)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(kept)
+        result, kept = self.run_verify(content, "0" * 64)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SHA-256 mismatch", result.stderr)
+        self.assertFalse(kept, "a mismatching download must be deleted")
+        result, kept = self.run_verify(b"tampered", good)
+        self.assertNotEqual(result.returncode, 0)
+
+
 class VerifyTest(unittest.TestCase):
     GOOD = dict(verify.STREAM_ENGINE_ENTITLEMENTS)
 
@@ -161,6 +253,24 @@ class WorkflowTest(unittest.TestCase):
                 self.assertEqual(positions, sorted(positions))
                 # A cached engine is still started before it is used.
                 self.assertNotIn("cache-hit", engine.split("Start the engine")[1])
+
+    def test_engine_cache_key_is_identical_and_covers_the_pins(self):
+        keys = {}
+        for name, workflow in (("ci.yml", CI), ("prerelease.yml", PRERELEASE)):
+            engine = job(workflow, "macos-engine")
+            match = re.search(r"^\s+key: (macos-stream-engine-.*)$", engine, re.M)
+            self.assertIsNotNone(match, name)
+            keys[name] = match.group(1)
+            # A key that only partly matches must never restore an engine.
+            self.assertNotIn("restore-keys", engine)
+        self.assertEqual(keys["ci.yml"], keys["prerelease.yml"])
+        key = keys["ci.yml"]
+        self.assertIn("${{ matrix.arch }}", key)
+        self.assertIn("'tools/build_macos_stream_engine.sh'", key)
+        self.assertIn("'tools/patch_macos_stream_engine.py'", key)
+        # The pins live in a file the key hashes, so a version bump rebuilds.
+        for name in PinnedDependencyTest.PINS + ("LIBTORRENT_SHA256", "STREAM_SERVER_COMMIT"):
+            self.assertIsNotNone(re.search(rf"^{name}=\S+$", BUILD, re.M), name)
 
     def test_every_macos_app_gets_the_engine_and_is_refused_without_it(self):
         jobs = (

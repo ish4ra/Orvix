@@ -8,6 +8,17 @@
 # and OpenSSL so that it depends only on macOS itself. The result is
 # <output directory>/orvix-stream-server plus BUILD_INFO.txt.
 #
+# Everything the engine is built from is pinned here, by version and SHA-256:
+# the stream server, libtorrent, the Boost headers and OpenSSL. CI caches the
+# engine under a hash of this file, so changing any pin rebuilds it.
+#
+# Nothing comes from Homebrew. On Intel Macs Homebrew has no bottles for
+# these formulae, so `brew install boost openssl@3 cmake pkg-config` built
+# eight of them from source (cmake, boost, icu4c, openssl and more) and took
+# about 55 of the 90 minutes the CI job may run. libtorrent 2.0 needs only
+# Boost's headers, and OpenSSL is built here for the target architecture and
+# the oldest supported macOS. cmake and pkg-config come from the machine.
+#
 # A universal engine is made by building on an Apple Silicon and an Intel
 # machine and joining the two with lipo (tools/bundle_macos_stream_engine.sh).
 set -euo pipefail
@@ -29,26 +40,79 @@ LIBTORRENT_SHA256=f0db58580f4f29ade6cc40fa4ba80e2c9a70c90265cd77332d3cdec37ecf1e
 # Oldest macOS the engine is built to run on.
 export MACOSX_DEPLOYMENT_TARGET=11.0
 
+BOOST_VERSION=1.92.0
+BOOST_SHA256=ea7b982002cc9dfbe59b0b217b206f470dc75f3de0bb2973d844118934d82411
+OPENSSL_VERSION=3.5.10
+OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+
+case "$arch" in
+  arm64) openssl_target=darwin64-arm64-cc ;;
+  x86_64) openssl_target=darwin64-x86_64-cc ;;
+  *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
+
+# verify_sha256 <file> <expected sha256>: fails, and deletes the file, unless
+# its SHA-256 is exactly the expected one. Nothing is unpacked before this.
+verify_sha256() {
+  local file=$1 expected=$2 actual
+  actual=$(shasum -a 256 "$file" | awk '{print $1}')
+  if [ "$actual" != "$expected" ]; then
+    echo "SHA-256 mismatch for $(basename "$file"): expected $expected, got $actual." >&2
+    rm -f "$file"
+    return 1
+  fi
+  echo "$(basename "$file"): SHA-256 verified."
+}
+
+# fetch_verified <url> <file> <expected sha256>
+fetch_verified() {
+  curl -fL --retry 3 --retry-delay 5 -o "$2" "$1"
+  verify_sha256 "$2" "$3"
+}
+
+for tool in cmake pkg-config cargo clang perl; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "$tool is required to build the engine and was not found." >&2
+    exit 1
+  }
+done
+echo "cmake: $(cmake --version | head -n 1)"
+
 rm -rf "$work"
 mkdir -p "$work" "$out"
 
-export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-brew install boost openssl@3 cmake pkg-config
-boost=$(brew --prefix boost)
-openssl=$(brew --prefix openssl@3)
+# Boost, headers only. libtorrent 2.0 uses no compiled Boost library.
+boost="$work/boost"
+fetch_verified \
+  "https://github.com/boostorg/boost/releases/download/boost-$BOOST_VERSION/boost-$BOOST_VERSION-b2-nodocs.tar.xz" \
+  "$work/boost.tar.xz" "$BOOST_SHA256"
+mkdir -p "$boost/include"
+tar -xJf "$work/boost.tar.xz" -C "$boost/include" --strip-components=1 "boost-$BOOST_VERSION/boost"
+test -f "$boost/include/boost/version.hpp"
+rm -f "$work/boost.tar.xz"
 
-# A view of OpenSSL that holds only the static libraries. The linker prefers
-# a .dylib when both are in one directory, and an engine linked against
-# Homebrew's .dylib would not start on a Mac without Homebrew.
-ssl="$work/openssl-static"
-mkdir -p "$ssl/lib/pkgconfig"
-ln -s "$openssl/include" "$ssl/include"
-cp "$openssl/lib/libssl.a" "$openssl/lib/libcrypto.a" "$ssl/lib/"
-for pc in openssl libssl libcrypto; do
-  sed -e "s|^prefix=.*|prefix=$ssl|" -e 's|^exec_prefix=.*|exec_prefix=${prefix}|' \
-    -e 's|^libdir=.*|libdir=${exec_prefix}/lib|' -e 's|^includedir=.*|includedir=${prefix}/include|' \
-    "$openssl/lib/pkgconfig/$pc.pc" > "$ssl/lib/pkgconfig/$pc.pc"
-done
+# OpenSSL, static only, for this architecture and the oldest supported macOS.
+# With no shared libraries to choose from, neither libtorrent nor Rust can
+# link against a .dylib that a Mac without the build tools would lack.
+ssl="$work/openssl"
+fetch_verified \
+  "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz" \
+  "$work/openssl.tar.gz" "$OPENSSL_SHA256"
+mkdir -p "$work/openssl-src"
+tar -xzf "$work/openssl.tar.gz" -C "$work/openssl-src" --strip-components=1
+(
+  cd "$work/openssl-src"
+  perl ./Configure "$openssl_target" no-shared no-tests no-docs \
+    --prefix="$ssl" --openssldir="$ssl/ssl" --libdir=lib
+  make -j"$jobs" build_libs
+  make install_dev
+)
+test -f "$ssl/lib/libssl.a" -a -f "$ssl/lib/libcrypto.a"
+if ls "$ssl"/lib/*.dylib >/dev/null 2>&1; then
+  echo "OpenSSL was built with shared libraries; the engine must link statically." >&2
+  exit 1
+fi
 
 # libtorrent, static.
 tarball="$work/libtorrent.tar.gz"
@@ -68,8 +132,11 @@ cmake -S "$work/libtorrent-src" -B "$work/libtorrent-build" \
   -Dpython-bindings=OFF -Dexamples=OFF -Dtests=OFF -Dtools=OFF \
   -Dencryption=ON \
   -DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_USE_STATIC_LIBS=ON \
-  -DCMAKE_PREFIX_PATH="$boost;$ssl"
-cmake --build "$work/libtorrent-build" --config Release --parallel 4
+  -DCMAKE_PREFIX_PATH="$ssl" \
+  -DCMAKE_POLICY_DEFAULT_CMP0167=OLD \
+  -DBOOST_ROOT="$boost" -DBoost_INCLUDE_DIR="$boost/include" \
+  -DBoost_NO_SYSTEM_PATHS=ON -DBoost_NO_BOOST_CMAKE=ON
+cmake --build "$work/libtorrent-build" --config Release --parallel "$jobs"
 cmake --install "$work/libtorrent-build" --config Release
 test -f "$libtorrent/lib/pkgconfig/libtorrent-rasterbar.pc"
 
@@ -117,7 +184,8 @@ fi
 {
   echo "stream server: $STREAM_SERVER_TAG ($STREAM_SERVER_COMMIT)"
   echo "libtorrent: $LIBTORRENT_VERSION (static)"
-  echo "openssl: $(basename "$(readlink "$openssl" || echo "$openssl")") (static)"
+  echo "openssl: $OPENSSL_VERSION (static, sha256 $OPENSSL_SHA256)"
+  echo "boost: $BOOST_VERSION (headers only, sha256 $BOOST_SHA256)"
   echo "architecture: $built"
   echo "minimum macOS: $MACOSX_DEPLOYMENT_TARGET"
   echo "built on: $(sw_vers -productName) $(sw_vers -productVersion)"
