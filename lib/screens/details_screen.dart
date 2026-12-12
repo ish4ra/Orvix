@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../ai_subtitles/v2_engine_preferences.dart';
 import '../models/media_item.dart';
 import '../services/ai_sinhala_preferences_service.dart';
 import '../services/ai_sinhala_subtitle_service.dart';
@@ -4036,6 +4037,11 @@ class DetailsScreenState extends State<DetailsScreen> {
     final aiSettingEnabled =
         await AiSinhalaPreferencesService.isEnabled();
     PlaybackPreparation.throwIfCurrentCancelled();
+    // AI Sinhala V2 (kill switch orvix_ai_sub_engine_v2_v1, default off),
+    // read only when AI Sinhala is on. While it is false every path below
+    // is the legacy one, unchanged.
+    final aiSinhalaV2Enabled =
+        aiSettingEnabled && await V2EnginePreferences().isV2EngineEnabled();
 
     // AI Sinhala no longer blocks Windows behind a complete-file preflight.
     // The cross-platform MPV player now opens the exact source first, discovers
@@ -4043,8 +4049,10 @@ class DetailsScreenState extends State<DetailsScreen> {
     // translates those native English cues. Keep the old complete-file engine
     // code below as a dormant recovery path while the new architecture is
     // validated; it must not delay normal startup.
+    // V2 translates while MPV plays, so it never waits for this preflight.
     final legacyWindowsAiPreflight = Platform.isWindows &&
         aiSettingEnabled &&
+        !aiSinhalaV2Enabled &&
         _legacyCompleteFileAiPreflightEnabled;
     // AI Sinhala beta is temporarily limited to original Free P2P sources.
     // Debrid/cloud playback must stay normal and must never enter AI preflight.
@@ -4717,6 +4725,7 @@ class DetailsScreenState extends State<DetailsScreen> {
         url: playbackUrl,
         releaseHint: releaseHint,
         aiSinhalaEnabled: aiEnabled && !useLocalMediaBridge,
+        aiSinhalaV2Enabled: aiSinhalaV2Enabled,
       );
 
       // MPV may hand a stream it cannot start to ExoPlayer only when Auto
@@ -4726,7 +4735,7 @@ class DetailsScreenState extends State<DetailsScreen> {
       final androidAutoFallbackToExo = _androidPlayback &&
           preference == PlayerEnginePreference.auto &&
           engine == PlayerEngineKind.mpv &&
-          !aiSettingEnabled &&
+          (!aiSettingEnabled || aiSinhalaV2Enabled) &&
           !useLocalMediaBridge &&
           source?.isMagnet != true;
 
@@ -4744,6 +4753,8 @@ class DetailsScreenState extends State<DetailsScreen> {
           releaseHint: releaseHint,
           expectedSizeBytes: expectedSizeBytes,
           expectedVideoHash: expectedVideoHash,
+          allowAiSinhalaV2: aiSinhalaV2Enabled,
+          aiSourceUrl: aiSourceUrl ?? playbackUrl,
         );
 
         final shouldFallback = result?.switchToMpv == true;
@@ -4788,6 +4799,7 @@ class DetailsScreenState extends State<DetailsScreen> {
         aiPreflightFailure: useLocalMediaBridge ? null : aiPreflightFailure,
         fallbackToExo: androidAutoFallbackToExo,
         releaseLocalP2pOnExit: originalLocalP2p,
+        exoFallbackAllowsAiSinhalaV2: aiSinhalaV2Enabled,
       );
     } finally {
       if (bridgeHandle != null) {
@@ -4809,6 +4821,8 @@ class DetailsScreenState extends State<DetailsScreen> {
     String? releaseHint,
     int? expectedSizeBytes,
     String? expectedVideoHash,
+    bool allowAiSinhalaV2 = false,
+    String? aiSourceUrl,
   }) async {
     if (!mounted || !_androidPlayback) return null;
     // Never open a player for a preparation the user already backed out of.
@@ -4832,6 +4846,8 @@ class DetailsScreenState extends State<DetailsScreen> {
                 releaseHint: releaseHint,
                 expectedSizeBytes: expectedSizeBytes,
                 expectedVideoHash: expectedVideoHash,
+                allowAiSinhalaV2: allowAiSinhalaV2,
+                aiSourceUrl: aiSourceUrl,
                 onStartupStage: attempt == null
                     ? null
                     : (stage, result, detail) =>
@@ -4908,6 +4924,7 @@ class DetailsScreenState extends State<DetailsScreen> {
     String? aiPreflightFailure,
     bool fallbackToExo = false,
     bool releaseLocalP2pOnExit = false,
+    bool exoFallbackAllowsAiSinhalaV2 = false,
   }) async {
     if (!mounted) return;
     final uri = Uri.tryParse(url);
@@ -4969,6 +4986,8 @@ class DetailsScreenState extends State<DetailsScreen> {
                   episode,
                   source: source,
                   autoFallbackToMpv: false,
+                  allowAiSinhalaV2: exoFallbackAllowsAiSinhalaV2,
+                  aiSourceUrl: aiSourceUrl,
                 );
               };
 

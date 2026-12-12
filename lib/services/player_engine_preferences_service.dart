@@ -94,6 +94,7 @@ class PlayerEngineRouter {
     bool isAndroidTv = false,
     String? releaseHint,
     bool aiSinhalaEnabled = false,
+    bool aiSinhalaV2Enabled = false,
   }) {
     if (!isAndroid) return PlayerEngineKind.mpv;
 
@@ -102,7 +103,11 @@ class PlayerEngineRouter {
     // When AI Sinhala is enabled it must win over a stale/manual ExoPlayer
     // preference; otherwise Android would silently bypass the same subtitle
     // engine used on the other platforms.
-    if (aiSinhalaEnabled) return PlayerEngineKind.mpv;
+    //
+    // AI Sinhala V2 (kill switch orvix_ai_sub_engine_v2_v1, default off)
+    // draws the same Flutter layer over ExoPlayer and MPV (D4), so only while
+    // V2 is on does AI Sinhala keep the product's usual engine.
+    if (aiSinhalaEnabled && !aiSinhalaV2Enabled) return PlayerEngineKind.mpv;
 
     switch (preference) {
       case PlayerEnginePreference.exoPlayer:
