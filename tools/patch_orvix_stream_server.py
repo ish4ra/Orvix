@@ -866,6 +866,356 @@ def patch_router(root: pathlib.Path) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+PROGRESSIVE_SUBTITLES_RS = r"""
+
+// ---------------------------------------------------------------------------
+// Orvix extension (AI Sinhala V2, Phase 4): progressive embedded subtitles.
+//
+// Strictly additive. Streams one embedded text subtitle track as SRT while
+// FFmpeg reads it, starting at `from` (ms) for at most `durationMs`, so the
+// client can translate the first cues before the whole track is extracted.
+// The existing subtitle routes above are unchanged.
+//
+// Status codes: 404 is reserved for "route not present" (older servers), so
+// a missing torrent engine answers 503 here.
+// ---------------------------------------------------------------------------
+
+#[derive(serde::Deserialize)]
+pub struct OrvixProgressiveQuery {
+    pub from: Option<u64>,
+    #[serde(rename = "durationMs")]
+    pub duration_ms: Option<u64>,
+    #[serde(rename = "videoUrl")]
+    pub video_url: Option<String>,
+}
+
+const ORVIX_PROGRESSIVE_MAX_WINDOW_MS: u64 = 6 * 60 * 60 * 1000;
+const ORVIX_PROGRESSIVE_MAX_FROM_MS: u64 = 48 * 60 * 60 * 1000;
+const ORVIX_PROGRESSIVE_REMOTE_PROTOCOLS: &str = "http,https,tcp,tls";
+const ORVIX_PROGRESSIVE_LOCAL_PROTOCOLS: &str = "http,tcp";
+
+fn orvix_progressive_error(status: StatusCode, message: &'static str) -> Response {
+    Response::builder()
+        .status(status)
+        .header("cache-control", "no-store")
+        .body(axum::body::Body::from(message))
+        .unwrap()
+}
+
+/// Accepts only absolute http(s) URLs to public hosts: no other schemes
+/// (file:, concat:, ...), no localhost and no loopback, private, link-local
+/// or unspecified IP literals.
+fn orvix_progressive_remote_url(raw: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    match parsed.host()? {
+        url::Host::Domain(domain) => {
+            let domain = domain.trim_end_matches('.').to_ascii_lowercase();
+            if domain.is_empty() || domain == "localhost" || domain.ends_with(".localhost") {
+                return None;
+            }
+        }
+        url::Host::Ipv4(ip) => {
+            if ip.is_loopback()
+                || ip.is_private()
+                || ip.is_link_local()
+                || ip.is_unspecified()
+                || ip.is_broadcast()
+            {
+                return None;
+            }
+        }
+        url::Host::Ipv6(ip) => {
+            let first = ip.segments()[0];
+            if ip.is_loopback()
+                || ip.is_unspecified()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
+            {
+                return None;
+            }
+            if let Some(v4) = ip.to_ipv4_mapped()
+                && (v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified())
+            {
+                return None;
+            }
+        }
+    }
+    Some(parsed.to_string())
+}
+
+/// The container's start time and duration in milliseconds, when FFprobe
+/// can read them quickly. FFmpeg runs with -copyts, so the client subtracts
+/// the start time from cue times.
+async fn orvix_progressive_probe(target: &str, protocols: &str) -> (Option<u64>, Option<u64>) {
+    let mut cmd = tokio::process::Command::new("ffprobe");
+    cmd.kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    cmd.stdin(std::process::Stdio::null());
+    cmd.args([
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        protocols,
+        "-rw_timeout",
+        "15000000",
+        "-show_entries",
+        "format=start_time,duration",
+        "-of",
+        "json",
+        target,
+    ]);
+    let output = match tokio::time::timeout(std::time::Duration::from_secs(12), cmd.output()).await {
+        Ok(Ok(output)) if output.status.success() => output,
+        _ => return (None, None),
+    };
+    let decoded: serde_json::Value = match serde_json::from_slice(&output.stdout) {
+        Ok(value) => value,
+        Err(_) => return (None, None),
+    };
+    let format = decoded.get("format");
+    let millis = |key: &str| {
+        format
+            .and_then(|value| value.get(key))
+            .and_then(|value| value.as_str())
+            .and_then(|value| value.parse::<f64>().ok())
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|value| (value * 1000.0).round() as u64)
+    };
+    (millis("start_time"), millis("duration"))
+}
+
+async fn orvix_progressive_srt_response(
+    target: String,
+    protocols: &'static str,
+    track_id: usize,
+    query: &OrvixProgressiveQuery,
+    exact_file: bool,
+) -> Response {
+    if track_id < 1000 {
+        return orvix_progressive_error(StatusCode::BAD_REQUEST, "Invalid embedded subtitle track ID");
+    }
+    let from_ms = query.from.unwrap_or(0);
+    let window_ms = query.duration_ms.unwrap_or(0);
+    if from_ms > ORVIX_PROGRESSIVE_MAX_FROM_MS || window_ms > ORVIX_PROGRESSIVE_MAX_WINDOW_MS {
+        return orvix_progressive_error(StatusCode::BAD_REQUEST, "from or durationMs out of range");
+    }
+
+    let (start_ms, duration_ms) = orvix_progressive_probe(&target, protocols).await;
+
+    let map_value = format!("0:s:{}", track_id - 1000);
+    let from_seconds = format!("{:.3}", from_ms as f64 / 1000.0);
+    let window_seconds = format!("{:.3}", window_ms as f64 / 1000.0);
+    let mut cmd = tokio::process::Command::new("ffmpeg");
+    // The child belongs to the response body below: when the client
+    // disconnects or cancels, axum drops the body, the child is dropped with
+    // it, and kill_on_drop kills FFmpeg (tokio reaps it).
+    cmd.kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-protocol_whitelist",
+        protocols,
+        "-rw_timeout",
+        "30000000",
+    ]);
+    if from_ms > 0 {
+        cmd.args(["-ss", &from_seconds]);
+    }
+    if window_ms > 0 {
+        cmd.args(["-t", &window_seconds]);
+    }
+    cmd.args([
+        "-copyts",
+        "-i",
+        &target,
+        "-map",
+        &map_value,
+        "-vn",
+        "-an",
+        "-dn",
+        "-c:s",
+        "srt",
+        "-flush_packets",
+        "1",
+        "-f",
+        "srt",
+        "pipe:1",
+    ]);
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null());
+
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(_) => {
+            return orvix_progressive_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Progressive subtitle extraction launch failed",
+            );
+        }
+    };
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.start_kill();
+        return orvix_progressive_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Progressive subtitle extraction has no output",
+        );
+    };
+
+    let body = futures_util::stream::unfold(
+        (tokio_util::io::ReaderStream::new(stdout), Some(child)),
+        |(mut reader, mut child)| async move {
+            match futures_util::StreamExt::next(&mut reader).await {
+                Some(Ok(bytes)) => Some((Ok::<_, std::io::Error>(bytes), (reader, child))),
+                Some(Err(error)) => {
+                    if let Some(mut running) = child.take() {
+                        let _ = running.start_kill();
+                        let _ = running.wait().await;
+                    }
+                    Some((Err(error), (reader, None)))
+                }
+                None => {
+                    if let Some(mut finished) = child.take() {
+                        let _ = finished.wait().await;
+                    }
+                    None
+                }
+            }
+        },
+    );
+
+    let mut response = Response::builder()
+        .header("content-type", "application/x-subrip; charset=utf-8")
+        .header("cache-control", "no-store")
+        .header("access-control-allow-origin", "*")
+        .header(
+            "access-control-expose-headers",
+            "x-orvix-start-time-ms, x-orvix-duration-ms",
+        )
+        .header("x-orvix-progressive-subtitles", "1");
+    response = if exact_file {
+        response.header("x-orvix-exact-file", "1")
+    } else {
+        response.header("x-orvix-remote-file", "1")
+    };
+    if let Some(ms) = start_ms {
+        response = response.header("x-orvix-start-time-ms", ms.to_string());
+    }
+    if let Some(ms) = duration_ms {
+        response = response.header("x-orvix-duration-ms", ms.to_string());
+    }
+    response.body(axum::body::Body::from_stream(body)).unwrap()
+}
+
+/// Progressive SRT for one embedded track of the exact selected torrent
+/// file. FFmpeg reads the file through this server's own stream route on
+/// loopback, so pieces are fetched in order as it seeks.
+pub async fn get_exact_embedded_subtitles_progressive_srt(
+    State(state): State<AppState>,
+    Path((info_hash, file_idx, track_id)): Path<(String, usize, usize)>,
+    Query(query): Query<OrvixProgressiveQuery>,
+) -> Response {
+    let info_hash = info_hash.to_lowercase();
+    if info_hash.len() != 40 || hex::decode(&info_hash).is_err() {
+        return orvix_progressive_error(StatusCode::BAD_REQUEST, "Invalid info hash");
+    }
+    if state.stream_engine().get_engine(&info_hash).await.is_none() {
+        return orvix_progressive_error(StatusCode::SERVICE_UNAVAILABLE, "Torrent engine not found");
+    }
+    let ip = if state.http_addr.ip().is_unspecified() {
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+    } else {
+        state.http_addr.ip()
+    };
+    let target = format!(
+        "http://{}/{}/{}",
+        std::net::SocketAddr::new(ip, state.http_addr.port()),
+        info_hash,
+        file_idx
+    );
+    orvix_progressive_srt_response(target, ORVIX_PROGRESSIVE_LOCAL_PROTOCOLS, track_id, &query, true)
+        .await
+}
+
+/// Progressive SRT for one embedded track of a remote (debrid/cloud) file.
+pub async fn get_remote_embedded_subtitles_progressive_srt(
+    Path(track_id): Path<usize>,
+    Query(query): Query<OrvixProgressiveQuery>,
+) -> Response {
+    let Some(target) = query
+        .video_url
+        .as_deref()
+        .and_then(orvix_progressive_remote_url)
+    else {
+        return orvix_progressive_error(
+            StatusCode::BAD_REQUEST,
+            "videoUrl must be a public HTTP/HTTPS URL",
+        );
+    };
+    orvix_progressive_srt_response(target, ORVIX_PROGRESSIVE_REMOTE_PROTOCOLS, track_id, &query, false)
+        .await
+}
+"""
+
+PROGRESSIVE_ROUTES_ANCHOR = """        .route(
+            "/{infoHash}/{fileIdx}/embedded/{trackId}/subtitles.vtt",
+            get(routes::subtitles::get_exact_embedded_subtitles_vtt),
+        )
+"""
+
+PROGRESSIVE_ROUTES = """        .route(
+            "/orvix/remote/embedded/{trackId}/progressive.srt",
+            get(routes::subtitles::get_remote_embedded_subtitles_progressive_srt),
+        )
+        .route(
+            "/{infoHash}/{fileIdx}/embedded/{trackId}/progressive.srt",
+            get(routes::subtitles::get_exact_embedded_subtitles_progressive_srt),
+        )
+"""
+
+
+def patch_progressive_subtitles_route(root: pathlib.Path) -> None:
+    """Appends the progressive subtitle handlers (additive, AI Sinhala V2)."""
+    path = root / "server" / "src" / "routes" / "subtitles.rs"
+    text = path.read_text(encoding="utf-8")
+    if "get_exact_embedded_subtitles_vtt" not in text:
+        raise SystemExit(
+            "progressive subtitle route: exact-file subtitle patch must be applied first."
+        )
+    if "OrvixProgressiveQuery" in text:
+        raise SystemExit("progressive subtitle route: already applied.")
+    path.write_text(text.rstrip("\n") + "\n" + PROGRESSIVE_SUBTITLES_RS, encoding="utf-8")
+
+
+def patch_progressive_router(root: pathlib.Path) -> None:
+    """Registers the two progressive routes after the exact-file VTT route."""
+    path = root / "server" / "src" / "lib.rs"
+    text = path.read_text(encoding="utf-8")
+    if "progressive.srt" in text:
+        raise SystemExit("progressive subtitle routes: already applied.")
+    text = replace_once(
+        text,
+        PROGRESSIVE_ROUTES_ANCHOR,
+        PROGRESSIVE_ROUTES_ANCHOR + PROGRESSIVE_ROUTES,
+        "server progressive embedded subtitle routes",
+    )
+    path.write_text(text, encoding="utf-8")
+
+
 def verify(root: pathlib.Path) -> None:
     engine = (root / "enginefs" / "src" / "engine.rs").read_text(encoding="utf-8")
     subtitles = (
@@ -897,6 +1247,13 @@ def verify(root: pathlib.Path) -> None:
         ('"/orvix/audio-window"', lib),
         ('"/orvix/remote/embedded/{trackId}/subtitles.vtt"', lib),
         ('"/{infoHash}/{fileIdx}/embedded/{trackId}/subtitles.vtt"', lib),
+        ("OrvixProgressiveQuery", subtitles),
+        ("get_exact_embedded_subtitles_progressive_srt", subtitles),
+        ("get_remote_embedded_subtitles_progressive_srt", subtitles),
+        ("orvix_progressive_remote_url", subtitles),
+        ("kill_on_drop(true)", subtitles),
+        ('"/orvix/remote/embedded/{trackId}/progressive.srt"', lib),
+        ('"/{infoHash}/{fileIdx}/embedded/{trackId}/progressive.srt"', lib),
     ]
     missing = [needle for needle, haystack in required if needle not in haystack]
     if missing:
@@ -914,6 +1271,8 @@ def main() -> None:
     patch_ffmpeg_setup(root)
     patch_subtitles_route(root)
     patch_router(root)
+    patch_progressive_subtitles_route(root)
+    patch_progressive_router(root)
     verify(root)
     print(
         "Orvix exact-file subtitle patch applied successfully "

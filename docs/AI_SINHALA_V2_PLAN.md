@@ -38,6 +38,11 @@ Approved by the project owner. Change them only with the owner's approval.
   Phases 0 to 2, no player changes). The player hook is the last Phase 3
   commit on its own, so `git revert` of that one commit removes V2 from the
   player without touching `lib/ai_subtitles/`.
+- Pre-Phase-4 restore point: `develop` at `a8034c5` (the Phase 3 merge, before
+  any transcript source). Phase 4 is four commits, each revertible on its
+  own: alignment and the source resolver; the extraction backends; the
+  stream-server patch-script route; and the controller and player wiring.
+  Reverting the last one leaves Phase 4's code unused at runtime.
 - The legacy engine (`ai_sinhala_subtitle_service.dart` and its player
   wiring) stays in place and working until Phase 7.
 - V2 code must build with Legacy iOS Flutter 3.32.8 / Dart 3.8.1: no Dart 3.9+
@@ -47,6 +52,9 @@ Approved by the project owner. Change them only with the owner's approval.
 
 Outside `lib/ai_subtitles/` and `test/`, only `lib/screens/player_screen.dart`
 imports them (`render/mpv_ai_subtitle_v2.dart`), behind the kill switch.
+Phase 4 added one argument to that call: a closure that describes the playing
+file, which `MpvAiSubtitleV2.attachIfEnabled` calls only after the kill switch
+check.
 
 Present after Phase 1 (pure Dart):
 
@@ -100,8 +108,46 @@ Added in Phase 3:
 | `ai_subtitle_controller.dart` | `AiSubtitleController`: `attachClock`, `startSession`, `setTranscript` (the entry point for Phase 4 sources), `setUserOffset`, `stop`, `dispose` |
 | `render/mpv_ai_subtitle_v2.dart` | `MpvAiSubtitleV2`: what the MPV player screen creates when the kill switch and AI Sinhala are both on |
 
-Still to come: transcript sources and `align/` (D5 anchor alignment,
-`TimingTrust` assignment), which feed `setTranscript`; the ExoPlayer clock.
+Added in Phase 4 (`acquire/`):
+
+| Path | Contents |
+| --- | --- |
+| `acquire/media_context.dart` | `MediaContext`: what is playing (URL, provider URL behind the engine proxy, catalogue ids, release name, stream-engine base, info hash and file index, playhead, duration); `toString` has no URLs |
+| `acquire/http_fetch.dart` | `fetchBody`: one per-request client, closed on cancel, size and time limits |
+| `acquire/alignment/anchor_aligner.dart` | `AnchorAligner` (D5): text-matched anchors, least squares with scale bounded to [0.94, 1.06] and snapped to 1, 25/23.976 or 23.976/25, median offset; `aligned` with >= 6 anchors and median residual <= 150 ms, `rejected` above 400 ms, otherwise `unverified`; piecewise segments when the offset drifts by more than 300 ms |
+| `acquire/sources/transcript_source.dart` | `TranscriptSource` (`cache`, `exact`, `fallback` tiers) and its updates: `FullTranscript`, `CueChunk`, `BitmapTrackDetected`, `SourceFailed` |
+| `acquire/sources/cache_source.dart` | the source cache; exact or aligned timing is trusted only for the same file (`fileTag`) |
+| `acquire/sources/exact_hash_source.dart` | OpenSubtitles movie hash (local engine `/opensubHash` or two Range reads) and the `opensubtitles-exact` function; only with `moviehash_match` |
+| `acquire/sources/torbox_sibling_source.dart` | English subtitle files next to the video in the same torrent or debrid folder |
+| `acquire/sources/addon_source.dart` | online transcripts (OpenSubtitles v3, SubDL fallback), `unverified` until aligned |
+| `acquire/sources/embedded_progressive_source.dart` | the embedded English text track, extracted in 30 s windows up to 90 s ahead of the playhead, restarted on a seek into an uncovered range; reports bitmap-only English tracks; not used on iOS |
+| `acquire/extraction/` | `SrtStreamParser`; `StreamServerBackend` (the progressive route below); `FfmpegKitTailBackend` (Android and macOS) |
+| `acquire/source_resolver.dart` | `SourceResolver`: cache first, then exact sources in parallel, online sources after a 600 ms grace (at once when no exact source applies, all came back empty, or the English track is a bitmap); a lower trust never replaces a higher one; anchors from embedded chunks align candidates; an aligned transcript that covers 80 % of the title stops embedded extraction and online sources |
+| `acquire/app_sources.dart` | the app's source list for a session (the exact-hash lookup only for signed-in users) |
+
+`AiSubtitleController.startSession(media: ...)` starts the race at once,
+alongside loading the settings while the player opens the file. Each resolved
+timeline goes to `setTranscript`; Sinhala already translated in the session is
+carried to the new timeline by English text, so a timing upgrade translates
+nothing twice. The snapshot reports `bitmapTrackDetected`,
+`acquisitionExhausted` and `needsManualSync` (an unverified transcript).
+
+Stream-server route (`tools/patch_orvix_stream_server.py`, additive; no existing
+route changes): `GET /{infoHash}/{fileIdx}/embedded/{trackId}/progressive.srt`
+and `GET /orvix/remote/embedded/{trackId}/progressive.srt?videoUrl=`, both with
+`from` and `durationMs`. FFmpeg writes SRT to the response as it reads, and is
+killed when the client disconnects. Remote URLs must be public http(s) hosts.
+The Windows engine is a pinned prebuilt release and the macOS engine is built
+from `tools/patch_macos_stream_engine.py`, so neither has the route until that
+engine is rebuilt; until then the client gets a 404 and falls back to the next
+backend (FFmpegKit on Android and macOS).
+
+Known limit: the Legacy iOS FFmpegKit stub has neither `executeAsync` nor
+`FFmpegKit.cancel`, so `FfmpegKitTailBackend` runs bounded windows (`-t`) and a
+cancel stops reading the window and deletes its file instead of killing FFmpeg.
+It is never used on iOS.
+
+Still to come: the ExoPlayer clock.
 
 Test support: `test/fixtures/subtitles/` (golden files),
 `test/ai_subtitles/fakes/` (`ManualTimeSource`, `FakePlaybackClock`).
@@ -119,7 +165,7 @@ line; `event: error` carries `{error, status, retryAfterSeconds}`;
 
 ## Phases
 
-Phases 0 to 2 are merged. Phase 3's scope is final (below). Phases 4 to 7
+Phases 0 to 3 are merged. Phase 4's scope is final (below). Phases 5 to 7
 follow from D2, D4 and D8.
 
 - [x] **Phase 0: foundation.** ZWJ/ZWNJ fix in `SubtitleTextCleanup`; golden
@@ -135,7 +181,7 @@ follow from D2, D4 and D8.
   the D7 keychain probe and private-file fallback). Unit tests only; no
   runtime wiring. Not in Phase 2: the batch scheduler, TV key provisioning
   (account sync, LAN QR pairing) and the Edge Function side of Managed v2.
-- [ ] **Phase 3: scheduler, renderer and MPV hook** (scope final). The EDF
+- [x] **Phase 3: scheduler, renderer and MPV hook**. The EDF
   translation scheduler with session state and metrics; `MediaKitClock`,
   `SinhalaSubtitleLayer` and `AiSubtitleController`; the kill switch
   `orvix_ai_sub_engine_v2_v1` (default OFF); and a minimal hook in
@@ -145,9 +191,13 @@ follow from D2, D4 and D8.
   transcript source feeds it yet, so with the switch on it shows only the
   status chip while the legacy engine keeps producing subtitles. Not in
   Phase 3: transcript sources, alignment, ExoPlayer, settings UI.
-- [ ] **Phase 4: sources and stream-server progressive route** (D5, D8).
-  Transcript sources, D5 anchor alignment and `TimingTrust` assignment,
-  feeding `AiSubtitleController.setTranscript`.
+- [ ] **Phase 4: sources and stream-server progressive route** (D5, D8;
+  scope final). Restore point `a8034c5`. The `acquire/` modules above; the
+  additive progressive route in the stream-server patch script; the
+  controller wiring; and one additive argument in `player_screen.dart` (the
+  `MediaContext` closure), all behind the kill switch. Not in Phase 4:
+  rebuilding the Windows and macOS stream engines with the route, the manual
+  sync UI for unverified timing, ExoPlayer, settings UI.
 - [ ] **Phase 5: ExoPlayer and gate wiring.** `PlaybackClock` adapter for
   ExoPlayer on the same `SinhalaSubtitleLayer`, D3 gate in the player
   startup, forced MPV rule lifted only while V2 is active (D4).

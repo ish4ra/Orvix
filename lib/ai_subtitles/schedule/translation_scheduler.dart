@@ -273,7 +273,10 @@ class TranslationScheduler {
     this.storageBackend,
     SchedulerTimerFactory? timerFactory,
     Duration Function()? monotonicNow,
+    Map<String, String> carriedTranslations = const <String, String>{},
   })  : glossary = glossary ?? Glossary(),
+        carriedTranslations =
+            Map<String, String>.unmodifiable(carriedTranslations),
         metrics = metrics ?? AiSubtitleMetrics.disabled(),
         _timer = timerFactory ?? ((d, cb) => _DartTimer(d, cb)),
         _now = monotonicNow ?? _stopwatch(),
@@ -311,6 +314,12 @@ class TranslationScheduler {
   final int sessionGen;
   final TimingTrust timingTrust;
   final KeyStorageBackend? storageBackend;
+
+  /// Sinhala already translated for an earlier timeline of this session,
+  /// by English [NormalizedCue.textKey] (see [exportTranslations]). Used
+  /// when the journal is unavailable or misses, so a timeline upgrade
+  /// (better timing for the same English) never re-translates a line.
+  final Map<String, String> carriedTranslations;
   final SchedulerTimerFactory _timer;
   final Duration Function() _now;
   final ResponseProtocolSelector _protocol;
@@ -689,16 +698,24 @@ class TranslationScheduler {
 
   void _loadFromJournal() {
     final memory = journal;
-    if (memory == null) return;
+    if (memory == null && carriedTranslations.isEmpty) return;
     final cues = timeline.cues;
     for (var i = 0; i < cues.length; i++) {
-      final hit = memory.lookup(cues[i].textKey, _contextHashes[i]);
-      if (hit == null) continue;
-      final cue = _cueFromStoredText(cues[i], hit.sinhala);
+      final hit = memory?.lookup(cues[i].textKey, _contextHashes[i]);
+      final text = hit?.sinhala ?? carriedTranslations[cues[i].textKey];
+      if (text == null) continue;
+      final cue = _cueFromStoredText(cues[i], text);
       if (cue != null) _translated[i] = cue;
     }
     if (_translated.isNotEmpty) _markFirstCue();
   }
+
+  /// Every translated cue as English text key to stored Sinhala text, for
+  /// [carriedTranslations] of the next timeline.
+  Map<String, String> exportTranslations() => <String, String>{
+        for (final entry in _translated.entries)
+          timeline.cues[entry.key].textKey: entry.value.text,
+      };
 
   static NormalizedCue? _cueFromStoredText(NormalizedCue source, String text) {
     final lines = <CueLine>[];

@@ -2582,6 +2582,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
       title: widget.title,
       item: widget.item,
       episode: widget.episode,
+      // Only called once the V2 kill switch is on (see attachIfEnabled).
+      mediaContext: () => MpvAiSubtitleV2.mediaContextFor(
+        url: widget.url,
+        aiSourceUrl: widget.aiSourceUrl,
+        title: widget.title,
+        item: widget.item,
+        episode: widget.episode,
+        releaseHint: widget.releaseHint,
+        initialPlayhead: widget.playback.player.state.position,
+      ),
     );
     if (v2 == null) return;
     if (!mounted || _closing || gen != _aiV2Gen || _aiV2 != null) {
