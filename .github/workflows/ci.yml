@@ -67,7 +67,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: Test analytics Edge Functions and Control Center page
-        run: deno test --allow-read --no-remote supabase/functions/orvix-admin/ supabase/functions/orvix-telemetry/ control-center/
+        run: deno test --allow-read --no-remote supabase/functions/orvix-admin/ supabase/functions/orvix-telemetry/ supabase/functions/translate-subtitle-si/ control-center/
       - name: Validate build helper syntax
         shell: bash
         run: |
