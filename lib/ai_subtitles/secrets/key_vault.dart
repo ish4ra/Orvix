@@ -141,6 +141,39 @@ class KeyVault {
     return value is String && value.isNotEmpty ? value : null;
   }
 
+  /// Like [read] for the account credential sync: the private file is read
+  /// only when secure storage itself fails (as on unsigned Macs), so the
+  /// sync never touches the file system on devices with a working keychain.
+  Future<String?> readForSync(String slot) async {
+    final key = _key(slot);
+    try {
+      final value = await _secure.read(key);
+      return value != null && value.isNotEmpty ? value : null;
+    } catch (error) {
+      _lastSecureError = _errorCode(error);
+    }
+    final value = (await _readFile())[key];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  /// Where the value under [slot] is kept, or null when there is none.
+  /// Reads only; for the settings screen's storage badge.
+  Future<KeyStorageBackend?> locate(String slot) async {
+    final key = _key(slot);
+    try {
+      final value = await _secure.read(key);
+      if (value != null && value.isNotEmpty) {
+        return KeyStorageBackend.secureStorage;
+      }
+    } catch (error) {
+      _lastSecureError = _errorCode(error);
+    }
+    final value = (await _readFile())[key];
+    return value is String && value.isNotEmpty
+        ? KeyStorageBackend.privateAppFile
+        : null;
+  }
+
   /// Removes [slot] from both backends.
   Future<void> delete(String slot) async {
     final key = _key(slot);

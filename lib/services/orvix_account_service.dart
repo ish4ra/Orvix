@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ai_subtitles/secrets/ai_credential_sync.dart';
+import '../ai_subtitles/v2_engine_preferences.dart';
 import 'cloud_preferences_service.dart';
 import 'orvix_account_backend.dart';
 import 'secure_storage_factory.dart';
@@ -37,6 +39,9 @@ class OrvixAccountService {
     'pikora_source_addons',
     'pikora_integrated_torrentio_url_v1',
     _recoveryPendingKey,
+    // The AI Sinhala V2 kill switch is a per-device test switch: turning it
+    // on for one device must never turn it on for another on sign-in.
+    V2EnginePreferences.engineEnabledKey,
   };
 
   /// Password rules checked before asking the backend. Six characters is the
@@ -95,6 +100,23 @@ class OrvixAccountService {
   /// The secure-storage keys of [provider] that sync with the account.
   static List<String> providerCredentialKeys(CloudProvider provider) =>
       _providerCredentialKeys[provider]!;
+
+  /// The AI Sinhala V2 provider keys, which sync through the same
+  /// credential set as the debrid tokens (see [AiSubtitleKeySlots]).
+  static AiSubtitleCredentialStore _aiSubtitleCredentials =
+      KeyVaultCredentialStore();
+
+  @visibleForTesting
+  static set aiSubtitleCredentialStore(AiSubtitleCredentialStore store) =>
+      _aiSubtitleCredentials = store;
+
+  static final ValueNotifier<int> _aiSubtitleCredentialRevision =
+      ValueNotifier<int>(0);
+
+  /// Increases whenever a sync copies an AI Sinhala V2 key from the account
+  /// onto this device, so an open AI settings page can read it again.
+  static ValueListenable<int> get aiSubtitleCredentialRevision =>
+      _aiSubtitleCredentialRevision;
 
   /// The signed-in user. A password recovery session is not a sign-in: while
   /// one is active this stays null, so nothing syncs into that account.
@@ -419,7 +441,8 @@ class OrvixAccountService {
   /// retries.
   static Future<ProviderCredentialSyncResult> providerConnected(
       CloudProvider provider) {
-    return _changeProviderCredentials(provider, disconnected: false);
+    return _changeCredentials(providerCredentialKeys(provider),
+        disconnected: false);
   }
 
   /// Removes [provider]'s credentials from the account right after it was
@@ -429,14 +452,30 @@ class OrvixAccountService {
   /// old credential is never restored.
   static Future<ProviderCredentialSyncResult> providerDisconnected(
       CloudProvider provider) {
-    return _changeProviderCredentials(provider, disconnected: true);
+    return _changeCredentials(providerCredentialKeys(provider),
+        disconnected: true);
   }
 
-  static Future<ProviderCredentialSyncResult> _changeProviderCredentials(
-    CloudProvider provider, {
+  /// Uploads the AI Sinhala V2 key in [slot] right after it was saved on
+  /// this device (the vault already holds it). Same contract as
+  /// [providerConnected].
+  static Future<ProviderCredentialSyncResult> aiSubtitleKeySaved(String slot) {
+    return _changeCredentials([AiSubtitleKeySlots.accountKey(slot)],
+        disconnected: false);
+  }
+
+  /// Removes the AI Sinhala V2 key in [slot] from the account right after it
+  /// was deleted on this device. Same contract as [providerDisconnected].
+  static Future<ProviderCredentialSyncResult> aiSubtitleKeyRemoved(
+      String slot) {
+    return _changeCredentials([AiSubtitleKeySlots.accountKey(slot)],
+        disconnected: true);
+  }
+
+  static Future<ProviderCredentialSyncResult> _changeCredentials(
+    List<String> keys, {
     required bool disconnected,
   }) async {
-    final keys = providerCredentialKeys(provider);
     final user = currentUser;
     final signedIn = user != null && _cloudWritesAllowed(user);
     try {
@@ -512,6 +551,22 @@ class OrvixAccountService {
       final value = await _secureStorage.read(key: key);
       if (value != null && value.isNotEmpty) local[key] = value;
     }
+    // AI Sinhala V2 keys join the set only when they can be read here.
+    // Otherwise they are left as they are, in the account and on this
+    // device, like keys this version does not know.
+    final aiKeys = <String>[];
+    try {
+      final ai = await _aiSubtitleCredentials.readAll();
+      aiKeys.addAll(_aiSubtitleCredentials.keys);
+      for (final entry in ai.entries) {
+        if (aiKeys.contains(entry.key) && entry.value.isNotEmpty) {
+          local[entry.key] = entry.value;
+        }
+      }
+    } catch (_) {
+      aiKeys.clear();
+    }
+    final syncKeys = <String>[..._credentialKeys, ...aiKeys];
 
     final remote = Map<String, String>.from(
         await backend.loadCredentials().timeout(credentialRequestTimeout))
@@ -521,10 +576,10 @@ class OrvixAccountService {
     // Credentials this version does not know about stay in the cloud as is.
     final merged = <String, String>{
       for (final entry in remote.entries)
-        if (!_credentialKeys.contains(entry.key)) entry.key: entry.value,
+        if (!syncKeys.contains(entry.key)) entry.key: entry.value,
     };
     final restore = <String, String>{};
-    for (final key in _credentialKeys) {
+    for (final key in syncKeys) {
       final mine = local[key];
       final cloud = remote[key];
       final last = state.synced[key];
@@ -542,10 +597,24 @@ class OrvixAccountService {
       // Otherwise another device removed it: keep it here, do not upload.
     }
 
-    for (final entry in restore.entries) {
-      await _secureStorage.write(key: entry.key, value: entry.value);
+    var aiRestored = false;
+    for (final entry in restore.entries.toList()) {
+      if (_credentialKeys.contains(entry.key)) {
+        await _secureStorage.write(key: entry.key, value: entry.value);
+        continue;
+      }
+      try {
+        await _aiSubtitleCredentials.write(entry.key, entry.value);
+        aiRestored = true;
+      } catch (_) {
+        // Not saved here: no fingerprint is kept, so the next sync retries.
+        restore.remove(entry.key);
+      }
     }
-    if (restore.isNotEmpty) _providerCredentialRevision.value++;
+    if (restore.keys.any(_credentialKeys.contains)) {
+      _providerCredentialRevision.value++;
+    }
+    if (aiRestored) _aiSubtitleCredentialRevision.value++;
 
     final uploaded = <String>{
       for (final entry in merged.entries)
@@ -572,12 +641,19 @@ class OrvixAccountService {
     }
 
     final now = {...local, ...restore};
+    // AI keys left out of this sync keep their earlier bookkeeping.
+    final untouched = _aiSubtitleCredentials.keys
+        .where((key) => !syncKeys.contains(key))
+        .toSet();
     await _writeCredentialSyncState(
       _CredentialSyncState(
         userId: user.id,
         synced: {
+          for (final entry in state.synced.entries)
+            if (untouched.contains(entry.key)) entry.key: entry.value,
           for (final entry in now.entries) entry.key: _fingerprint(entry.value),
         },
+        removed: state.removed.where(untouched.contains).toSet(),
       ),
       userId: user.id,
     );
