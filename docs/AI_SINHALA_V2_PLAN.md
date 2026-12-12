@@ -34,6 +34,9 @@ Approved by the project owner. Change them only with the owner's approval.
     Every legacy AI Sinhala method, field and test is unchanged.
   - It stays off for every user until V2 has been verified on physical
     devices (Phase 6).
+  - It is a device setting. The Orvix account's preference sync never
+    uploads or restores it (Phase 6), so turning V2 on for one device never
+    turns it on for another.
 - Pre-player-wiring restore point: `develop` at `a590974` (Windows CI fix,
   Phases 0 to 2, no player changes). The player hook is the last Phase 3
   commit on its own, so `git revert` of that one commit removes V2 from the
@@ -50,6 +53,15 @@ Approved by the project owner. Change them only with the owner's approval.
   change. Reverting the last one alone stops every route into V2 on
   ExoPlayer and restores the forced-MPV rule and the Windows preflight;
   reverting the screen hook as well removes V2 from ExoPlayer entirely.
+- Pre-Phase-6 restore point: `develop` at `c5938de` (the Phase 5 merge,
+  before the settings UI, account key sync and the Edge Function `v: 2`
+  path). Phase 6 is four commits, each revertible on its own: the Edge
+  Function `v: 2` path and its Deno tests (V1 code moved verbatim into
+  `v1.ts`); account credential sync and LAN QR key pairing; the V2 settings
+  widgets (no app file touched); and the Settings wiring with the legacy
+  copy fix. Reverting the last one alone removes every V2 entry from
+  Settings; the switch keeps its stored value and stays off unless the user
+  turned it on.
 - The legacy engine (`ai_sinhala_subtitle_service.dart` and its player
   wiring) stays in place and working until Phase 7.
 - V2 code must build with Legacy iOS Flutter 3.32.8 / Dart 3.8.1: no Dart 3.9+
@@ -62,6 +74,10 @@ the kill switch: `lib/screens/player_screen.dart`
 (`render/mpv_ai_subtitle_v2.dart`), `lib/screens/android_exo_player_screen.dart`
 (`render/exo_ai_subtitle_v2.dart`, Phase 5) and `lib/screens/details_screen.dart`
 (`v2_engine_preferences.dart` only, to read the switch, Phase 5).
+Phase 6 adds two more, neither of which plays anything:
+`lib/screens/settings_screen.dart` (the V2 entry for the current surface)
+and `lib/services/orvix_account_service.dart` (`secrets/ai_credential_sync.dart`
+for key sync, and `v2_engine_preferences.dart` to keep the switch local).
 Phase 4 added one argument to the MPV call: a closure that describes the
 playing file, which `MpvAiSubtitleV2.attachIfEnabled` calls only after the
 kill switch check.
@@ -164,6 +180,23 @@ Added in Phase 5:
 | `render/clocks/exo_clock.dart` | `ExoClock`: `PlaybackClock` over the native ExoPlayer's 500 ms state reports (`ExoClockSnapshot`, `ExoClockSource`, `ExoPlayerClockSource`); extrapolates at the playback rate while playing and not buffering, at most 750 ms of wall time past a report; freezes on pause, buffering and end; ignores value changes without a new report (cues, tracks); seek detection above 1.5 s; `bind`/`bindPlayer` follow the replacement player of a retried stream |
 | `render/exo_ai_subtitle_v2.dart` | `ExoAiSubtitleV2`: what the ExoPlayer screen creates when the kill switch and AI Sinhala are both on; same gate, media context and `SinhalaSubtitleLayer` as `MpvAiSubtitleV2`, plus `bindPlayer` and `setOffset` |
 
+Added in Phase 6:
+
+| Path | Contents |
+| --- | --- |
+| `secrets/ai_credential_sync.dart` | `AiSubtitleKeySlots` (the KeyVault slots that sync with the Orvix account: Gemini, custom and the cloud OpenAI-compatible presets; the Ollama, LM Studio and llama.cpp presets never sync) and `AiSubtitleCredentialStore` over `KeyVault` |
+| `secrets/lan_key_pairing_server.dart` | `LanKeyPairingServer`: a one-shot LAN page (private IPv4 only) where a phone on the same network enters a provider key for the TV; 6-digit PIN compared in constant time, 2-minute expiry, lock after 5 wrong PINs, 16 KB body limit; the key goes straight to `KeyVault` and is never logged |
+| `ui/shared/ai_subtitle_v2_surface.dart` | `AiSubtitleV2Surface` (phone, desktop, TV), so each surface gets its own widgets |
+| `ui/shared/ai_subtitle_v2_settings_controller.dart` | `AiSubtitleV2SettingsController`: engine switch, provider, endpoint and model, keys (save, remove, account sync, pairing), Test Connection (latency or a fixed, key-free message), tone, startup gate, dual subtitles, signs and lyrics (stored only; the engine does not use them yet), cache size and clear |
+| `ui/phone/ai_subtitle_v2_phone_settings.dart` | Phone entry (switch and settings link) and page |
+| `ui/desktop/ai_subtitle_v2_desktop_settings.dart` | Desktop entry and page, with local endpoints (marked experimental) and a badge that says where the key is stored, including the private-file fallback |
+| `ui/tv/ai_subtitle_v2_tv_settings.dart` | TV entry tiles and a DPAD-only page: account sync, LAN QR pairing with PIN and countdown, no typing with the remote |
+
+Server side (`supabase/functions/translate-subtitle-si/`): `index.ts` routes
+a JSON body with `v: 2` to `v2.ts` and everything else to `v1.ts`, which is
+the previous `index.ts` handler moved verbatim. See that folder's
+`README.md` for the `v: 2` errors, quota and environment.
+
 Test support: `test/fixtures/subtitles/` (golden files),
 `test/ai_subtitles/fakes/` (`ManualTimeSource`, `FakePlaybackClock`).
 
@@ -176,12 +209,16 @@ The server builds the prompt and uses the Orvix key; the client never sends
 a user key. Reply `text/event-stream`: each `data:` is one `<id>|<Sinhala>`
 line; `event: error` carries `{error, status, retryAfterSeconds}`;
 `event: done` may carry `{finishReason}`; `data: [DONE]` ends it. A body
-`{v: 2, probe: true}` is a credentials check. The server side is Phase 6.
+`{v: 2, probe: true}` is a credentials check. The server side is in the
+repository since Phase 6 but is **not deployed**. Its per-user quota calls two
+database functions that no migration creates yet (the proposed SQL is in the
+function's `README.md` and needs owner approval); until they exist, `v: 2`
+fails closed with `quota_unavailable`, and V1 is unaffected.
 
 ## Phases
 
-Phases 0 to 4 are merged. Phase 5's scope is final (below). Phases 6 and 7
-follow from D2 and D8.
+Phases 0 to 5 are merged. Phase 6's scope is final (below). Phase 7 follows
+from D8.
 
 - [x] **Phase 0: foundation.** ZWJ/ZWNJ fix in `SubtitleTextCleanup`; golden
   fixtures; deterministic fakes; legacy parser characterization tests;
@@ -212,7 +249,7 @@ follow from D2 and D8.
   `MediaContext` closure), all behind the kill switch. Not in Phase 4:
   rebuilding the Windows and macOS stream engines with the route, the manual
   sync UI for unverified timing, ExoPlayer, settings UI.
-- [ ] **Phase 5: ExoPlayer integration** (D4; scope final). Restore point
+- [x] **Phase 5: ExoPlayer integration** (D4). Restore point
   `8a5d1ae`. All of it behind the kill switch, which stays off:
   - `ExoClock` and `ExoAiSubtitleV2` (above). No Kotlin change: the native
     player already draws into a Flutter texture and reports its state
@@ -237,8 +274,43 @@ follow from D2 and D8.
   `startGate()` exists but no player waits on it yet), the cloud library's
   own player routing (`library_screen.dart` still forces MPV with AI
   Sinhala), sibling subtitle URLs from the title screen, settings UI.
-- [ ] **Phase 6: Orvix Managed v2.** Additive `v: 2` Edge Function path with
-  per-user quota (D1, D2). V1 behavior unchanged. Physical-device
-  verification before the kill switch default is reconsidered.
+- [ ] **Phase 6: Orvix Managed v2, key provisioning and settings** (D1, D2,
+  D7; scope final). Restore point `c5938de`. The kill switch stays off:
+  - Edge Function: additive `v: 2` path (signed-in users only, per-user
+    daily cue quota, Gemini SSE streamed as `id|si` lines, refund when
+    nothing was sent) with Deno tests for both paths. V1 code is moved
+    verbatim and answers old clients (v0.7.9, v0.7.10-beta.4) exactly as
+    before. Not deployed; no migration applied.
+  - Account credential sync: V2 provider keys join the existing Orvix
+    account credential sync (fingerprints in state, whole set saved,
+    unknown keys kept). The kill switch is excluded from preference sync.
+  - LAN QR key pairing for TV (above).
+  - Settings: one-tap "AI Sinhala Engine V2" switch and a V2 settings page,
+    separate widgets for phone, desktop and TV, next to the unchanged legacy
+    AI Sinhala toggle. The legacy copy no longer says AI Sinhala is limited
+    to Free P2P or uses the user's own Gemini quota: the title screen does
+    not limit it to Free P2P, and the function source translates with the
+    server's key (see `AI_SINHALA_SUBTITLES.md`).
+  Not in Phase 6: deploying the function, the quota migration, the D3
+  startup gate in the players, applying the signs and lyrics settings,
+  flipping the kill switch default.
+
+  Before the kill switch default is reconsidered, verify on physical
+  devices (switch on, then off again, on each):
+  - [ ] Android phone (MPV and ExoPlayer): Settings switch, provider and
+    key, Test Connection, a Free P2P and a debrid title with V2 subtitles,
+    switch off returns to the legacy engine from the next video.
+  - [ ] Android TV: DPAD reaches every V2 control; key from the account;
+    key by LAN QR pairing from a phone (right PIN, wrong PIN lockout,
+    expiry); ExoPlayer Auto with V2 on.
+  - [ ] Windows: keychain storage, local endpoint (Ollama or LM Studio),
+    cache size and clear.
+  - [ ] macOS (unsigned Apple Silicon): the private-file badge appears when
+    the keychain is unavailable, and the key still works.
+  - [ ] Legacy iOS (Flutter 3.32.8): builds and opens Settings.
+  - [ ] A v0.7.9 or v0.7.10-beta.4 client still translates through V1
+    after the function is deployed.
+  - [ ] Orvix Managed v2 after deployment and the approved quota migration:
+    Test Connection, translation, and the daily quota message.
 - [ ] **Phase 7: legacy retirement.** Remove the legacy engine and the kill
   switch, once the owner approves retirement.

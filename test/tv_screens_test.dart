@@ -943,6 +943,8 @@ void main() {
       'tv-settings-language',
       'tv-settings-ai-sinhala',
       'tv-settings-gemini',
+      'tv-settings-ai-v2',
+      'tv-settings-ai-v2-open',
     ]) {
       await _key(tester, LogicalKeyboardKey.arrowDown);
       _expectFocus(tester, find.byKey(ValueKey(key)), key);
