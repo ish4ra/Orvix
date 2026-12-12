@@ -64,6 +64,7 @@ class SourceResult {
     this.videoHash,
     this.bingeGroup,
     this.providerPosition,
+    this.mergedProviders = const <String>[],
   });
 
   final String provider;
@@ -108,6 +109,12 @@ class SourceResult {
   /// Zero-based position of this stream in its provider's own response.
   /// Diagnostics only: it never affects ordering.
   final int? providerPosition;
+
+  /// Every provider that returned this torrent when several providers
+  /// answered with the same info hash and the rows were merged into one
+  /// ([SourceProviderService.mergeTorrentDuplicates]), starting with
+  /// [provider]. Empty for a row that was not merged.
+  final List<String> mergedProviders;
 
   int get qualityRank {
     var rank = switch (quality?.toUpperCase()) {
@@ -877,7 +884,271 @@ class SourceProviderService {
     bool seriesWide = false,
   }) {
     if (pinnedIdentity == null || pinnedIdentity.isEmpty) return false;
-    return sourceIdentity(result, seriesWide: seriesWide) == pinnedIdentity;
+    if (sourceIdentity(result, seriesWide: seriesWide) == pinnedIdentity) {
+      return true;
+    }
+    // A merged row still matches a pin made on any provider's copy of it.
+    for (final provider in result.mergedProviders) {
+      if (provider == result.provider) continue;
+      if (sourceIdentity(
+            _withProvider(result, provider),
+            seriesWide: seriesWide,
+          ) ==
+          pinnedIdentity) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static SourceResult _withProvider(SourceResult result, String provider) =>
+      SourceResult(
+        provider: provider,
+        title: result.title,
+        resource: result.resource,
+        isMagnet: result.isMagnet,
+        sortMode: result.sortMode,
+        quality: result.quality,
+        releaseQuality: result.releaseQuality,
+        preferredGroup: result.preferredGroup,
+        cached: result.cached,
+        seeders: result.seeders,
+        peers: result.peers,
+        sizeBytes: result.sizeBytes,
+        torrentFileIndex: result.torrentFileIndex,
+        fileNameHint: result.fileNameHint,
+        videoHash: result.videoHash,
+        bingeGroup: result.bingeGroup,
+        providerPosition: result.providerPosition,
+        mergedProviders: result.mergedProviders,
+      );
+
+  /// The lower-case BitTorrent info hash of a magnet source, or null for a
+  /// direct link or a magnet without one.
+  static String? infoHashOf(SourceResult result) {
+    if (!result.isMagnet) return null;
+    final hash = RegExp(r'xt=urn:btih:([a-z0-9]+)', caseSensitive: false)
+        .firstMatch(result.resource)
+        ?.group(1)
+        ?.toLowerCase();
+    return hash == null || hash.isEmpty ? null : hash;
+  }
+
+  /// The decoded `tr=` trackers of a magnet, in order, without duplicates.
+  static List<String> magnetTrackers(String magnet) {
+    final out = <String>[];
+    final seen = <String>{};
+    final queryIndex = magnet.indexOf('?');
+    if (queryIndex < 0) return out;
+    for (final part in magnet.substring(queryIndex + 1).split('&')) {
+      final equals = part.indexOf('=');
+      if (equals <= 0 || part.substring(0, equals).toLowerCase() != 'tr') {
+        continue;
+      }
+      final raw = part.substring(equals + 1);
+      String tracker;
+      try {
+        tracker = Uri.decodeQueryComponent(raw).trim();
+      } catch (_) {
+        tracker = raw.trim();
+      }
+      if (tracker.isNotEmpty && seen.add(tracker.toLowerCase())) {
+        out.add(tracker);
+      }
+    }
+    return out;
+  }
+
+  /// Merges torrent rows that several providers (Torrentio, Comet,
+  /// MediaFusion, AIOStreams, custom addons) returned for the same info hash
+  /// and file into one row. Direct links, and anything else without an info
+  /// hash, pass through untouched, as do copies of one torrent that point at
+  /// different files (a season pack's episodes).
+  ///
+  /// The merged row is built on the copy with the best file routing (a
+  /// fileIdx, then a file name) and the richest metadata, carries the
+  /// highest reported seeder and peer counts, every copy's trackers once,
+  /// and lists all providers in [SourceResult.mergedProviders]. It takes the
+  /// position of the first copy, so the input order is otherwise kept.
+  List<SourceResult> mergeTorrentDuplicates(List<SourceResult> results) {
+    // hash -> file index (null when not given) -> input positions.
+    final groups = <String, Map<int?, List<int>>>{};
+    for (var i = 0; i < results.length; i++) {
+      final hash = infoHashOf(results[i]);
+      if (hash == null) continue;
+      groups
+          .putIfAbsent(hash, () => <int?, List<int>>{})
+          .putIfAbsent(results[i].torrentFileIndex, () => <int>[])
+          .add(i);
+    }
+
+    final replacement = <int, SourceResult>{};
+    final dropped = <int>{};
+    for (final byFile in groups.values) {
+      // A copy without a file index belongs to the only file the other
+      // copies name. With several named files it is ambiguous; keep it apart.
+      final named = byFile.keys.whereType<int>().toList();
+      final unnamed = byFile[null];
+      if (unnamed != null && named.length == 1) {
+        byFile.remove(null);
+        byFile[named.single]!
+          ..addAll(unnamed)
+          ..sort();
+      }
+      for (final positions in byFile.values) {
+        if (positions.length < 2) continue;
+        replacement[positions.first] = _mergeSameTorrent(
+          [for (final i in positions) results[i]],
+        );
+        dropped.addAll(positions.skip(1));
+      }
+    }
+    if (replacement.isEmpty) return results;
+
+    return <SourceResult>[
+      for (var i = 0; i < results.length; i++)
+        if (!dropped.contains(i)) replacement[i] ?? results[i],
+    ];
+  }
+
+  /// How good a copy is as the base of a merged row: exact file routing
+  /// first, then how much metadata it carries, then reported seeders.
+  static int _mergeBaseRank(SourceResult r) {
+    final metadata = <bool>[
+      r.quality != null,
+      r.releaseQuality != null,
+      (r.sizeBytes ?? 0) > 0,
+      r.videoHash != null,
+      r.bingeGroup != null,
+      r.seeders != null,
+      r.peers != null,
+    ].where((present) => present).length;
+    return (r.torrentFileIndex != null ? 1 : 0) * 100000000 +
+        (r.fileNameHint?.trim().isNotEmpty == true ? 1 : 0) * 10000000 +
+        metadata * 1000000 +
+        (r.seeders ?? -1).clamp(-1, 999998).toInt() +
+        1;
+  }
+
+  SourceResult _mergeSameTorrent(List<SourceResult> copies) {
+    var base = copies.first;
+    for (final copy in copies.skip(1)) {
+      // Ties keep the earlier copy (the earlier provider), so the result
+      // does not depend on anything but the provider order.
+      if (_mergeBaseRank(copy) > _mergeBaseRank(base)) base = copy;
+    }
+    int? highest(int? Function(SourceResult) field) {
+      int? best;
+      for (final copy in copies) {
+        final value = field(copy);
+        if (value != null && (best == null || value > best)) best = value;
+      }
+      return best;
+    }
+
+    T? firstOf<T>(T? Function(SourceResult) field) {
+      final own = field(base);
+      if (own != null) return own;
+      for (final copy in copies) {
+        final value = field(copy);
+        if (value != null) return value;
+      }
+      return null;
+    }
+
+    final seeders = highest((c) => c.seeders);
+    final peers = highest((c) => c.peers);
+    final quality = firstOf((c) => c.quality);
+    final releaseQuality = firstOf((c) => c.releaseQuality);
+    final cached = copies.any((c) => c.cached);
+    final preferredGroup = copies.any((c) => c.preferredGroup);
+
+    // Trackers: the base copy's first, then each other copy's new ones.
+    final known =
+        magnetTrackers(base.resource).map((t) => t.toLowerCase()).toSet();
+    final extra = <String>[];
+    for (final copy in copies) {
+      if (identical(copy, base)) continue;
+      for (final tracker in magnetTrackers(copy.resource)) {
+        if (known.add(tracker.toLowerCase())) extra.add(tracker);
+      }
+    }
+    final resource = extra.isEmpty
+        ? base.resource
+        : '${base.resource}'
+            '${base.resource.contains('?') ? '&' : '?'}'
+            '${extra.map((t) => 'tr=${Uri.encodeComponent(t)}').join('&')}';
+
+    final providers = <String>[base.provider];
+    for (final copy in copies) {
+      if (!providers.contains(copy.provider)) providers.add(copy.provider);
+    }
+
+    // The first title line shows the stats; rebuild it for the merged values.
+    var title = base.title;
+    final newline = title.indexOf('\n');
+    if (newline >= 0 &&
+        (seeders != base.seeders ||
+            peers != base.peers ||
+            cached != base.cached ||
+            preferredGroup != base.preferredGroup ||
+            quality != base.quality ||
+            releaseQuality != base.releaseQuality)) {
+      title = '${_statsLine(
+        cached: cached,
+        preferredGroup: preferredGroup,
+        releaseQuality: releaseQuality,
+        quality: quality,
+        seeders: seeders,
+        peers: peers,
+        sizeBytes: base.sizeBytes,
+      )}${title.substring(newline)}';
+    }
+
+    return SourceResult(
+      provider: base.provider,
+      title: title,
+      resource: resource,
+      isMagnet: true,
+      sortMode: base.sortMode,
+      quality: quality,
+      releaseQuality: releaseQuality,
+      preferredGroup: preferredGroup,
+      cached: cached,
+      seeders: seeders,
+      peers: peers,
+      // Size, file routing and the video hash are also carried in the
+      // magnet's x-orvix parameters, so they stay the base copy's.
+      sizeBytes: base.sizeBytes,
+      torrentFileIndex: base.torrentFileIndex,
+      fileNameHint: base.fileNameHint,
+      videoHash: base.videoHash,
+      bingeGroup: firstOf((c) => c.bingeGroup),
+      providerPosition: base.providerPosition,
+      mergedProviders: providers.length > 1 ? providers : const <String>[],
+    );
+  }
+
+  String _statsLine({
+    required bool cached,
+    required bool preferredGroup,
+    required String? releaseQuality,
+    required String? quality,
+    required int? seeders,
+    required int? peers,
+    required int? sizeBytes,
+  }) {
+    // Existing source sheet renders two title lines. Put the useful stats
+    // first so they remain visible even when a long release name truncates.
+    return <String>[
+      if (cached) '⚡ Cached',
+      if (preferredGroup) '⭐ Preferred',
+      if (releaseQuality != null) '🎞 $releaseQuality',
+      if (quality != null) '📺 $quality',
+      '👥 ${seeders?.toString() ?? '—'} seeders',
+      if (peers != null) '🔗 $peers peers',
+      '💾 ${_formatSize(sizeBytes) ?? 'size unknown'}',
+    ].join('  •  ');
   }
 
   String _pinPreferenceKey(String targetKey) =>
@@ -1449,14 +1720,16 @@ class SourceProviderService {
 
       providerFailed = outcomes.any((outcome) => outcome.failed);
 
-      final out = <SourceResult>[];
+      final collected = <SourceResult>[];
       final seen = <String>{};
       for (final outcome in outcomes) {
         for (final result in outcome.results) {
           final dedupeKey = '${result.provider}\u0000${result.resource}';
-          if (seen.add(dedupeKey)) out.add(result);
+          if (seen.add(dedupeKey)) collected.add(result);
         }
       }
+      // The same torrent from several providers becomes one row.
+      final out = mergeTorrentDuplicates(collected);
 
       var visible = out;
       if (!includeLowQuality && !showLowQuality) {
@@ -1675,19 +1948,15 @@ class SourceProviderService {
 
         if (resource == null) continue;
 
-        // Existing source sheet renders two title lines. Put the useful stats
-        // first so they remain visible even when a long release name truncates.
-        final statParts = <String>[
-          if (cached) '⚡ Cached',
-          if (preferredGroup) '⭐ Preferred',
-          if (releaseQuality != null) '🎞 $releaseQuality',
-          if (quality != null) '📺 $quality',
-          '👥 ${seeders?.toString() ?? '—'} seeders',
-          if (peers != null) '🔗 $peers peers',
-          '💾 ${_formatSize(sizeBytes) ?? 'size unknown'}',
-        ];
-        final displayTitle =
-            '${statParts.join('  •  ')}\n${_compactTitle(rawTitle)}';
+        final displayTitle = '${_statsLine(
+          cached: cached,
+          preferredGroup: preferredGroup,
+          releaseQuality: releaseQuality,
+          quality: quality,
+          seeders: seeders,
+          peers: peers,
+          sizeBytes: sizeBytes,
+        )}\n${_compactTitle(rawTitle)}';
 
         out.add(
           SourceResult(
