@@ -24,9 +24,20 @@ Approved by the project owner. Change them only with the owner's approval.
 - Every phase is a small PR off `develop` that can be reverted on its own.
   It must not edit unrelated runtime code.
 - The kill switch `orvix_ai_sub_engine_v2_v1` defaults to **OFF**. With it off,
-  users run the legacy engine unchanged. It does not exist in code yet: it
-  arrives with the first PR that gives V2 a runtime entry point, and nothing
-  in V2 may run before then.
+  users run the legacy engine unchanged. It was added in Phase 3
+  (`lib/ai_subtitles/v2_engine_preferences.dart`), together with V2's first
+  runtime entry point. Its contract:
+  - Reading it never writes it. Anything but an explicit `true`, including
+    unreadable preferences, means off.
+  - While it is off, the MPV player creates nothing from `lib/ai_subtitles/`:
+    no controller, clock or layer, and no provider, key or cache access.
+    Every legacy AI Sinhala method, field and test is unchanged.
+  - It stays off for every user until V2 has been verified on physical
+    devices (Phase 6).
+- Pre-player-wiring restore point: `develop` at `a590974` (Windows CI fix,
+  Phases 0 to 2, no player changes). The player hook is the last Phase 3
+  commit on its own, so `git revert` of that one commit removes V2 from the
+  player without touching `lib/ai_subtitles/`.
 - The legacy engine (`ai_sinhala_subtitle_service.dart` and its player
   wiring) stays in place and working until Phase 7.
 - V2 code must build with Legacy iOS Flutter 3.32.8 / Dart 3.8.1: no Dart 3.9+
@@ -34,7 +45,8 @@ Approved by the project owner. Change them only with the owner's approval.
 
 ## Module map (`lib/ai_subtitles/`)
 
-Nothing outside `lib/ai_subtitles/` and `test/` imports these modules yet.
+Outside `lib/ai_subtitles/` and `test/`, only `lib/screens/player_screen.dart`
+imports them (`render/mpv_ai_subtitle_v2.dart`), behind the kill switch.
 
 Present after Phase 1 (pure Dart):
 
@@ -76,9 +88,20 @@ Added in Phase 2:
 | `translate/providers/orvix_managed_provider.dart` | client side of the `v: 2` Edge Function contract (below) |
 | `secrets/key_vault.dart` | `KeyVault`: `flutter_secure_storage` with read-back check, `0600` private-file fallback (D7), `KeyStorageBackend` |
 
-Still to come: `align/` (D5 anchor alignment), the translation scheduler
-that drives the store, providers, validator and governor, `render/`
-(`SinhalaSubtitleLayer`, D4) and an engine facade behind the kill switch.
+Added in Phase 3:
+
+| Path | Contents |
+| --- | --- |
+| `schedule/session_state.dart` | `AiSubtitleSessionPhase` (`idle`, `acquiring`, `ready`, `catchingUp`, `degraded`, `stopped`), immutable `AiSubtitleSessionSnapshot`, `AiSubtitleMetrics` (local JSONL events T0–T5 plus `degraded`; every record redacted, and only numbers, booleans and identifier-like strings are written, so no key or cue text can be logged) |
+| `schedule/translation_scheduler.dart` | `TranslationScheduler`: EDF over `d_i = (start_i - playhead) / speed`; batch size from `CapacityEstimator` so `estLatency(B) <= d_first - 2 s`, clamped to `[6, maxBatch]` (6–10 when `d_first < 4 s`); 10 min lookahead plus 30 s look-behind, whole title above 3x capacity; 250 ms seek debounce, then batches with no cue within 2 min of the playhead are cancelled and the rest adopted; `(sessionGen, timelineGen)` check on every emission; each validated item committed at once (memory, journal, glossary); missing or rejected items retried up to 3 attempts, the last in a batch of at most 2 in JSON; JSON for the session after 2 malformed line replies; refusals bisected to one cue, retried once with a faithful-fiction note, then left in English; D3 soft gate (3 s) and hard gate (30 s ahead and capacity >= 1.2x); `degraded` on `auth`, `dailyQuota`, `config` (halted) and `offline` (recovers), cached cues stay on screen |
+| `v2_engine_preferences.dart` | the kill switch and the V2 settings: `orvix_ai_sub_v2_provider_v1`, `_model_v1`, `_endpoint_v1`, `_tone_v1`, `_hard_gate_v1`, `_dual_sub_v1`, `_cache_budget_mb_v1` (separate from the legacy keys) |
+| `render/clocks/media_kit_clock.dart` | `MediaKitClock`: `PlaybackClock` over the MPV player's position, rate, playing and completed streams, interpolated between reports (capped at 1 s), seek detection above 1.5 s |
+| `render/sinhala_subtitle_layer.dart` | `SinhalaSubtitleLayer` (D4): ticker-driven, rebuilds only on change, `RepaintBoundary` + `IgnorePointer` + `ExcludeFocus`; `OrvixSubtitle` font, ZWJ conjuncts untouched, italics, top placement, stacked overlaps, user offset, dimmed English while catching up, dual subtitles, auto-hiding status chip with fixed copy per state and `ErrorClass` |
+| `ai_subtitle_controller.dart` | `AiSubtitleController`: `attachClock`, `startSession`, `setTranscript` (the entry point for Phase 4 sources), `setUserOffset`, `stop`, `dispose` |
+| `render/mpv_ai_subtitle_v2.dart` | `MpvAiSubtitleV2`: what the MPV player screen creates when the kill switch and AI Sinhala are both on |
+
+Still to come: transcript sources and `align/` (D5 anchor alignment,
+`TimingTrust` assignment), which feed `setTranscript`; the ExoPlayer clock.
 
 Test support: `test/fixtures/subtitles/` (golden files),
 `test/ai_subtitles/fakes/` (`ManualTimeSource`, `FakePlaybackClock`).
@@ -96,16 +119,15 @@ line; `event: error` carries `{error, status, retryAfterSeconds}`;
 
 ## Phases
 
-Phases 0 and 1 are merged. Phase 2's scope is final (below). Phases 4 to 7
-follow from D2, D4 and D8. The scope of Phase 3 is **provisional** and must be
-confirmed before it starts.
+Phases 0 to 2 are merged. Phase 3's scope is final (below). Phases 4 to 7
+follow from D2, D4 and D8.
 
 - [x] **Phase 0: foundation.** ZWJ/ZWNJ fix in `SubtitleTextCleanup`; golden
   fixtures; deterministic fakes; legacy parser characterization tests;
   corrected legacy docs; this plan.
 - [x] **Phase 1: core models and parsers.** `lib/ai_subtitles/core` and
   `lib/ai_subtitles/parse`, with unit tests. Not used at runtime.
-- [ ] **Phase 2: store, translation contract and providers** (scope final).
+- [x] **Phase 2: store, translation contract and providers**.
   `store/` (JSONL translation memory, source cache, LRU index),
   `translate/` (prompt contract, line and JSON protocols, validator, error
   taxonomy, rate governor, glossary, redactor, the three D6 provider
@@ -113,14 +135,24 @@ confirmed before it starts.
   the D7 keychain probe and private-file fallback). Unit tests only; no
   runtime wiring. Not in Phase 2: the batch scheduler, TV key provisioning
   (account sync, LAN QR pairing) and the Edge Function side of Managed v2.
-- [ ] **Phase 3 (provisional): source acquisition, alignment and
-  scheduling.** Transcript sources, D5 anchor alignment, `TimingTrust`
-  assignment, and the translation scheduler over the Phase 2 modules.
-- [ ] **Phase 4: stream-server progressive route** (D8).
-- [ ] **Phase 5: player integration.** `SinhalaSubtitleLayer` and
-  `PlaybackClock` adapters for MPV and ExoPlayer, D3 soft gate, kill switch
-  added (default OFF), forced MPV rule lifted only while V2 is active (D4).
+- [ ] **Phase 3: scheduler, renderer and MPV hook** (scope final). The EDF
+  translation scheduler with session state and metrics; `MediaKitClock`,
+  `SinhalaSubtitleLayer` and `AiSubtitleController`; the kill switch
+  `orvix_ai_sub_engine_v2_v1` (default OFF); and a minimal hook in
+  `player_screen.dart` that, only with the switch and AI Sinhala on, mounts
+  the layer over MPV and disposes it on close, on choosing another subtitle
+  track, on turning subtitles off and on turning AI Sinhala off. No
+  transcript source feeds it yet, so with the switch on it shows only the
+  status chip while the legacy engine keeps producing subtitles. Not in
+  Phase 3: transcript sources, alignment, ExoPlayer, settings UI.
+- [ ] **Phase 4: sources and stream-server progressive route** (D5, D8).
+  Transcript sources, D5 anchor alignment and `TimingTrust` assignment,
+  feeding `AiSubtitleController.setTranscript`.
+- [ ] **Phase 5: ExoPlayer and gate wiring.** `PlaybackClock` adapter for
+  ExoPlayer on the same `SinhalaSubtitleLayer`, D3 gate in the player
+  startup, forced MPV rule lifted only while V2 is active (D4).
 - [ ] **Phase 6: Orvix Managed v2.** Additive `v: 2` Edge Function path with
-  per-user quota (D1, D2). V1 behavior unchanged.
+  per-user quota (D1, D2). V1 behavior unchanged. Physical-device
+  verification before the kill switch default is reconsidered.
 - [ ] **Phase 7: legacy retirement.** Remove the legacy engine and the kill
   switch, once the owner approves retirement.

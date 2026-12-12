@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../ai_subtitles/render/mpv_ai_subtitle_v2.dart';
 import '../models/media_item.dart';
 import '../services/ai_audio_stt_service.dart';
 import '../services/ai_sinhala_preferences_service.dart';
@@ -174,6 +175,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _windowsAiTextOnlyHeld = false;
   bool _aiSubtitleUnavailable = false;
   bool _aiPreferenceEnabled = false;
+  // AI Sinhala V2, behind the kill switch orvix_ai_sub_engine_v2_v1
+  // (default off). Null unless the switch and AI Sinhala are both on; the
+  // legacy engine above is unchanged either way.
+  MpvAiSubtitleV2? _aiV2;
+  int _aiV2Gen = 0;
   String _aiPreflightMessage = '';
   bool _timingTrackSelected = false;
   bool _timingTrackIsText = false;
@@ -883,6 +889,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           widget.playback.player.stream.subtitle.listen(_onEmbeddedSubtitleCue);
       unawaited(_loadManualSync());
     }
+    unawaited(_attachAiV2IfEnabled());
     _open();
     _scheduleHide();
     _saveTimer =
@@ -2566,10 +2573,42 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return _prepareAiSinhalaBeforePlayback();
   }
 
+  Future<void> _attachAiV2IfEnabled() async {
+    if (!widget.allowAiSinhala || _closing || _aiV2 != null) return;
+    final gen = ++_aiV2Gen;
+    final v2 = await MpvAiSubtitleV2.attachIfEnabled(
+      player: widget.playback.player,
+      aiSinhalaEnabled: AiSinhalaPreferencesService.isEnabled,
+      title: widget.title,
+      item: widget.item,
+      episode: widget.episode,
+    );
+    if (v2 == null) return;
+    if (!mounted || _closing || gen != _aiV2Gen || _aiV2 != null) {
+      unawaited(v2.dispose());
+      return;
+    }
+    setState(() => _aiV2 = v2);
+  }
+
+  void _detachAiV2() {
+    _aiV2Gen++;
+    final v2 = _aiV2;
+    if (v2 == null) return;
+    _aiV2 = null;
+    if (mounted && !_closing) setState(() {});
+    unawaited(v2.dispose());
+  }
+
   Future<void> _setAiSinhalaEnabledFromPlayer(bool enabled) async {
     await AiSinhalaPreferencesService.setEnabled(enabled);
     if (!mounted || _closing) return;
     setState(() => _aiPreferenceEnabled = enabled);
+    if (enabled) {
+      unawaited(_attachAiV2IfEnabled());
+    } else {
+      _detachAiV2();
+    }
 
     if (!enabled) {
       await _removeAudioAiNativeTrack();
@@ -3231,6 +3270,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _activateNativeSubtitle(mk.SubtitleTrack track) async {
+    _detachAiV2();
     _subtitleChoiceOverridden = true;
     _nativeSubtitleClockTimer?.cancel();
     _liveCueClearTimer?.cancel();
@@ -3254,6 +3294,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _disableSubtitles() async {
+    _detachAiV2();
     _subtitleChoiceOverridden = true;
     _nativeSubtitleClockTimer?.cancel();
     _timingTrackSelected = false;
@@ -5696,6 +5737,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _closing = true;
+    _detachAiV2();
     _watchParty?.detach();
     _watchParty = null;
     _hideTimer?.cancel();
@@ -5862,6 +5904,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     !_audioAiNativeAttached &&
                     _aiDisplaySubtitle.isNotEmpty)
                   _aiSubtitleOverlay(),
+                if (_error == null && _aiV2 != null)
+                  _aiV2!.buildLayer(
+                    bottomPadding:
+                        _controlsVisible && _subtitleBottomOffset < 110
+                            ? 110
+                            : _subtitleBottomOffset,
+                    fontSize: _effectiveSubtitleFontSize(context),
+                  ),
                 AnimatedOpacity(
                   opacity: _controlsVisible ? 1 : 0,
                   duration: const Duration(milliseconds: 180),
