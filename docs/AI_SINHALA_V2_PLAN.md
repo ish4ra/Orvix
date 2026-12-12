@@ -43,6 +43,13 @@ Approved by the project owner. Change them only with the owner's approval.
   own: alignment and the source resolver; the extraction backends; the
   stream-server patch-script route; and the controller and player wiring.
   Reverting the last one leaves Phase 4's code unused at runtime.
+- Pre-ExoPlayer restore point: `develop` at `8a5d1ae` (the Phase 4 merge,
+  before any ExoPlayer or routing change). Phase 5 is three commits, each
+  revertible on its own: `ExoClock` and `ExoAiSubtitleV2` (no app file
+  touched); the ExoPlayer screen hook; and the routing and title-screen
+  change. Reverting the last one alone stops every route into V2 on
+  ExoPlayer and restores the forced-MPV rule and the Windows preflight;
+  reverting the screen hook as well removes V2 from ExoPlayer entirely.
 - The legacy engine (`ai_sinhala_subtitle_service.dart` and its player
   wiring) stays in place and working until Phase 7.
 - V2 code must build with Legacy iOS Flutter 3.32.8 / Dart 3.8.1: no Dart 3.9+
@@ -50,11 +57,14 @@ Approved by the project owner. Change them only with the owner's approval.
 
 ## Module map (`lib/ai_subtitles/`)
 
-Outside `lib/ai_subtitles/` and `test/`, only `lib/screens/player_screen.dart`
-imports them (`render/mpv_ai_subtitle_v2.dart`), behind the kill switch.
-Phase 4 added one argument to that call: a closure that describes the playing
-file, which `MpvAiSubtitleV2.attachIfEnabled` calls only after the kill switch
-check.
+Outside `lib/ai_subtitles/` and `test/`, three files import them, all behind
+the kill switch: `lib/screens/player_screen.dart`
+(`render/mpv_ai_subtitle_v2.dart`), `lib/screens/android_exo_player_screen.dart`
+(`render/exo_ai_subtitle_v2.dart`, Phase 5) and `lib/screens/details_screen.dart`
+(`v2_engine_preferences.dart` only, to read the switch, Phase 5).
+Phase 4 added one argument to the MPV call: a closure that describes the
+playing file, which `MpvAiSubtitleV2.attachIfEnabled` calls only after the
+kill switch check.
 
 Present after Phase 1 (pure Dart):
 
@@ -147,7 +157,12 @@ Known limit: the Legacy iOS FFmpegKit stub has neither `executeAsync` nor
 cancel stops reading the window and deletes its file instead of killing FFmpeg.
 It is never used on iOS.
 
-Still to come: the ExoPlayer clock.
+Added in Phase 5:
+
+| Path | Contents |
+| --- | --- |
+| `render/clocks/exo_clock.dart` | `ExoClock`: `PlaybackClock` over the native ExoPlayer's 500 ms state reports (`ExoClockSnapshot`, `ExoClockSource`, `ExoPlayerClockSource`); extrapolates at the playback rate while playing and not buffering, at most 750 ms of wall time past a report; freezes on pause, buffering and end; ignores value changes without a new report (cues, tracks); seek detection above 1.5 s; `bind`/`bindPlayer` follow the replacement player of a retried stream |
+| `render/exo_ai_subtitle_v2.dart` | `ExoAiSubtitleV2`: what the ExoPlayer screen creates when the kill switch and AI Sinhala are both on; same gate, media context and `SinhalaSubtitleLayer` as `MpvAiSubtitleV2`, plus `bindPlayer` and `setOffset` |
 
 Test support: `test/fixtures/subtitles/` (golden files),
 `test/ai_subtitles/fakes/` (`ManualTimeSource`, `FakePlaybackClock`).
@@ -165,8 +180,8 @@ line; `event: error` carries `{error, status, retryAfterSeconds}`;
 
 ## Phases
 
-Phases 0 to 3 are merged. Phase 4's scope is final (below). Phases 5 to 7
-follow from D2, D4 and D8.
+Phases 0 to 4 are merged. Phase 5's scope is final (below). Phases 6 and 7
+follow from D2 and D8.
 
 - [x] **Phase 0: foundation.** ZWJ/ZWNJ fix in `SubtitleTextCleanup`; golden
   fixtures; deterministic fakes; legacy parser characterization tests;
@@ -191,16 +206,37 @@ follow from D2, D4 and D8.
   transcript source feeds it yet, so with the switch on it shows only the
   status chip while the legacy engine keeps producing subtitles. Not in
   Phase 3: transcript sources, alignment, ExoPlayer, settings UI.
-- [ ] **Phase 4: sources and stream-server progressive route** (D5, D8;
-  scope final). Restore point `a8034c5`. The `acquire/` modules above; the
+- [x] **Phase 4: sources and stream-server progressive route** (D5, D8). Restore point `a8034c5`. The `acquire/` modules above; the
   additive progressive route in the stream-server patch script; the
   controller wiring; and one additive argument in `player_screen.dart` (the
   `MediaContext` closure), all behind the kill switch. Not in Phase 4:
   rebuilding the Windows and macOS stream engines with the route, the manual
   sync UI for unverified timing, ExoPlayer, settings UI.
-- [ ] **Phase 5: ExoPlayer and gate wiring.** `PlaybackClock` adapter for
-  ExoPlayer on the same `SinhalaSubtitleLayer`, D3 gate in the player
-  startup, forced MPV rule lifted only while V2 is active (D4).
+- [ ] **Phase 5: ExoPlayer integration** (D4; scope final). Restore point
+  `8a5d1ae`. All of it behind the kill switch, which stays off:
+  - `ExoClock` and `ExoAiSubtitleV2` (above). No Kotlin change: the native
+    player already draws into a Flutter texture and reports its state
+    every 500 ms.
+  - `AndroidExoPlayerScreen` takes `allowAiSinhalaV2` (default false) and
+    `aiSourceUrl`. Only with it, the switch and AI Sinhala on does the screen
+    create `ExoAiSubtitleV2`. The V2 layer then takes the place of the
+    player's own subtitles (dual subtitles are drawn by the V2 layer), the
+    subtitle delay is forwarded, and the engine is disposed on close.
+    Picking an embedded track, a subtitle file, an OpenSubtitles result or
+    Off removes V2 and restores the native subtitles; the subtitle menu then
+    offers AI Sinhala again. Automatic subtitle selection is skipped while V2
+    shows subtitles.
+  - `PlayerEngineRouter.choose` takes `aiSinhalaV2Enabled` (default false).
+    With AI Sinhala on and V2 off, MPV is forced as before; with both on,
+    the product's own choice applies (Android TV Auto stays on ExoPlayer).
+  - The title screen reads the switch only when AI Sinhala is on, passes it
+    to the router and to the ExoPlayer screen (also on the MPV -> ExoPlayer
+    fallback, which V2 allows with AI Sinhala on), and skips the legacy
+    blocking Windows preflight while V2 is on.
+  Not in Phase 5: the D3 startup gate in either player (the controller's
+  `startGate()` exists but no player waits on it yet), the cloud library's
+  own player routing (`library_screen.dart` still forces MPV with AI
+  Sinhala), sibling subtitle URLs from the title screen, settings UI.
 - [ ] **Phase 6: Orvix Managed v2.** Additive `v: 2` Edge Function path with
   per-user quota (D1, D2). V1 behavior unchanged. Physical-device
   verification before the kill switch default is reconsidered.

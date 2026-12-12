@@ -5,7 +5,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../ai_subtitles/render/exo_ai_subtitle_v2.dart';
 import '../models/media_item.dart';
+import '../services/ai_sinhala_preferences_service.dart';
 import '../services/exo_playback_diagnostics.dart';
 import '../services/exo_player_preferences_service.dart';
 import '../services/external_subtitle_track.dart';
@@ -132,6 +134,8 @@ class AndroidExoPlayerScreen extends StatefulWidget {
     this.releaseHint,
     this.expectedSizeBytes,
     this.expectedVideoHash,
+    this.allowAiSinhalaV2 = false,
+    this.aiSourceUrl,
   });
 
   /// Answers whether the local torrent engine is alive. Tests replace it.
@@ -197,6 +201,16 @@ class AndroidExoPlayerScreen extends StatefulWidget {
   final String? releaseHint;
   final int? expectedSizeBytes;
   final String? expectedVideoHash;
+
+  /// AI Sinhala V2 may run over this player. Only the title screen sets it,
+  /// and only when the V2 kill switch `orvix_ai_sub_engine_v2_v1` (default
+  /// off) and AI Sinhala are both on; the screen checks both again before
+  /// it creates anything. False (the default) leaves the player unchanged.
+  final bool allowAiSinhalaV2;
+
+  /// The provider URL behind a local proxy, for AI Sinhala V2's transcript
+  /// sources.
+  final String? aiSourceUrl;
 
   @override
   State<AndroidExoPlayerScreen> createState() => _AndroidExoPlayerScreenState();
@@ -289,6 +303,15 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   SkipSegment? _activeSkipSegment;
   bool _skipDismissed = false;
 
+  // AI Sinhala V2, behind the kill switch orvix_ai_sub_engine_v2_v1
+  // (default off). Null unless widget.allowAiSinhalaV2, the switch and AI
+  // Sinhala are all on; while null the player is exactly as before.
+  ExoAiSubtitleV2? _aiV2;
+  int _aiV2Gen = 0;
+  // V2 attached once in this session, so the subtitle menu offers it again
+  // after the user picked another track.
+  bool _aiV2Offered = false;
+
   bool get _tv => PlatformProfile.isAndroidTv;
   Duration get _seekStep => Duration(seconds: _seekStepSeconds);
 
@@ -304,6 +327,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         PlayerOrientationController(isTv: _tv);
     unawaited(_start());
     unawaited(_loadSkipSegments());
+    if (widget.allowAiSinhalaV2) unawaited(_attachAiV2IfEnabled());
   }
 
   bool _fullscreenRequested = false;
@@ -398,6 +422,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       _log.add(event['kind']?.toString() ?? 'diag', event);
     };
     _controller = controller;
+    _aiV2?.bindPlayer(controller);
     controller.addListener(_onValue);
     _log.add('open', {
       'attempt': _attempts,
@@ -708,7 +733,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   /// subtitles off keeps them off.
   Future<void> _autoSelectSubtitle() async {
     if (!mounted || _closing || _userChoseSubtitle || _subtitlesOff) return;
-    if (_external != null) return;
+    if (_external != null || _aiV2 != null) return;
     final text = _value.textTracks;
     if (text.any((track) => track.selected)) return;
     final wanted = OnlineSubtitleService.normalizeLanguage(
@@ -767,6 +792,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     bool userChoice = true,
   }) async {
     if (userChoice) {
+      _detachAiV2();
       _userChoseSubtitle = true;
       _rememberSubtitleChoice(enabled: true, language: track.language);
     }
@@ -784,6 +810,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   }
 
   Future<void> _subtitlesOffNow() async {
+    _detachAiV2();
     _userChoseSubtitle = true;
     _rememberSubtitleChoice(enabled: false);
     setState(() {
@@ -805,6 +832,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       return;
     }
     if (userChoice) {
+      _detachAiV2();
       _userChoseSubtitle = true;
       _rememberSubtitleChoice(enabled: true, language: track.language);
     }
@@ -872,7 +900,71 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
             ? -limit
             : next;
     setState(() => _subtitleOffset = clamped);
+    _aiV2?.setOffset(clamped);
     await _controller?.setSubtitleOffset(clamped);
+  }
+
+  /// Creates AI Sinhala V2 over this player when the kill switch and AI
+  /// Sinhala are both on (see [ExoAiSubtitleV2.attachIfEnabled]).
+  Future<void> _attachAiV2IfEnabled() async {
+    if (!widget.allowAiSinhalaV2 || _closing || _aiV2 != null) return;
+    final gen = ++_aiV2Gen;
+    final v2 = await ExoAiSubtitleV2.attachIfEnabled(
+      player: _controller,
+      aiSinhalaEnabled: AiSinhalaPreferencesService.isEnabled,
+      title: widget.title,
+      item: widget.item,
+      episode: widget.episode,
+      userOffset: _subtitleOffset,
+      // Only called once the V2 kill switch is on (see attachIfEnabled).
+      mediaContext: () => ExoAiSubtitleV2.mediaContextFor(
+        url: widget.url,
+        aiSourceUrl: widget.aiSourceUrl,
+        title: widget.title,
+        item: widget.item,
+        episode: widget.episode,
+        releaseHint: widget.releaseHint,
+        initialPlayhead: _value.position,
+      ),
+    );
+    if (v2 == null) return;
+    if (!mounted || _closing || gen != _aiV2Gen || _aiV2 != null) {
+      unawaited(v2.dispose());
+      return;
+    }
+    // The native player may have been created (or replaced) meanwhile.
+    v2.bindPlayer(_controller);
+    v2.setOffset(_subtitleOffset);
+    _log.add('aiV2', {'state': 'attached'});
+    setState(() {
+      _aiV2 = v2;
+      _aiV2Offered = true;
+    });
+  }
+
+  /// Removes AI Sinhala V2; the player's own subtitles show again.
+  void _detachAiV2() {
+    _aiV2Gen++;
+    final v2 = _aiV2;
+    if (v2 == null) return;
+    _aiV2 = null;
+    if (mounted && !_closing) setState(() {});
+    unawaited(v2.dispose());
+  }
+
+  /// The subtitle menu's "AI Sinhala" choice, after another track was
+  /// picked in this session.
+  Future<void> _selectAiV2() async {
+    _closePanel();
+    if (_aiV2 != null) return;
+    _userChoseSubtitle = true;
+    setState(() {
+      _external = null;
+      _subtitlesOff = false;
+    });
+    _syncExternalSubtitleTimer();
+    await _attachAiV2IfEnabled();
+    if (mounted && _aiV2 != null) _showNotice('Subtitles: AI Sinhala');
   }
 
   Future<void> _updateStyle(ExoSubtitleStyle next) async {
@@ -1299,6 +1391,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     // Before the pause below, so it is not read as the host pausing.
     _watchParty?.detach();
     _watchParty = null;
+    _detachAiV2();
     _hideTimer?.cancel();
     _saveTimer?.cancel();
     _slowTimer?.cancel();
@@ -1358,6 +1451,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     _closing = true;
     _watchParty?.detach();
     _watchParty = null;
+    _detachAiV2();
     _hideTimer?.cancel();
     _saveTimer?.cancel();
     _slowTimer?.cancel();
@@ -1485,7 +1579,20 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
               children: [
                 const ColoredBox(color: Colors.black),
                 if (value.textureId != null) _video(value),
-                _subtitleLayer(value),
+                // With AI Sinhala V2 on, its layer replaces the player's own
+                // subtitles so English and Sinhala never overlap; dual
+                // subtitles are drawn by the V2 layer itself.
+                if (_aiV2 == null)
+                  _subtitleLayer(value)
+                else if (_error == null)
+                  _aiV2!.buildLayer(
+                    bottomPadding: _style.bottomOffset +
+                        (_controlsVisible && _started &&
+                                _panel == _ExoPanel.none
+                            ? (_tv ? 210.0 : 132.0)
+                            : 0.0),
+                    fontSize: _style.fontSize * (_tv ? 1.0 : .82),
+                  ),
                 if (showLoading)
                   PlayerLoadingOverlay(
                     item: widget.item,
@@ -2360,7 +2467,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   List<Widget> _subtitleItems() {
     final tracks = _value.textTracks;
-    final embeddedSelected = !_subtitlesOff && _external == null;
+    final embeddedSelected =
+        !_subtitlesOff && _external == null && _aiV2 == null;
     final imageSelected = embeddedSelected &&
         tracks.any((track) => track.selected && track.isBitmapSubtitle);
     return [
@@ -2370,6 +2478,14 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         selected: _subtitlesOff,
         onPressed: () => unawaited(_subtitlesOffNow()),
       ),
+      if (_aiV2Offered)
+        _PanelTile(
+          icon: Icons.translate_rounded,
+          title: 'AI Sinhala',
+          subtitle: 'Translated live from English',
+          selected: _aiV2 != null,
+          onPressed: () => unawaited(_selectAiV2()),
+        ),
       if (tracks.isNotEmpty) const _PanelHeader('In this video'),
       for (final track in tracks)
         _PanelTile(
