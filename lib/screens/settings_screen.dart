@@ -2,6 +2,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../ai_subtitles/ui/desktop/ai_subtitle_v2_desktop_settings.dart';
+import '../ai_subtitles/ui/phone/ai_subtitle_v2_phone_settings.dart';
+import '../ai_subtitles/ui/shared/ai_subtitle_v2_surface.dart';
+import '../ai_subtitles/ui/tv/ai_subtitle_v2_tv_settings.dart';
 import '../services/ai_sinhala_preferences_service.dart';
 import '../services/ai_sinhala_subtitle_service.dart';
 import '../services/ai_translation_credentials_service.dart';
@@ -115,7 +119,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'AI Sinhala uses your own Gemini quota. The key is stored in this device’s secure storage and is only sent to the Orvix translation endpoint for Gemini requests.',
+                  'The current AI Sinhala engine needs a Gemini API key on this device before it starts. The key is stored in this device’s secure storage and is sent only to the Orvix translation endpoint, with each translation request.',
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -316,8 +320,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'AI Sinhala subtitles',
                     badge: 'BETA',
                     subtitle: AiSinhalaSubtitleService.canTranslate
-                        ? 'Currently available for Free P2P playback only. A Gemini API key is required and uses your own Gemini quota.'
-                        : 'Sign in to your Orvix account first. AI Sinhala is currently limited to Free P2P playback.',
+                        ? 'Translates English subtitles to Sinhala while a title plays in MPV. Needs a Gemini API key on this device.'
+                        : 'Sign in to your Orvix account first.',
                     toggle: _aiSinhala ?? false,
                     enabled: _aiSinhala != null,
                     onPressed: () => _setAiSinhala(!(_aiSinhala ?? false)),
@@ -331,6 +335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     value: _hasGeminiKey ? 'Configured' : 'Not set',
                     onPressed: _manageTvGeminiKey,
                   ),
+                  const AiSubtitleV2TvEntry(),
                 ]),
                 _tvSection('Built-in addon stack', const [
                   TvInfoCard(
@@ -537,8 +542,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       AiSinhalaSubtitleService.canTranslate
-                          ? 'BETA • Currently available for Free P2P playback only. A Gemini API key is required and uses your own Gemini quota. Debrid/cloud playback continues normally with native/English subtitles.'
-                          : 'BETA • Sign in to your Orvix account first. AI Sinhala is currently limited to Free P2P playback; debrid/cloud sources continue with normal subtitles.',
+                          ? 'BETA • Translates English subtitles to Sinhala while a title plays in MPV. Needs a Gemini API key on this device.'
+                          : 'BETA • Sign in to your Orvix account first.',
                       style: const TextStyle(height: 1.45),
                     ),
                   ),
@@ -566,7 +571,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           Text(
                             _hasGeminiKey
                                 ? 'Configured on this device'
-                                : 'Required for AI Sinhala. Uses your own Gemini quota.',
+                                : 'Required for AI Sinhala. Sent with each translation request.',
                             style: const TextStyle(
                               color: Color(0xFF9CA99E),
                               fontSize: 12.5,
@@ -594,6 +599,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 style: TextStyle(
                     fontSize: 12.5, height: 1.5, color: Color(0xFF9CA99E)),
               ),
+              const SizedBox(height: 12),
+              AiSubtitleV2Surface.current == AiSubtitleV2Surface.phone
+                  ? const AiSubtitleV2PhoneEntry()
+                  : const AiSubtitleV2DesktopEntry(),
               const SizedBox(height: 22),
               Container(
                 padding: const EdgeInsets.all(18),
