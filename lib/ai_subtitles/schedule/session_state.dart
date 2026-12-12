@@ -46,6 +46,8 @@ class AiSubtitleSessionSnapshot {
     this.isUsingFallbackEnglish = false,
     this.activeProviderKind,
     this.activeStorageBackend,
+    this.bitmapTrackDetected = false,
+    this.acquisitionExhausted = false,
   });
 
   static const AiSubtitleSessionSnapshot initial = AiSubtitleSessionSnapshot();
@@ -78,6 +80,13 @@ class AiSubtitleSessionSnapshot {
 
   final ProviderKind? activeProviderKind;
 
+  /// The video's own subtitle track is a picture format (PGS, VobSub, DVB),
+  /// so an online English transcript is used instead.
+  final bool bitmapTrackDetected;
+
+  /// Every transcript source finished without an English transcript.
+  final bool acquisitionExhausted;
+
   /// Where the active provider's key is stored, when it needs one.
   final KeyStorageBackend? activeStorageBackend;
 
@@ -88,6 +97,10 @@ class AiSubtitleSessionSnapshot {
   bool get isActive =>
       phase != AiSubtitleSessionPhase.idle &&
       phase != AiSubtitleSessionPhase.stopped;
+
+  /// The transcript's timing could not be verified (D5): the user may need
+  /// the manual Sync control.
+  bool get needsManualSync => isActive && timingTrust == TimingTrust.unverified;
 
   AiSubtitleSessionSnapshot copyWith({
     AiSubtitleSessionPhase? phase,
@@ -102,6 +115,8 @@ class AiSubtitleSessionSnapshot {
     bool? isUsingFallbackEnglish,
     ProviderKind? activeProviderKind,
     KeyStorageBackend? activeStorageBackend,
+    bool? bitmapTrackDetected,
+    bool? acquisitionExhausted,
   }) =>
       AiSubtitleSessionSnapshot(
         phase: phase ?? this.phase,
@@ -118,6 +133,8 @@ class AiSubtitleSessionSnapshot {
             isUsingFallbackEnglish ?? this.isUsingFallbackEnglish,
         activeProviderKind: activeProviderKind ?? this.activeProviderKind,
         activeStorageBackend: activeStorageBackend ?? this.activeStorageBackend,
+        bitmapTrackDetected: bitmapTrackDetected ?? this.bitmapTrackDetected,
+        acquisitionExhausted: acquisitionExhausted ?? this.acquisitionExhausted,
       );
 
   @override
@@ -133,7 +150,9 @@ class AiSubtitleSessionSnapshot {
       other.timingTrust == timingTrust &&
       other.isUsingFallbackEnglish == isUsingFallbackEnglish &&
       other.activeProviderKind == activeProviderKind &&
-      other.activeStorageBackend == activeStorageBackend;
+      other.activeStorageBackend == activeStorageBackend &&
+      other.bitmapTrackDetected == bitmapTrackDetected &&
+      other.acquisitionExhausted == acquisitionExhausted;
 
   @override
   int get hashCode => Object.hash(
@@ -148,6 +167,8 @@ class AiSubtitleSessionSnapshot {
         isUsingFallbackEnglish,
         activeProviderKind,
         activeStorageBackend,
+        bitmapTrackDetected,
+        acquisitionExhausted,
       );
 
   @override

@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 
 import '../../models/media_item.dart';
+import '../acquire/app_sources.dart';
+import '../acquire/media_context.dart';
 import '../ai_subtitle_controller.dart';
 import '../translate/contract/prompt_builder.dart';
 import '../v2_engine_preferences.dart';
@@ -28,6 +30,9 @@ class MpvAiSubtitleV2 {
   /// `orvix_ai_sub_engine_v2_v1` is on **and** [aiSinhalaEnabled] says the
   /// user turned AI Sinhala on. Otherwise returns null without creating
   /// anything, which is the default for every user.
+  ///
+  /// [mediaContext] describes the playing file for the transcript race; it
+  /// is only called once the engine is being created.
   static Future<MpvAiSubtitleV2?> attachIfEnabled({
     required mk.Player player,
     required Future<bool> Function() aiSinhalaEnabled,
@@ -35,6 +40,8 @@ class MpvAiSubtitleV2 {
     MediaItem? item,
     EpisodeItem? episode,
     V2EnginePreferences? preferences,
+    MediaContext Function()? mediaContext,
+    TranscriptSourcesFactory? transcriptSources,
   }) async {
     final prefs = preferences ?? V2EnginePreferences();
     if (!await shouldAttach(
@@ -43,13 +50,27 @@ class MpvAiSubtitleV2 {
     )) {
       return null;
     }
+    MediaContext? media;
+    if (mediaContext != null) {
+      try {
+        media = mediaContext();
+      } catch (_) {
+        media = null;
+      }
+    }
     final clock = MediaKitClock(player);
-    final controller = AiSubtitleController(preferences: prefs)
-      ..attachClock(clock);
+    final controller = AiSubtitleController(
+      preferences: prefs,
+      transcriptSources: media == null
+          ? null
+          : transcriptSources ??
+              AppTranscriptSources.factory(item: item, episode: episode),
+    )..attachClock(clock);
     unawaited(controller.startSession(
       mediaIdentity:
           mediaIdentityFor(title: title, item: item, episode: episode),
       metadata: metadataFor(title: title, item: item, episode: episode),
+      media: media,
     ));
     return MpvAiSubtitleV2._(clock, controller);
   }
@@ -94,6 +115,66 @@ class MpvAiSubtitleV2 {
         season: episode?.season,
         episode: episode?.episode,
       );
+
+  /// Describes the file the player opens for the transcript race: the
+  /// local stream engine's `/{infoHash}/{fileIdx}` URL for Free P2P, or the
+  /// provider URL behind the engine's `/proxy/?d=` bridge for debrid.
+  static MediaContext mediaContextFor({
+    required String url,
+    required String title,
+    String? aiSourceUrl,
+    MediaItem? item,
+    EpisodeItem? episode,
+    String? releaseHint,
+    Duration initialPlayhead = Duration.zero,
+    Duration? mediaDuration,
+  }) {
+    final uri = Uri.tryParse(url);
+    final onEngine = uri != null &&
+        (uri.host == '127.0.0.1' || uri.host == 'localhost') &&
+        uri.port == localStreamServerPort;
+    String? infoHash;
+    int? fileIndex;
+    String? original = aiSourceUrl?.trim();
+    if (onEngine) {
+      final segments = uri.pathSegments;
+      if (segments.length >= 2 &&
+          RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(segments[0]) &&
+          int.tryParse(segments[1]) != null) {
+        infoHash = segments[0].toLowerCase();
+        fileIndex = int.parse(segments[1]);
+      }
+      if ((original == null || original.isEmpty) &&
+          uri.queryParameters['d']?.trim().isNotEmpty == true) {
+        original = uri.queryParameters['d']!.trim();
+      }
+    }
+    final imdbId = item?.id.trim();
+    return MediaContext(
+      mediaUrl: url,
+      originalDebridUrl: original == null || original.isEmpty || original == url
+          ? null
+          : original,
+      title: item?.title ?? title,
+      year: int.tryParse(item?.year ?? ''),
+      kind: item?.kind.name,
+      imdbId:
+          imdbId != null && RegExp(r'^tt\d+$').hasMatch(imdbId) ? imdbId : null,
+      season: episode?.season,
+      episode: episode?.episode,
+      releaseName: releaseHint?.trim().isEmpty == true ? null : releaseHint,
+      streamServerBaseUrl: onEngine
+          ? Uri(scheme: uri.scheme, host: uri.host, port: uri.port).toString()
+          : null,
+      infoHash: infoHash,
+      fileIndex: fileIndex,
+      initialPlayhead: initialPlayhead,
+      mediaDuration: mediaDuration,
+    );
+  }
+
+  /// The local stream engine's port (Free P2P and the debrid proxy).
+  static const int localStreamServerPort = 11470;
 
   /// The overlay for the player's stack.
   Widget buildLayer({double bottomPadding = 48, double? fontSize}) =>

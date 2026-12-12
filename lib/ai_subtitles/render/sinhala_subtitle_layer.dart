@@ -81,6 +81,9 @@ String? aiSubtitleHudText(AiSubtitleSessionSnapshot snapshot,
     case AiSubtitleSessionPhase.stopped:
       return null;
     case AiSubtitleSessionPhase.acquiring:
+      if (snapshot.acquisitionExhausted) {
+        return 'සිංහල • no English subtitles found';
+      }
       return 'සිංහල • preparing';
     case AiSubtitleSessionPhase.catchingUp:
       if (snapshot.translatedCueCount == 0) return 'සිංහල • preparing';

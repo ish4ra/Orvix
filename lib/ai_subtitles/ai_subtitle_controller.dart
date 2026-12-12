@@ -4,6 +4,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'acquire/media_context.dart';
+import 'acquire/source_resolver.dart';
+import 'acquire/sources/cache_source.dart';
+import 'acquire/sources/transcript_source.dart';
 import 'core/playback_clock.dart';
 import 'core/source_identity.dart';
 import 'core/subtitle_timeline.dart';
@@ -45,11 +49,39 @@ typedef ProviderResolver = Future<ResolvedProvider> Function(
   V2EngineSettings settings,
 );
 
+/// What a [TranscriptSourcesFactory] gets to build one session's sources.
+class AcquisitionRequest {
+  const AcquisitionRequest({
+    required this.media,
+    required this.titleKey,
+    required this.storeRoot,
+    required this.playhead,
+  });
+
+  final MediaContext media;
+
+  /// The cache folder name of the title (see `titleKeyFor`).
+  final String titleKey;
+
+  /// The V2 store root, or null when there is none (no cache source).
+  final Directory? storeRoot;
+
+  /// The player's position, for progressive extraction.
+  final Duration Function() playhead;
+}
+
+/// Builds the transcript sources for one session (Phase 4).
+typedef TranscriptSourcesFactory = List<TranscriptSource> Function(
+  AcquisitionRequest request,
+);
+
 /// The V2 AI Sinhala engine's facade for a player screen.
 ///
-/// The player attaches its [PlaybackClock], starts a session per title or
-/// episode and, once an English transcript is known, hands it over with
-/// [setTranscript] (Phase 4's source resolver calls the same entry point).
+/// The player attaches its [PlaybackClock] and starts a session per title or
+/// episode. Given a [MediaContext] and a [TranscriptSourcesFactory], the
+/// session races the transcript sources with a [SourceResolver] (while the
+/// player is still opening) and feeds each resolved timeline to
+/// [setTranscript]; a caller can also hand a transcript over directly.
 /// The [TranslationScheduler] then fills in Sinhala ahead of the playhead
 /// and the `SinhalaSubtitleLayer` shows [displayAt].
 ///
@@ -67,7 +99,12 @@ class AiSubtitleController extends ChangeNotifier {
     this.schedulerConfig = const SchedulerConfig(),
     SchedulerTimerFactory? timerFactory,
     Duration Function()? monotonicNow,
+    TranscriptSourcesFactory? transcriptSources,
+    this.resolverConfig = const SourceResolverConfig(),
+    ResolverTimerFactory? resolverTimerFactory,
   })  : _preferences = preferences ?? V2EnginePreferences(),
+        _transcriptSources = transcriptSources,
+        _resolverTimerFactory = resolverTimerFactory,
         _keyVault = keyVault ?? KeyVault.new,
         _registry = registry,
         _managedAuth = managedAuth,
@@ -93,6 +130,9 @@ class AiSubtitleController extends ChangeNotifier {
   final SchedulerTimerFactory? _timerFactory;
   final Duration Function()? _monotonicNow;
   late final ProviderResolver _resolver;
+  final TranscriptSourcesFactory? _transcriptSources;
+  final SourceResolverConfig resolverConfig;
+  final ResolverTimerFactory? _resolverTimerFactory;
 
   PlaybackClock? _clock;
   TranslationScheduler? _scheduler;
@@ -111,10 +151,25 @@ class AiSubtitleController extends ChangeNotifier {
   bool _notifyScheduled = false;
   int _revision = 0;
 
+  MediaContext? _media;
+  SourceResolver? _sourceResolver;
+  StreamSubscription<ResolverEvent>? _resolverSub;
+  Future<void> _settingsLoaded = Future<void>.value();
+  Future<void> _applying = Future<void>.value();
+  bool _bitmapTrackDetected = false;
+  bool _acquisitionExhausted = false;
+  final Map<String, String> _carried = <String, String>{};
+
   PlaybackClock? get clock => _clock;
 
   /// The running scheduler, for diagnostics; null without a transcript.
   TranslationScheduler? get scheduler => _scheduler;
+
+  /// The running transcript race, for diagnostics; null without one.
+  SourceResolver? get sourceResolver => _sourceResolver;
+
+  /// The media of the current session, when the player gave one.
+  MediaContext? get media => _media;
 
   int get sessionGen => _sessionGen;
 
@@ -133,7 +188,11 @@ class AiSubtitleController extends ChangeNotifier {
 
   AiSubtitleSessionSnapshot get snapshot {
     final scheduler = _scheduler;
-    if (scheduler != null && !scheduler.isDisposed) return scheduler.snapshot;
+    if (scheduler != null && !scheduler.isDisposed) {
+      return scheduler.snapshot.copyWith(
+        bitmapTrackDetected: _bitmapTrackDetected,
+      );
+    }
     return AiSubtitleSessionSnapshot(
       phase: _degradedReason != null && _phase != AiSubtitleSessionPhase.stopped
           ? AiSubtitleSessionPhase.degraded
@@ -142,6 +201,8 @@ class AiSubtitleController extends ChangeNotifier {
       sessionGen: _sessionGen,
       activeProviderKind: _providerKind,
       activeStorageBackend: _storageBackend,
+      bitmapTrackDetected: _bitmapTrackDetected,
+      acquisitionExhausted: _acquisitionExhausted,
     );
   }
 
@@ -162,33 +223,129 @@ class AiSubtitleController extends ChangeNotifier {
 
   /// Starts a session for one title or episode. Anything from an earlier
   /// session is cancelled and its late results are dropped.
+  ///
+  /// With [media] (and a [TranscriptSourcesFactory]) the transcript race
+  /// starts at once, alongside loading the settings and the player opening
+  /// the video.
   Future<void> startSession({
     required String mediaIdentity,
     TitleMetadata metadata = const TitleMetadata(),
+    MediaContext? media,
   }) async {
     if (_disposed) return;
     final gen = ++_sessionGen;
+    await _stopAcquisition();
     await _stopScheduler();
     _mediaIdentity = mediaIdentity;
     _metadata = metadata;
+    _media = media;
     _pendingTimeline = null;
     _pendingSource = null;
     _degradedReason = null;
     _providerKind = null;
     _storageBackend = null;
+    _bitmapTrackDetected = false;
+    _acquisitionExhausted = false;
+    _carried.clear();
     _phase = AiSubtitleSessionPhase.acquiring;
     metrics.mark(AiSubtitleMetricEvent.playStart, sessionGen: gen);
     _changed();
-    final settings = await _preferences.load();
+    final settingsLoaded = Completer<void>();
+    _settingsLoaded = settingsLoaded.future;
+    if (media != null && _transcriptSources != null) {
+      unawaited(_startAcquisition(media, mediaIdentity, gen));
+    }
+    try {
+      final settings = await _preferences.load();
+      if (_disposed || gen != _sessionGen) return;
+      _settings = settings;
+      _changed();
+    } finally {
+      settingsLoaded.complete();
+    }
+  }
+
+  Future<void> _startAcquisition(
+    MediaContext media,
+    String mediaIdentity,
+    int gen,
+  ) async {
+    Directory? root;
+    try {
+      root = await _storeRoot();
+    } catch (_) {
+      root = null;
+    }
     if (_disposed || gen != _sessionGen) return;
-    _settings = settings;
-    _changed();
+    final List<TranscriptSource> sources;
+    try {
+      sources = _transcriptSources!(AcquisitionRequest(
+        media: media,
+        titleKey: titleKeyFor(mediaIdentity),
+        storeRoot: root,
+        playhead: () => _clock?.position ?? media.initialPlayhead,
+      ));
+    } catch (_) {
+      return;
+    }
+    final resolver = SourceResolver(
+      sources: sources,
+      config: resolverConfig,
+      timerFactory: _resolverTimerFactory,
+      monotonicNow: _monotonicNow,
+    );
+    _sourceResolver = resolver;
+    _resolverSub = resolver.events.listen((event) => _onResolverEvent(
+          event,
+          gen,
+        ));
+    resolver.start(media);
+  }
+
+  void _onResolverEvent(ResolverEvent event, int gen) {
+    if (_disposed || gen != _sessionGen) return;
+    switch (event) {
+      case TranscriptResolved():
+        // One timeline at a time, in order; each waits for the settings.
+        _applying = _applying.then((_) async {
+          await _settingsLoaded;
+          if (_disposed || gen != _sessionGen) return;
+          await setTranscript(
+            event.timeline,
+            source: event.source,
+            alignment: event.alignment,
+            cacheTranscript: !event.isProgressive,
+          );
+        }).catchError((Object _) {});
+      case BitmapOnlyDetected():
+        _bitmapTrackDetected = true;
+        _changed();
+      case AcquisitionExhausted():
+        _acquisitionExhausted = true;
+        _changed();
+    }
+  }
+
+  Future<void> _stopAcquisition() async {
+    final sub = _resolverSub;
+    final resolver = _sourceResolver;
+    _resolverSub = null;
+    _sourceResolver = null;
+    await sub?.cancel();
+    await resolver?.dispose();
   }
 
   /// Hands over the English transcript and starts translating it.
+  ///
+  /// A later call (a timing upgrade from the source resolver) replaces the
+  /// timeline; Sinhala already translated in this session is carried over
+  /// by English text, so no line is translated twice. [cacheTranscript]
+  /// false (a still-growing embedded track) skips the transcript cache.
   Future<void> setTranscript(
     SubtitleTimeline timeline, {
     required SourceIdentity source,
+    AlignmentParams alignment = AlignmentParams.identity,
+    bool cacheTranscript = true,
   }) async {
     if (_disposed) return;
     if (_phase == AiSubtitleSessionPhase.idle ||
@@ -198,6 +355,10 @@ class AiSubtitleController extends ChangeNotifier {
     final gen = _sessionGen;
     _pendingTimeline = timeline;
     _pendingSource = source;
+    final previous = _scheduler;
+    if (previous != null && !previous.isDisposed) {
+      _carried.addAll(previous.exportTranslations());
+    }
     await _stopScheduler();
     if (_disposed || gen != _sessionGen) return;
     final clock = _clock;
@@ -224,7 +385,13 @@ class AiSubtitleController extends ChangeNotifier {
     _providerKind = resolved.provider.descriptor.kind;
     _storageBackend = resolved.storageBackend;
 
-    final journal = await _openStore(resolved.config, timeline, source);
+    final journal = await _openStore(
+      resolved.config,
+      timeline,
+      source,
+      alignment: alignment,
+      cacheTranscript: cacheTranscript,
+    );
     if (_disposed || gen != _sessionGen) return;
 
     final scheduler = TranslationScheduler(
@@ -251,6 +418,7 @@ class AiSubtitleController extends ChangeNotifier {
       storageBackend: resolved.storageBackend,
       timerFactory: _timerFactory,
       monotonicNow: _monotonicNow,
+      carriedTranslations: _carried,
     );
     _scheduler = scheduler;
     scheduler.addListener(_changed);
@@ -292,7 +460,9 @@ class AiSubtitleController extends ChangeNotifier {
     _sessionGen++;
     _pendingTimeline = null;
     _pendingSource = null;
+    _carried.clear();
     _phase = AiSubtitleSessionPhase.stopped;
+    await _stopAcquisition();
     await _stopScheduler();
     _changed();
   }
@@ -305,6 +475,8 @@ class AiSubtitleController extends ChangeNotifier {
     _pendingTimeline = null;
     _pendingSource = null;
     _phase = AiSubtitleSessionPhase.stopped;
+    _carried.clear();
+    unawaited(_stopAcquisition());
     final scheduler = _scheduler;
     _scheduler = null;
     if (scheduler != null) {
@@ -342,8 +514,10 @@ class AiSubtitleController extends ChangeNotifier {
   Future<TranslationJournal?> _openStore(
     ProviderConfig config,
     SubtitleTimeline timeline,
-    SourceIdentity source,
-  ) async {
+    SourceIdentity source, {
+    AlignmentParams alignment = AlignmentParams.identity,
+    bool cacheTranscript = true,
+  }) async {
     final media = _mediaIdentity;
     if (media == null) return null;
     try {
@@ -363,16 +537,22 @@ class AiSubtitleController extends ChangeNotifier {
         promptVersion: kPromptVersion,
         includeOlderVersions: true,
       );
-      await SourceCache(root).save(
-        titleKey,
-        SourceCacheEntry(
-          transcriptId: source.transcriptId(timeline.cues),
-          cues: timeline.cues,
-          timingTrust: source.timingTrust,
-          sourceKind: source.kind,
-          language: source.language,
-        ),
-      );
+      if (cacheTranscript) {
+        final media = _media;
+        await SourceCache(root).save(
+          titleKey,
+          SourceCacheEntry(
+            transcriptId: source.transcriptId(timeline.cues),
+            cues: timeline.cues,
+            timingTrust: source.timingTrust,
+            alignment: alignment,
+            sourceKind: source.kind,
+            // Ties exact/aligned timing to this file (see CacheSource).
+            sourceLocator: media == null ? null : CacheSource.fileTag(media),
+            language: source.language,
+          ),
+        );
+      }
       await index.touch(titleKey);
       await index.enforceBudget(activeTitleKey: titleKey);
       return journal;
