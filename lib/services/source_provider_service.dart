@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -322,6 +324,168 @@ class _AddonResolveOutcome {
   final bool failed;
 }
 
+/// One step of [SourceProviderService.resolveProgressive]: the merged,
+/// de-duplicated and ordered results of every provider that has answered so
+/// far. [results] is built exactly as [SourceProviderService.resolve] builds
+/// its answer, so the last update (when [complete]) equals that answer.
+class SourceResolutionUpdate {
+  const SourceResolutionUpdate({
+    required this.results,
+    required this.completedProviders,
+    required this.totalProviders,
+    this.providerFailures = 0,
+  });
+
+  /// Nothing has answered yet.
+  const SourceResolutionUpdate.pending()
+      : results = const <SourceResult>[],
+        completedProviders = 0,
+        totalProviders = 1,
+        providerFailures = 0;
+
+  final List<SourceResult> results;
+  final int completedProviders;
+  final int totalProviders;
+
+  /// Providers that answered with an error, a timeout or a bad response.
+  final int providerFailures;
+
+  bool get complete => completedProviders >= totalProviders;
+
+  /// Providers still being waited for.
+  int get pendingProviders =>
+      complete ? 0 : totalProviders - completedProviders;
+
+  SourceResolutionUpdate _asComplete() => SourceResolutionUpdate(
+        results: results,
+        completedProviders: totalProviders,
+        totalProviders: totalProviders,
+        providerFailures: providerFailures,
+      );
+}
+
+/// A running resolution that several callers can share: [resolve] waits for
+/// [done]; [resolveProgressive] replays [latest] and then every later update.
+class _ResolveJob {
+  _ResolveJob(int totalProviders)
+      : latest = SourceResolutionUpdate(
+          results: const <SourceResult>[],
+          completedProviders: 0,
+          totalProviders: totalProviders,
+        ) {
+    // A progressive caller never awaits [done]; its error reaches it through
+    // [updates]. [resolve] still sees it when awaiting [done].
+    _done.future.ignore();
+  }
+
+  SourceResolutionUpdate latest;
+  final StreamController<SourceResolutionUpdate> _updates =
+      StreamController<SourceResolutionUpdate>.broadcast();
+  final Completer<List<SourceResult>> _done = Completer<List<SourceResult>>();
+
+  Future<List<SourceResult>> get done => _done.future;
+
+  void publish(SourceResolutionUpdate update) {
+    latest = update;
+    _updates.add(update);
+  }
+
+  void finish(List<SourceResult> results) {
+    if (!_done.isCompleted) _done.complete(results);
+    unawaited(_updates.close());
+  }
+
+  void fail(Object error, StackTrace stackTrace) {
+    if (!_done.isCompleted) _done.completeError(error, stackTrace);
+    _updates.addError(error, stackTrace);
+    unawaited(_updates.close());
+  }
+
+  /// The latest update now, then every later one, ending with the complete
+  /// update.
+  Stream<SourceResolutionUpdate> updates() {
+    late final StreamController<SourceResolutionUpdate> controller;
+    StreamSubscription<SourceResolutionUpdate>? subscription;
+    controller = StreamController<SourceResolutionUpdate>(
+      onListen: () {
+        controller.add(latest);
+        if (latest.complete || _updates.isClosed) {
+          if (!latest.complete) {
+            // Failed before completing: the error went to earlier listeners
+            // only, so report it here too.
+            done.then<void>((_) {}, onError: controller.addError).whenComplete(
+                  () => unawaited(controller.close()),
+                );
+            return;
+          }
+          unawaited(controller.close());
+          return;
+        }
+        subscription = _updates.stream.listen(
+          controller.add,
+          onError: controller.addError,
+          onDone: () => unawaited(controller.close()),
+        );
+      },
+      onCancel: () => subscription?.cancel(),
+    );
+    return controller.stream;
+  }
+}
+
+/// [SourceProviderService.resolveProgressive] as a listenable value for a
+/// source list: [value] is the latest update. [firstUsable] completes with
+/// the first update that has results (or the complete one, possibly empty);
+/// [done] with the complete update. An error before any result fails
+/// [firstUsable]; a later error ends the feed with what had arrived.
+class SourceResolutionFeed extends ValueNotifier<SourceResolutionUpdate> {
+  SourceResolutionFeed(Stream<SourceResolutionUpdate> updates)
+      : super(const SourceResolutionUpdate.pending()) {
+    _subscription = updates.listen(
+      (update) {
+        value = update;
+        if (!_firstUsable.isCompleted &&
+            (update.results.isNotEmpty || update.complete)) {
+          _firstUsable.complete(update);
+        }
+        if (update.complete && !_done.isCompleted) _done.complete(update);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!_firstUsable.isCompleted) {
+          _firstUsable.completeError(error, stackTrace);
+        }
+        _end();
+      },
+      onDone: _end,
+    );
+  }
+
+  late final StreamSubscription<SourceResolutionUpdate> _subscription;
+  final Completer<SourceResolutionUpdate> _firstUsable =
+      Completer<SourceResolutionUpdate>();
+  final Completer<SourceResolutionUpdate> _done =
+      Completer<SourceResolutionUpdate>();
+  bool _disposed = false;
+
+  Future<SourceResolutionUpdate> get firstUsable => _firstUsable.future;
+  Future<SourceResolutionUpdate> get done => _done.future;
+
+  void _end() {
+    if (_done.isCompleted) return;
+    final finished = value._asComplete();
+    if (!_disposed) value = finished;
+    if (!_firstUsable.isCompleted) _firstUsable.complete(finished);
+    _done.complete(finished);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_subscription.cancel());
+    super.dispose();
+  }
+}
+
 class PinnedSourcePreference {
   const PinnedSourcePreference({
     required this.identity,
@@ -380,8 +544,7 @@ class SourceProviderService {
   bool _playbackHistoryLoaded = false;
   final Map<String, _SourceResolveCacheEntry> _resolveCache =
       <String, _SourceResolveCacheEntry>{};
-  final Map<String, Future<List<SourceResult>>> _resolveInFlight =
-      <String, Future<List<SourceResult>>>{};
+  final Map<String, _ResolveJob> _resolveInFlight = <String, _ResolveJob>{};
   final Map<String, bool> _lastResolveHadProviderFailures = <String, bool>{};
 
   static const resolveCacheTtl = Duration(minutes: 5);
@@ -1659,15 +1822,71 @@ class SourceProviderService {
     return host.isNotEmpty ? uri!.host : 'Source provider';
   }
 
+  /// Every enabled provider's streams for [item] (and [episode]), merged,
+  /// de-duplicated and ordered by Source Priority. Waits for every provider;
+  /// see [resolveProgressive] for results as each provider answers. Both
+  /// share one request per title and one cache: a complete answer is kept
+  /// for [resolveCacheTtl], an answer with a failed provider for
+  /// [partialResolveCacheTtl].
   Future<List<SourceResult>> resolve(
     MediaItem item, {
     EpisodeItem? episode,
     bool includeLowQuality = false,
     bool forceRefresh = false,
   }) async {
+    final start = await _startResolve(
+      item,
+      episode: episode,
+      includeLowQuality: includeLowQuality,
+      forceRefresh: forceRefresh,
+    );
+    final cached = start.cached;
+    if (cached != null) return [...cached];
+    return [...await start.job!.done];
+  }
+
+  /// [resolve], one update per provider answer: each update holds the
+  /// merged, de-duplicated and ordered results of every provider that has
+  /// answered so far, so one slow provider never holds back the others. The
+  /// last update is complete and equals what [resolve] returns. A cached
+  /// answer, or one already being fetched, is shared exactly as in
+  /// [resolve].
+  Stream<SourceResolutionUpdate> resolveProgressive(
+    MediaItem item, {
+    EpisodeItem? episode,
+    bool includeLowQuality = false,
+    bool forceRefresh = false,
+  }) async* {
+    final start = await _startResolve(
+      item,
+      episode: episode,
+      includeLowQuality: includeLowQuality,
+      forceRefresh: forceRefresh,
+    );
+    final cached = start.cached;
+    if (cached != null) {
+      yield SourceResolutionUpdate(
+        results: [...cached],
+        completedProviders: start.providers,
+        totalProviders: start.providers,
+      );
+      return;
+    }
+    yield* start.job!.updates();
+  }
+
+  Future<({List<SourceResult>? cached, _ResolveJob? job, int providers})>
+      _startResolve(
+    MediaItem item, {
+    EpisodeItem? episode,
+    required bool includeLowQuality,
+    required bool forceRefresh,
+  }) async {
     await _ensurePlaybackHistoryLoaded();
     final addons = await getAddonUrls();
-    if (addons.isEmpty) return const [];
+    if (addons.isEmpty) {
+      return (cached: const <SourceResult>[], job: null, providers: 0);
+    }
     final sortMode = await getSortMode();
     final priority = await getPriorityOrder();
     final show3D = await getShow3D();
@@ -1694,35 +1913,25 @@ class SourceProviderService {
     if (!forceRefresh &&
         cached != null &&
         DateTime.now().difference(cached.createdAt) < cached.ttl) {
-      return [...cached.results];
+      return (cached: cached.results, job: null, providers: addons.length);
     }
 
     final running = _resolveInFlight[cacheKey];
-    if (!forceRefresh && running != null) return [...await running];
+    if (!forceRefresh && running != null) {
+      return (cached: null, job: running, providers: addons.length);
+    }
 
     final failureKey = '$type::$mediaId';
-    var providerFailed = false;
-    final future = (() async {
-      final outcomes = await Future.wait(
-        addons.map(
-          (addon) => _resolveAddon(
-            addon,
-            type,
-            mediaId,
-            item,
-            episode,
-            sortMode,
-            show3D,
-            preferredGroups,
-          ),
-        ),
-      );
+    final job = _ResolveJob(addons.length);
+    _resolveInFlight[cacheKey] = job;
 
-      providerFailed = outcomes.any((outcome) => outcome.failed);
-
+    List<SourceResult> build(List<_AddonResolveOutcome?> outcomes) {
+      // Provider order, not answer order, so every update (and the final
+      // answer) is the same however fast each provider was.
       final collected = <SourceResult>[];
       final seen = <String>{};
       for (final outcome in outcomes) {
+        if (outcome == null) continue;
         for (final result in outcome.results) {
           final dedupeKey = '${result.provider}\u0000${result.resource}';
           if (seen.add(dedupeKey)) collected.add(result);
@@ -1748,43 +1957,86 @@ class SourceProviderService {
         }
       }
       return sortResults(visible, priority);
-    })();
-
-    _resolveInFlight[cacheKey] = future;
-    try {
-      final results = await future;
-      _lastResolveHadProviderFailures[failureKey] = providerFailed;
-      if (!providerFailed) {
-        _resolveCache[cacheKey] = _SourceResolveCacheEntry(
-          createdAt: DateTime.now(),
-          results: results,
-          complete: true,
-        );
-      } else if (results.isNotEmpty) {
-        _resolveCache[cacheKey] = _SourceResolveCacheEntry(
-          createdAt: DateTime.now(),
-          results: results,
-          complete: false,
-        );
-      } else {
-        // Every answer that came back was empty and at least one provider
-        // failed. That is not a real "no sources" answer, so it must not be
-        // served from cache: the next request asks the providers again.
-        _resolveCache.remove(cacheKey);
-      }
-      return [...results];
-    } finally {
-      // A forced refresh replaces the in-flight entry; only remove our own.
-      if (identical(_resolveInFlight[cacheKey], future)) {
-        _resolveInFlight.remove(cacheKey);
-      }
-      if (_resolveCache.length > 30) {
-        final entries = _resolveCache.entries.toList()
-          ..sort((a, b) => b.value.createdAt.compareTo(a.value.createdAt));
-        final keep = entries.take(24).map((entry) => entry.key).toSet();
-        _resolveCache.removeWhere((key, value) => !keep.contains(key));
-      }
     }
+
+    unawaited(() async {
+      try {
+        final outcomes = List<_AddonResolveOutcome?>.filled(
+          addons.length,
+          null,
+        );
+        var completed = 0;
+        var failures = 0;
+        await Future.wait([
+          for (var i = 0; i < addons.length; i++)
+            _resolveAddon(
+              addons[i],
+              type,
+              mediaId,
+              item,
+              episode,
+              sortMode,
+              show3D,
+              preferredGroups,
+            ).then((outcome) {
+              outcomes[i] = outcome;
+              completed++;
+              if (outcome.failed) failures++;
+              if (completed < addons.length) {
+                job.publish(SourceResolutionUpdate(
+                  results: List<SourceResult>.unmodifiable(build(outcomes)),
+                  completedProviders: completed,
+                  totalProviders: addons.length,
+                  providerFailures: failures,
+                ));
+              }
+            }),
+        ]);
+
+        final providerFailed = failures > 0;
+        final results = build(outcomes);
+        _lastResolveHadProviderFailures[failureKey] = providerFailed;
+        if (!providerFailed) {
+          _resolveCache[cacheKey] = _SourceResolveCacheEntry(
+            createdAt: DateTime.now(),
+            results: results,
+            complete: true,
+          );
+        } else if (results.isNotEmpty) {
+          _resolveCache[cacheKey] = _SourceResolveCacheEntry(
+            createdAt: DateTime.now(),
+            results: results,
+            complete: false,
+          );
+        } else {
+          // Every answer that came back was empty and at least one provider
+          // failed. That is not a real "no sources" answer, so it must not be
+          // served from cache: the next request asks the providers again.
+          _resolveCache.remove(cacheKey);
+        }
+        job.publish(SourceResolutionUpdate(
+          results: List<SourceResult>.unmodifiable(results),
+          completedProviders: addons.length,
+          totalProviders: addons.length,
+          providerFailures: failures,
+        ));
+        job.finish(results);
+      } catch (error, stackTrace) {
+        job.fail(error, stackTrace);
+      } finally {
+        // A forced refresh replaces the in-flight entry; only remove our own.
+        if (identical(_resolveInFlight[cacheKey], job)) {
+          _resolveInFlight.remove(cacheKey);
+        }
+        if (_resolveCache.length > 30) {
+          final entries = _resolveCache.entries.toList()
+            ..sort((a, b) => b.value.createdAt.compareTo(a.value.createdAt));
+          final keep = entries.take(24).map((entry) => entry.key).toSet();
+          _resolveCache.removeWhere((key, value) => !keep.contains(key));
+        }
+      }
+    }());
+    return (cached: null, job: job, providers: addons.length);
   }
 
   /// Whether the most recent resolve for this title/episode had at least one
