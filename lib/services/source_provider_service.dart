@@ -1152,6 +1152,7 @@ class SourceProviderService {
         'seederBand': _freeSeederHealthRank(result.seeders),
         'peerBand': _freePeerHealthRank(result.peers),
         'sizeBand': _freeSizeEfficiencyRank(result),
+        'heavyWeakSwarm': _freeHeavyWeakSwarmRank(result),
         'history': _historyRank(result),
       };
 
@@ -1165,12 +1166,39 @@ class SourceProviderService {
           criterion.name: _criterionValue(result, criterion),
       };
 
+  // Free P2P score weights. The bands are chosen so that, among torrents
+  // with complete seeds, the reported seeder tier is the main signal:
+  //
+  //  * two seeder tiers (for example 3 vs 15 seeds) outweigh an exact file
+  //    index/name plus the whole H.264-vs-untagged codec preference, so a
+  //    1- or 3-seed torrent can never beat or tie a 150-200+ seed one just
+  //    because it carries a fileIdx or "x264" in its name;
+  //  * payload size still matters (a compact encode on a viable swarm beats
+  //    a 9 GB remux), and a heavy payload on a weak swarm is penalised on
+  //    top of that, while a heavy payload on a strong swarm (100+ seeds) is
+  //    not, so healthy high-seed 1080p/4K torrents stay near the top;
+  //  * none of it can lift a source with no reported seed above one that has
+  //    seeds: availability outweighs every other band combined.
+  static const _freeDirectWeight = 2000000000;
+  static const _freeAvailabilityWeight = 400000000;
+  static const _freeFormatRiskPenalty = 200000000;
+  static const _freeSeederTierWeight = 20000000;
+  static const _freeExactFileWeight = 15000000;
+  static const _freeSizeBandWeight = 8000000;
+  static const _freeUniversalWeight = 5000000;
+  static const _freeHeavyWeakSwarmWeight = 20000000;
+  static const _freePeerTierWeight = 2000000;
+  static const _freeRecentSuccessBoost = 80000000;
+  static const _freeMostlySuccessBoost = 30000000;
+  static const _freeRecentFailurePenalty = 1500000000;
+
   int _freeStreamingScore(SourceResult result) {
     final history = _historyRank(result);
     final direct = result.isMagnet ? 0 : 1;
     final availability =
         _freeAvailabilityRank(result.seeders, result.peers);
     final universal = _universalPlaybackRank(result);
+    final formatRisk = result.isMagnet && !result.compatibilityFriendly ? 1 : 0;
     final exactFile = result.torrentFileIndex != null ||
             result.fileNameHint?.trim().isNotEmpty == true
         ? 1
@@ -1178,28 +1206,67 @@ class SourceProviderService {
     final seedHealth = _freeSeederHealthRank(result.seeders);
     final peerHealth = _freePeerHealthRank(result.peers);
     final size = _freeSizeEfficiencyRank(result);
+    final heavyWeakSwarm = _freeHeavyWeakSwarmRank(result);
 
     // Real playback history is stronger evidence than a provider's reported
     // swarm snapshot. Keep failures heavily penalized, while giving a modest
     // boost to a release that recently started successfully on this install.
-    // The boost stays below availability/exact-file signals so it cannot make
-    // a dead or badly routed torrent outrank a currently viable source.
-    final recentFailurePenalty = history <= -2 ? 1500000000 : 0;
-    final recentSuccessBoost = history >= 2 ? 80000000 : history > 0 ? 30000000 : 0;
+    // The boost stays below availability so it cannot make a dead torrent
+    // outrank a currently viable source; it can outweigh up to three seeder
+    // tiers between two viable swarms.
+    final recentFailurePenalty =
+        history <= -2 ? _freeRecentFailurePenalty : 0;
+    final recentSuccessBoost = history >= 2
+        ? _freeRecentSuccessBoost
+        : history > 0
+            ? _freeMostlySuccessBoost
+            : 0;
 
-    return direct * 2000000000 +
-        availability * 400000000 +
-        universal * 30000000 +
-        exactFile * 120000000 +
-        seedHealth * 10000000 +
-        peerHealth * 2000000 +
+    return direct * _freeDirectWeight +
+        availability * _freeAvailabilityWeight +
+        seedHealth * _freeSeederTierWeight +
+        exactFile * _freeExactFileWeight +
+        universal * _freeUniversalWeight +
+        peerHealth * _freePeerTierWeight +
         recentSuccessBoost +
         // Once a swarm is viable, a practical payload matters to real startup
         // more than chasing another raw-seeder bucket. This lets a healthy
         // compact 720p encode outrank a very heavy 1080p/4K torrent without
         // giving resolution itself any bonus.
-        size * 2000000 -
+        size * _freeSizeBandWeight -
+        heavyWeakSwarm * _freeHeavyWeakSwarmWeight -
+        formatRisk * _freeFormatRiskPenalty -
         recentFailurePenalty;
+  }
+
+  /// How strongly a heavy payload is penalised for the swarm that has to
+  /// deliver it: payload tier (over 6 GB: 1, over 15 GB: 2, over 30 GB: 3)
+  /// times swarm weakness (under 10 seeds: 4, under 25: 3, under 50: 2,
+  /// under 100: 1, 100 or more: 0). This is what makes the HEAVY label count
+  /// in the order on weak swarms without burying a well-seeded remux.
+  int _freeHeavyWeakSwarmRank(SourceResult result) {
+    if (!result.isMagnet) return 0;
+    final bytes = result.sizeBytes ?? 0;
+    const gb = 1024 * 1024 * 1024;
+    final payload = bytes > 30 * gb
+        ? 3
+        : bytes > 15 * gb
+            ? 2
+            : bytes > 6 * gb
+                ? 1
+                : 0;
+    if (payload == 0) return 0;
+    final seeders = result.seeders ?? 0;
+    final weakness = seeders >= 100
+        ? 0
+        : seeders >= 50
+            ? 1
+            : seeders >= 25
+                ? 2
+                : seeders >= 10
+                    ? 3
+                    : 4;
+    return payload * weakness;
   }
 
   int _freeAvailabilityRank(int? seeders, int? peers) {

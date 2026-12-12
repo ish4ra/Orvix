@@ -11,6 +11,8 @@ SourceResult torrent({
   required int sizeBytes,
   String quality = '1080P',
   bool exactFile = false,
+  int? fileIdx,
+  String releaseQuality = 'WEB-DL',
 }) {
   return SourceResult(
     provider: 'Torrentio',
@@ -20,13 +22,35 @@ SourceResult torrent({
     isMagnet: true,
     sortMode: SourceSortMode.seeders,
     quality: quality,
-    releaseQuality: 'WEB-DL',
+    releaseQuality: releaseQuality,
     seeders: seeders,
     peers: peers,
     sizeBytes: sizeBytes,
     fileNameHint: exactFile ? name : null,
+    torrentFileIndex: fileIdx,
   );
 }
+
+SourceResult unknownSeeds({
+  required String name,
+  required int sizeBytes,
+  int? fileIdx,
+}) {
+  return SourceResult(
+    provider: 'Torrentio',
+    title: name,
+    resource:
+        'magnet:?xt=urn:btih:${name.replaceAll(RegExp(r'[^A-Za-z0-9]'), '')}',
+    isMagnet: true,
+    sortMode: SourceSortMode.seeders,
+    quality: '1080P',
+    sizeBytes: sizeBytes,
+    torrentFileIndex: fileIdx,
+  );
+}
+
+const _mb = 1024 * 1024;
+const _gb = 1024 * _mb;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -242,4 +266,220 @@ void main() {
     expect(seederParser, isNot(contains(r'\bpeers?')));
   });
 
+  group('swarm health outweighs file hints and codec naming', () {
+    test('a 200-seed torrent without fileIdx beats a 1-seed one with fileIdx',
+        () {
+      final service = SourceProviderService();
+      final healthy = torrent(
+        name: 'Healthy.Swarm.1080p.WEB-DL',
+        seeders: 200,
+        sizeBytes: 1400 * _mb,
+      );
+      final oneSeed = torrent(
+        name: 'One.Seed.1080p.WEB-DL.x264.AAC',
+        seeders: 1,
+        sizeBytes: 1400 * _mb,
+        exactFile: true,
+        fileIdx: 3,
+      );
+
+      expect(service.sortForFreeStreaming([oneSeed, healthy]).first,
+          same(healthy));
+      expect(service.sortForFreeStreaming([healthy, oneSeed]).first,
+          same(healthy));
+    });
+
+    test('a 200-seed x265 torrent beats a 3-seed x264 torrent', () {
+      final service = SourceProviderService();
+      final x265 = torrent(
+        name: 'Movie.2024.1080p.WEB-DL.x265',
+        seeders: 200,
+        sizeBytes: 1400 * _mb,
+      );
+      final x264 = torrent(
+        name: 'Movie.2024.1080p.WEB-DL.x264.AAC',
+        seeders: 3,
+        sizeBytes: 1400 * _mb,
+        fileIdx: 0,
+      );
+
+      expect(service.sortForFreeStreaming([x264, x265]).first, same(x265));
+    });
+
+    test('no weak swarm beats or ties a 150+ seed swarm on hints alone', () {
+      final service = SourceProviderService();
+      const names = <String>[
+        'Release.1080p.WEB-DL',
+        'Release.1080p.WEB-DL.x264',
+        'Release.1080p.WEB-DL.x264.AAC',
+        'Release.1080p.WEB-DL.x265',
+        'Release.1080p.WEB-DL.HEVC.DTS-HD',
+      ];
+      for (final weakSeeds in const [1, 2, 3]) {
+        for (final strongSeeds in const [150, 200, 500]) {
+          for (final weakName in names) {
+            for (final strongName in names) {
+              for (final weakExact in const [true, false]) {
+                for (final strongExact in const [true, false]) {
+                  final weak = torrent(
+                    name: 'Weak.$weakName',
+                    seeders: weakSeeds,
+                    sizeBytes: 2 * _gb,
+                    fileIdx: weakExact ? 1 : null,
+                  );
+                  final strong = torrent(
+                    name: 'Strong.$strongName',
+                    seeders: strongSeeds,
+                    sizeBytes: 2 * _gb,
+                    fileIdx: strongExact ? 1 : null,
+                  );
+                  final weakScore =
+                      service.freeStreamingFactors(weak)['score']!;
+                  final strongScore =
+                      service.freeStreamingFactors(strong)['score']!;
+                  expect(strongScore, greaterThan(weakScore),
+                      reason: '$strongSeeds seeds "$strongName" '
+                          '(exact: $strongExact) vs $weakSeeds seeds '
+                          '"$weakName" (exact: $weakExact)');
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    test('a healthy 1080p swarm beats a 45 GB weak-swarm 4K remux', () {
+      final service = SourceProviderService();
+      final healthy1080 = torrent(
+        name: 'Movie.2024.1080p.WEB-DL.x265',
+        seeders: 60,
+        sizeBytes: 2200 * _mb,
+      );
+      final remux = torrent(
+        name: 'Movie.2024.2160p.BluRay.REMUX.x264.AAC',
+        seeders: 20,
+        sizeBytes: 45 * _gb,
+        quality: '2160P',
+        releaseQuality: 'REMUX',
+        exactFile: true,
+        fileIdx: 0,
+      );
+
+      expect(service.sortForFreeStreaming([remux, healthy1080]).first,
+          same(healthy1080));
+      expect(service.freeStreamingFactors(remux)['heavyWeakSwarm'], 9);
+      expect(service.freeStreamingFactors(healthy1080)['heavyWeakSwarm'], 0);
+    });
+
+    test('a heavy payload is penalised more the weaker its swarm', () {
+      final service = SourceProviderService();
+      final remuxModest = torrent(
+        name: 'Movie.2024.2160p.REMUX',
+        seeders: 90,
+        sizeBytes: 45 * _gb,
+        quality: '2160P',
+      );
+      final compactWeaker = torrent(
+        name: 'Movie.2024.1080p.WEB-DL',
+        seeders: 10,
+        sizeBytes: 2200 * _mb,
+      );
+      // 90 seeds is three tiers above 10, but 45 GB on a sub-100 swarm is
+      // the kind of HEAVY payload that rarely starts smoothly.
+      expect(service.sortForFreeStreaming([remuxModest, compactWeaker]).first,
+          same(compactWeaker));
+      int heavy(int seeders) => service.freeStreamingFactors(torrent(
+            name: 'Heavy',
+            seeders: seeders,
+            sizeBytes: 45 * _gb,
+          ))['heavyWeakSwarm']!;
+      expect([heavy(5), heavy(15), heavy(30), heavy(60), heavy(100)],
+          [12, 9, 6, 3, 0]);
+    });
+
+    test('a strong-swarm 4K torrent is not buried under a weak 1080p swarm',
+        () {
+      final service = SourceProviderService();
+      final strong4k = torrent(
+        name: 'Movie.2024.2160p.WEB-DL.x265',
+        seeders: 250,
+        sizeBytes: 18 * _gb,
+        quality: '2160P',
+      );
+      final weak1080 = torrent(
+        name: 'Movie.2024.1080p.WEB-DL.x264',
+        seeders: 3,
+        sizeBytes: 2 * _gb,
+        fileIdx: 0,
+      );
+
+      expect(service.sortForFreeStreaming([weak1080, strong4k]).first,
+          same(strong4k));
+      expect(service.freeStreamingFactors(strong4k)['heavyWeakSwarm'], 0);
+    });
+
+    test('0-seed and unknown-seed torrents stay below any seeded swarm', () {
+      final service = SourceProviderService();
+      final seeded = torrent(
+        name: 'Seeded.Heavy.2160p.REMUX',
+        seeders: 1,
+        sizeBytes: 45 * _gb,
+        quality: '2160P',
+      );
+      final zero = torrent(
+        name: 'Zero.1080p.WEB-DL.x264.AAC',
+        seeders: 0,
+        sizeBytes: 900 * _mb,
+        fileIdx: 0,
+      );
+      final unknown = unknownSeeds(
+        name: 'Unknown.1080p.WEB-DL.x264.AAC',
+        sizeBytes: 900 * _mb,
+        fileIdx: 0,
+      );
+
+      final ranked = service.sortForFreeStreaming([zero, unknown, seeded]);
+      expect(ranked.first, same(seeded));
+      expect(ranked.skip(1), containsAll(<SourceResult>[zero, unknown]));
+    });
+
+    test('ranking stays deterministic across shuffled inputs', () {
+      final service = SourceProviderService();
+      final base = <SourceResult>[
+        torrent(name: 'A.1080p.x264', seeders: 200, sizeBytes: 2 * _gb),
+        torrent(
+            name: 'B.1080p.x264', seeders: 1, sizeBytes: 2 * _gb, fileIdx: 0),
+        torrent(name: 'C.1080p.x265', seeders: 200, sizeBytes: 2 * _gb),
+        torrent(
+            name: 'D.2160p.REMUX',
+            seeders: 20,
+            sizeBytes: 45 * _gb,
+            quality: '2160P'),
+        torrent(name: 'E.720p.x264', seeders: 3, sizeBytes: 900 * _mb),
+        torrent(name: 'F.1080p.x264', seeders: 0, sizeBytes: 2 * _gb),
+        unknownSeeds(name: 'G.1080p', sizeBytes: 2 * _gb),
+        torrent(name: 'H.2160p.x265', seeders: 250, sizeBytes: 18 * _gb),
+      ];
+      final expected = service.sortForFreeStreaming(base);
+      final permutations = <List<SourceResult>>[
+        base.reversed.toList(),
+        [...base.skip(3), ...base.take(3)],
+        [
+          for (var i = 0; i < base.length; i += 2) base[i],
+          for (var i = 1; i < base.length; i += 2) base[i],
+        ],
+      ];
+      for (final input in permutations) {
+        final ranked = service.sortForFreeStreaming(input);
+        for (var i = 0; i < expected.length; i++) {
+          expect(ranked[i], same(expected[i]));
+        }
+      }
+      // Equal scores still resolve the same way: same seeders, size and
+      // naming, so the deterministic identity tie-break decides.
+      expect(expected.indexOf(base[0]), lessThan(expected.indexOf(base[2])),
+          reason: 'x264 is preferred over x265 at equal swarm health');
+    });
+  });
 }
