@@ -2092,17 +2092,43 @@ class DetailsScreenState extends State<DetailsScreen> {
           : 'Finding sources for ${item.title} ${episode.label}…';
     });
 
+    SourceResolutionFeed? feed;
     try {
-      final results = await widget.sources.resolve(
-        item,
-        episode: episode,
-        // Lower-resolution releases stay visible because they may be the most
-        // portable source on real Android/TV hardware.
-        includeLowQuality: true,
-        // "Try Again" must ask the providers again, not replay the answer
-        // that just came back empty.
-        forceRefresh: forceRefresh,
+      // One cloud/debrid check for this whole play action (resolution, the
+      // source list and playback), read while the providers are asked.
+      final cloudCheck = _hasCloudConnection();
+      // Providers answer one by one. The source list opens with the first
+      // answer and fills in as slower providers answer.
+      final sourceFeed = feed = SourceResolutionFeed(
+        widget.sources.resolveProgressive(
+          item,
+          episode: episode,
+          // Lower-resolution releases stay visible because they may be the
+          // most portable source on real Android/TV hardware.
+          includeLowQuality: true,
+          // "Try Again" must ask the providers again, not replay the answer
+          // that just came back empty.
+          forceRefresh: forceRefresh,
+        ),
       );
+      final hasCloudConnection = await cloudCheck;
+      // Normal Play outside Android may auto-pick a source. With a cloud path
+      // or a pin it decides on every provider's answer, since the pin may
+      // come from a slow provider. The Free P2P live check without a pin
+      // starts on the first answers and takes in later ones as it goes.
+      final freeP2pAutoPick =
+          autoUsePinned && !_androidPlayback && !hasCloudConnection;
+      final hasPin = autoUsePinned &&
+          ((await widget.sources.getPinnedSourceIdentity(
+                    widget.sources.sourceTargetKey(item, episode: episode),
+                  )) ??
+                  '')
+              .isNotEmpty;
+      final waitForAllProviders =
+          autoUsePinned && !_androidPlayback && (!freeP2pAutoPick || hasPin);
+      var update = await sourceFeed.firstUsable;
+      if (waitForAllProviders) update = await sourceFeed.done;
+      final results = update.results;
       if (!mounted) return;
       setState(() => _resolving = false);
 
@@ -2110,8 +2136,6 @@ class DetailsScreenState extends State<DetailsScreen> {
         await _showNoSourcesDialog(item, episode: episode);
         return;
       }
-
-      final hasCloudConnection = await _hasCloudConnection();
 
       SourceResult? chosen;
       SourceResult? pinnedResult;
@@ -2170,6 +2194,10 @@ class DetailsScreenState extends State<DetailsScreen> {
             results,
             widget.sources,
             preferred: pinnedResult,
+            // Providers still answering add candidates to later batches.
+            latestResults: waitForAllProviders
+                ? null
+                : () => sourceFeed.value.results,
             onUpdate: (completed, total) {
               if (!mounted) return;
               setState(() {
@@ -2220,10 +2248,16 @@ class DetailsScreenState extends State<DetailsScreen> {
             controller: _preparation,
             isActive: () => mounted,
             chooseSource: () => _chooseSource(
-              results,
+              // The latest answer: providers that answered while the player
+              // was open are included when the list is shown again.
+              sourceFeed.value.results.isEmpty
+                  ? results
+                  : sourceFeed.value.results,
               item,
               episode,
               probeSession: probeSession,
+              feed: sourceFeed,
+              knownCloudConnection: hasCloudConnection,
             ),
             prepareAndPlay: (selected) async {
               _preparingSource = selected;
@@ -2256,6 +2290,8 @@ class DetailsScreenState extends State<DetailsScreen> {
       }
     } catch (e) {
       _showPlayError(e);
+    } finally {
+      feed?.dispose();
     }
   }
 
@@ -2830,10 +2866,14 @@ class DetailsScreenState extends State<DetailsScreen> {
     MediaItem item,
     EpisodeItem? episode, {
     FreeP2pLiveProbeService? probeSession,
+    SourceResolutionFeed? feed,
+    bool? knownCloudConnection,
   }) async {
     // Same eligibility as Normal Play and playback: Free P2P ranking and live
-    // probing apply only when no cloud/debrid provider is connected.
-    final hasCloudConnection = await _hasCloudConnection();
+    // probing apply only when no cloud/debrid provider is connected. A play
+    // action that already checked passes its answer in.
+    final hasCloudConnection =
+        knownCloudConnection ?? await _hasCloudConnection();
     // The list is shown again after a player closed: a later Re-check may
     // probe again.
     probeSession?.resumeAfterPlayback();
@@ -2953,6 +2993,17 @@ class DetailsScreenState extends State<DetailsScreen> {
       }
     }
 
+    // Providers that are still answering add rows to the open list. Rows are
+    // re-ranked in place; the list keeps its scroll position.
+    BuildContext? openSheetContext;
+    StateSetter? refreshSheet;
+    void onProvidersAnswered() {
+      final sheet = openSheetContext;
+      if (sheet != null && sheet.mounted) refreshSheet?.call(() {});
+    }
+
+    final initialResults = results;
+    feed?.addListener(onProvidersAnswered);
     final selected = await showModalBottomSheet<SourceResult>(
       context: context,
       backgroundColor: const Color(0xFF090D0B),
@@ -2967,10 +3018,20 @@ class DetailsScreenState extends State<DetailsScreen> {
       constraints: const BoxConstraints(maxWidth: 1080),
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) {
+          openSheetContext = sheetContext;
+          refreshSheet = setSheetState;
+          final results = feed == null || feed.value.results.isEmpty
+              ? initialResults
+              : feed.value.results;
+          final providersComplete = feed == null || feed.value.complete;
           // Android Mobile never starts a background torrent check: the list
           // is usable at once, rows keep the static Free P2P order, and no
           // probe session competes with the stream the user then chooses.
-          if (freeStreamingRanking && !liveProbeStarted && !_androidPlayback) {
+          // The desktop check starts once every provider has answered.
+          if (freeStreamingRanking &&
+              !liveProbeStarted &&
+              !_androidPlayback &&
+              providersComplete) {
             liveProbeStarted = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
               unawaited(
@@ -3034,7 +3095,7 @@ class DetailsScreenState extends State<DetailsScreen> {
               : ordered;
           final limitHiddenCount = totalAfterFilter - sorted.length;
           final best = sorted.isEmpty ? null : sorted.first;
-          if (!rankingRecorded) {
+          if (!rankingRecorded && providersComplete) {
             rankingRecorded = true;
             SourceRankingSnapshot.record(
               SourceRankingSnapshot.capture(
@@ -3181,6 +3242,32 @@ class DetailsScreenState extends State<DetailsScreen> {
                       summaryParts.join(' • '),
                       style: TextStyle(color: color.onSurfaceVariant),
                     ),
+                    if (!providersComplete) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        key: const ValueKey('source-picker-more-providers'),
+                        children: [
+                          Icon(
+                            Icons.cloud_sync_rounded,
+                            size: 16,
+                            color: color.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Checking more providers… '
+                              '${feed.value.completedProviders} of '
+                              '${feed.value.totalProviders} answered',
+                              style: TextStyle(
+                                color: color.onSurfaceVariant,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Wrap(
                       spacing: 8,
@@ -3602,7 +3689,10 @@ class DetailsScreenState extends State<DetailsScreen> {
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      feed?.removeListener(onProvidersAnswered);
+      openSheetContext = null;
+    });
 
     if (selected != null && freeStreamingRanking) {
       await liveProbe.prepareForPlayback(selected);

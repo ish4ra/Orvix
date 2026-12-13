@@ -639,10 +639,15 @@ void main() {
     expect(details, contains('var freeStreamingRanking = !hasCloudConnection;'));
     expect(details, isNot(contains('hasDebridConnection')));
     expect(details, contains('Future<bool> _hasCloudConnection() async'));
+    // Find Sources starts the check alongside provider loading and hands the
+    // answer to the picker, so it is not awaited at every call site.
     expect(
-      RegExp(r'await _hasCloudConnection\(\)').allMatches(details).length,
+      RegExp(r'(?:await |= )_hasCloudConnection\(\)')
+          .allMatches(details)
+          .length,
       greaterThanOrEqualTo(5),
     );
+    expect(details, contains('knownCloudConnection: hasCloudConnection,'));
     expect(details, isNot(contains('preferFreeP2p: !hasDebrid')));
     expect(
       RegExp(r'preferFreeP2p: !hasCloudConnection').allMatches(details).length,

@@ -406,11 +406,12 @@ class LocalTorrentService {
   // Nuvio keeps a small public tracker fallback set in addition to provider
   // trackers. Stremio's server also accepts explicit peer-search sources.
   // Keeping these here makes startup less dependent on one stale addon tracker
-  // while DHT/PeX remain enabled in the native engine.
+  // while DHT/PeX remain enabled in the native engine. Trackers that have
+  // been offline for years (tracker.openbittorrent.com) are left out: every
+  // probe would wait on their announce for nothing.
   static const List<String> fallbackTrackers = <String>[
     'udp://tracker.opentrackr.org:1337/announce',
     'udp://open.stealth.si:80/announce',
-    'udp://tracker.openbittorrent.com:6969/announce',
     'udp://exodus.desync.com:6969/announce',
     'udp://tracker.torrent.eu.org:451/announce',
   ];

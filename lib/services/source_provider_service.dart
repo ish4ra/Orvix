@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -64,6 +66,7 @@ class SourceResult {
     this.videoHash,
     this.bingeGroup,
     this.providerPosition,
+    this.mergedProviders = const <String>[],
   });
 
   final String provider;
@@ -108,6 +111,12 @@ class SourceResult {
   /// Zero-based position of this stream in its provider's own response.
   /// Diagnostics only: it never affects ordering.
   final int? providerPosition;
+
+  /// Every provider that returned this torrent when several providers
+  /// answered with the same info hash and the rows were merged into one
+  /// ([SourceProviderService.mergeTorrentDuplicates]), starting with
+  /// [provider]. Empty for a row that was not merged.
+  final List<String> mergedProviders;
 
   int get qualityRank {
     var rank = switch (quality?.toUpperCase()) {
@@ -315,6 +324,168 @@ class _AddonResolveOutcome {
   final bool failed;
 }
 
+/// One step of [SourceProviderService.resolveProgressive]: the merged,
+/// de-duplicated and ordered results of every provider that has answered so
+/// far. [results] is built exactly as [SourceProviderService.resolve] builds
+/// its answer, so the last update (when [complete]) equals that answer.
+class SourceResolutionUpdate {
+  const SourceResolutionUpdate({
+    required this.results,
+    required this.completedProviders,
+    required this.totalProviders,
+    this.providerFailures = 0,
+  });
+
+  /// Nothing has answered yet.
+  const SourceResolutionUpdate.pending()
+      : results = const <SourceResult>[],
+        completedProviders = 0,
+        totalProviders = 1,
+        providerFailures = 0;
+
+  final List<SourceResult> results;
+  final int completedProviders;
+  final int totalProviders;
+
+  /// Providers that answered with an error, a timeout or a bad response.
+  final int providerFailures;
+
+  bool get complete => completedProviders >= totalProviders;
+
+  /// Providers still being waited for.
+  int get pendingProviders =>
+      complete ? 0 : totalProviders - completedProviders;
+
+  SourceResolutionUpdate _asComplete() => SourceResolutionUpdate(
+        results: results,
+        completedProviders: totalProviders,
+        totalProviders: totalProviders,
+        providerFailures: providerFailures,
+      );
+}
+
+/// A running resolution that several callers can share: [resolve] waits for
+/// [done]; [resolveProgressive] replays [latest] and then every later update.
+class _ResolveJob {
+  _ResolveJob(int totalProviders)
+      : latest = SourceResolutionUpdate(
+          results: const <SourceResult>[],
+          completedProviders: 0,
+          totalProviders: totalProviders,
+        ) {
+    // A progressive caller never awaits [done]; its error reaches it through
+    // [updates]. [resolve] still sees it when awaiting [done].
+    _done.future.ignore();
+  }
+
+  SourceResolutionUpdate latest;
+  final StreamController<SourceResolutionUpdate> _updates =
+      StreamController<SourceResolutionUpdate>.broadcast();
+  final Completer<List<SourceResult>> _done = Completer<List<SourceResult>>();
+
+  Future<List<SourceResult>> get done => _done.future;
+
+  void publish(SourceResolutionUpdate update) {
+    latest = update;
+    _updates.add(update);
+  }
+
+  void finish(List<SourceResult> results) {
+    if (!_done.isCompleted) _done.complete(results);
+    unawaited(_updates.close());
+  }
+
+  void fail(Object error, StackTrace stackTrace) {
+    if (!_done.isCompleted) _done.completeError(error, stackTrace);
+    _updates.addError(error, stackTrace);
+    unawaited(_updates.close());
+  }
+
+  /// The latest update now, then every later one, ending with the complete
+  /// update.
+  Stream<SourceResolutionUpdate> updates() {
+    late final StreamController<SourceResolutionUpdate> controller;
+    StreamSubscription<SourceResolutionUpdate>? subscription;
+    controller = StreamController<SourceResolutionUpdate>(
+      onListen: () {
+        controller.add(latest);
+        if (latest.complete || _updates.isClosed) {
+          if (!latest.complete) {
+            // Failed before completing: the error went to earlier listeners
+            // only, so report it here too.
+            done.then<void>((_) {}, onError: controller.addError).whenComplete(
+                  () => unawaited(controller.close()),
+                );
+            return;
+          }
+          unawaited(controller.close());
+          return;
+        }
+        subscription = _updates.stream.listen(
+          controller.add,
+          onError: controller.addError,
+          onDone: () => unawaited(controller.close()),
+        );
+      },
+      onCancel: () => subscription?.cancel(),
+    );
+    return controller.stream;
+  }
+}
+
+/// [SourceProviderService.resolveProgressive] as a listenable value for a
+/// source list: [value] is the latest update. [firstUsable] completes with
+/// the first update that has results (or the complete one, possibly empty);
+/// [done] with the complete update. An error before any result fails
+/// [firstUsable]; a later error ends the feed with what had arrived.
+class SourceResolutionFeed extends ValueNotifier<SourceResolutionUpdate> {
+  SourceResolutionFeed(Stream<SourceResolutionUpdate> updates)
+      : super(const SourceResolutionUpdate.pending()) {
+    _subscription = updates.listen(
+      (update) {
+        value = update;
+        if (!_firstUsable.isCompleted &&
+            (update.results.isNotEmpty || update.complete)) {
+          _firstUsable.complete(update);
+        }
+        if (update.complete && !_done.isCompleted) _done.complete(update);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!_firstUsable.isCompleted) {
+          _firstUsable.completeError(error, stackTrace);
+        }
+        _end();
+      },
+      onDone: _end,
+    );
+  }
+
+  late final StreamSubscription<SourceResolutionUpdate> _subscription;
+  final Completer<SourceResolutionUpdate> _firstUsable =
+      Completer<SourceResolutionUpdate>();
+  final Completer<SourceResolutionUpdate> _done =
+      Completer<SourceResolutionUpdate>();
+  bool _disposed = false;
+
+  Future<SourceResolutionUpdate> get firstUsable => _firstUsable.future;
+  Future<SourceResolutionUpdate> get done => _done.future;
+
+  void _end() {
+    if (_done.isCompleted) return;
+    final finished = value._asComplete();
+    if (!_disposed) value = finished;
+    if (!_firstUsable.isCompleted) _firstUsable.complete(finished);
+    _done.complete(finished);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_subscription.cancel());
+    super.dispose();
+  }
+}
+
 class PinnedSourcePreference {
   const PinnedSourcePreference({
     required this.identity,
@@ -373,8 +544,7 @@ class SourceProviderService {
   bool _playbackHistoryLoaded = false;
   final Map<String, _SourceResolveCacheEntry> _resolveCache =
       <String, _SourceResolveCacheEntry>{};
-  final Map<String, Future<List<SourceResult>>> _resolveInFlight =
-      <String, Future<List<SourceResult>>>{};
+  final Map<String, _ResolveJob> _resolveInFlight = <String, _ResolveJob>{};
   final Map<String, bool> _lastResolveHadProviderFailures = <String, bool>{};
 
   static const resolveCacheTtl = Duration(minutes: 5);
@@ -877,7 +1047,271 @@ class SourceProviderService {
     bool seriesWide = false,
   }) {
     if (pinnedIdentity == null || pinnedIdentity.isEmpty) return false;
-    return sourceIdentity(result, seriesWide: seriesWide) == pinnedIdentity;
+    if (sourceIdentity(result, seriesWide: seriesWide) == pinnedIdentity) {
+      return true;
+    }
+    // A merged row still matches a pin made on any provider's copy of it.
+    for (final provider in result.mergedProviders) {
+      if (provider == result.provider) continue;
+      if (sourceIdentity(
+            _withProvider(result, provider),
+            seriesWide: seriesWide,
+          ) ==
+          pinnedIdentity) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static SourceResult _withProvider(SourceResult result, String provider) =>
+      SourceResult(
+        provider: provider,
+        title: result.title,
+        resource: result.resource,
+        isMagnet: result.isMagnet,
+        sortMode: result.sortMode,
+        quality: result.quality,
+        releaseQuality: result.releaseQuality,
+        preferredGroup: result.preferredGroup,
+        cached: result.cached,
+        seeders: result.seeders,
+        peers: result.peers,
+        sizeBytes: result.sizeBytes,
+        torrentFileIndex: result.torrentFileIndex,
+        fileNameHint: result.fileNameHint,
+        videoHash: result.videoHash,
+        bingeGroup: result.bingeGroup,
+        providerPosition: result.providerPosition,
+        mergedProviders: result.mergedProviders,
+      );
+
+  /// The lower-case BitTorrent info hash of a magnet source, or null for a
+  /// direct link or a magnet without one.
+  static String? infoHashOf(SourceResult result) {
+    if (!result.isMagnet) return null;
+    final hash = RegExp(r'xt=urn:btih:([a-z0-9]+)', caseSensitive: false)
+        .firstMatch(result.resource)
+        ?.group(1)
+        ?.toLowerCase();
+    return hash == null || hash.isEmpty ? null : hash;
+  }
+
+  /// The decoded `tr=` trackers of a magnet, in order, without duplicates.
+  static List<String> magnetTrackers(String magnet) {
+    final out = <String>[];
+    final seen = <String>{};
+    final queryIndex = magnet.indexOf('?');
+    if (queryIndex < 0) return out;
+    for (final part in magnet.substring(queryIndex + 1).split('&')) {
+      final equals = part.indexOf('=');
+      if (equals <= 0 || part.substring(0, equals).toLowerCase() != 'tr') {
+        continue;
+      }
+      final raw = part.substring(equals + 1);
+      String tracker;
+      try {
+        tracker = Uri.decodeQueryComponent(raw).trim();
+      } catch (_) {
+        tracker = raw.trim();
+      }
+      if (tracker.isNotEmpty && seen.add(tracker.toLowerCase())) {
+        out.add(tracker);
+      }
+    }
+    return out;
+  }
+
+  /// Merges torrent rows that several providers (Torrentio, Comet,
+  /// MediaFusion, AIOStreams, custom addons) returned for the same info hash
+  /// and file into one row. Direct links, and anything else without an info
+  /// hash, pass through untouched, as do copies of one torrent that point at
+  /// different files (a season pack's episodes).
+  ///
+  /// The merged row is built on the copy with the best file routing (a
+  /// fileIdx, then a file name) and the richest metadata, carries the
+  /// highest reported seeder and peer counts, every copy's trackers once,
+  /// and lists all providers in [SourceResult.mergedProviders]. It takes the
+  /// position of the first copy, so the input order is otherwise kept.
+  List<SourceResult> mergeTorrentDuplicates(List<SourceResult> results) {
+    // hash -> file index (null when not given) -> input positions.
+    final groups = <String, Map<int?, List<int>>>{};
+    for (var i = 0; i < results.length; i++) {
+      final hash = infoHashOf(results[i]);
+      if (hash == null) continue;
+      groups
+          .putIfAbsent(hash, () => <int?, List<int>>{})
+          .putIfAbsent(results[i].torrentFileIndex, () => <int>[])
+          .add(i);
+    }
+
+    final replacement = <int, SourceResult>{};
+    final dropped = <int>{};
+    for (final byFile in groups.values) {
+      // A copy without a file index belongs to the only file the other
+      // copies name. With several named files it is ambiguous; keep it apart.
+      final named = byFile.keys.whereType<int>().toList();
+      final unnamed = byFile[null];
+      if (unnamed != null && named.length == 1) {
+        byFile.remove(null);
+        byFile[named.single]!
+          ..addAll(unnamed)
+          ..sort();
+      }
+      for (final positions in byFile.values) {
+        if (positions.length < 2) continue;
+        replacement[positions.first] = _mergeSameTorrent(
+          [for (final i in positions) results[i]],
+        );
+        dropped.addAll(positions.skip(1));
+      }
+    }
+    if (replacement.isEmpty) return results;
+
+    return <SourceResult>[
+      for (var i = 0; i < results.length; i++)
+        if (!dropped.contains(i)) replacement[i] ?? results[i],
+    ];
+  }
+
+  /// How good a copy is as the base of a merged row: exact file routing
+  /// first, then how much metadata it carries, then reported seeders.
+  static int _mergeBaseRank(SourceResult r) {
+    final metadata = <bool>[
+      r.quality != null,
+      r.releaseQuality != null,
+      (r.sizeBytes ?? 0) > 0,
+      r.videoHash != null,
+      r.bingeGroup != null,
+      r.seeders != null,
+      r.peers != null,
+    ].where((present) => present).length;
+    return (r.torrentFileIndex != null ? 1 : 0) * 100000000 +
+        (r.fileNameHint?.trim().isNotEmpty == true ? 1 : 0) * 10000000 +
+        metadata * 1000000 +
+        (r.seeders ?? -1).clamp(-1, 999998).toInt() +
+        1;
+  }
+
+  SourceResult _mergeSameTorrent(List<SourceResult> copies) {
+    var base = copies.first;
+    for (final copy in copies.skip(1)) {
+      // Ties keep the earlier copy (the earlier provider), so the result
+      // does not depend on anything but the provider order.
+      if (_mergeBaseRank(copy) > _mergeBaseRank(base)) base = copy;
+    }
+    int? highest(int? Function(SourceResult) field) {
+      int? best;
+      for (final copy in copies) {
+        final value = field(copy);
+        if (value != null && (best == null || value > best)) best = value;
+      }
+      return best;
+    }
+
+    T? firstOf<T>(T? Function(SourceResult) field) {
+      final own = field(base);
+      if (own != null) return own;
+      for (final copy in copies) {
+        final value = field(copy);
+        if (value != null) return value;
+      }
+      return null;
+    }
+
+    final seeders = highest((c) => c.seeders);
+    final peers = highest((c) => c.peers);
+    final quality = firstOf((c) => c.quality);
+    final releaseQuality = firstOf((c) => c.releaseQuality);
+    final cached = copies.any((c) => c.cached);
+    final preferredGroup = copies.any((c) => c.preferredGroup);
+
+    // Trackers: the base copy's first, then each other copy's new ones.
+    final known =
+        magnetTrackers(base.resource).map((t) => t.toLowerCase()).toSet();
+    final extra = <String>[];
+    for (final copy in copies) {
+      if (identical(copy, base)) continue;
+      for (final tracker in magnetTrackers(copy.resource)) {
+        if (known.add(tracker.toLowerCase())) extra.add(tracker);
+      }
+    }
+    final resource = extra.isEmpty
+        ? base.resource
+        : '${base.resource}'
+            '${base.resource.contains('?') ? '&' : '?'}'
+            '${extra.map((t) => 'tr=${Uri.encodeComponent(t)}').join('&')}';
+
+    final providers = <String>[base.provider];
+    for (final copy in copies) {
+      if (!providers.contains(copy.provider)) providers.add(copy.provider);
+    }
+
+    // The first title line shows the stats; rebuild it for the merged values.
+    var title = base.title;
+    final newline = title.indexOf('\n');
+    if (newline >= 0 &&
+        (seeders != base.seeders ||
+            peers != base.peers ||
+            cached != base.cached ||
+            preferredGroup != base.preferredGroup ||
+            quality != base.quality ||
+            releaseQuality != base.releaseQuality)) {
+      title = '${_statsLine(
+        cached: cached,
+        preferredGroup: preferredGroup,
+        releaseQuality: releaseQuality,
+        quality: quality,
+        seeders: seeders,
+        peers: peers,
+        sizeBytes: base.sizeBytes,
+      )}${title.substring(newline)}';
+    }
+
+    return SourceResult(
+      provider: base.provider,
+      title: title,
+      resource: resource,
+      isMagnet: true,
+      sortMode: base.sortMode,
+      quality: quality,
+      releaseQuality: releaseQuality,
+      preferredGroup: preferredGroup,
+      cached: cached,
+      seeders: seeders,
+      peers: peers,
+      // Size, file routing and the video hash are also carried in the
+      // magnet's x-orvix parameters, so they stay the base copy's.
+      sizeBytes: base.sizeBytes,
+      torrentFileIndex: base.torrentFileIndex,
+      fileNameHint: base.fileNameHint,
+      videoHash: base.videoHash,
+      bingeGroup: firstOf((c) => c.bingeGroup),
+      providerPosition: base.providerPosition,
+      mergedProviders: providers.length > 1 ? providers : const <String>[],
+    );
+  }
+
+  String _statsLine({
+    required bool cached,
+    required bool preferredGroup,
+    required String? releaseQuality,
+    required String? quality,
+    required int? seeders,
+    required int? peers,
+    required int? sizeBytes,
+  }) {
+    // Existing source sheet renders two title lines. Put the useful stats
+    // first so they remain visible even when a long release name truncates.
+    return <String>[
+      if (cached) '⚡ Cached',
+      if (preferredGroup) '⭐ Preferred',
+      if (releaseQuality != null) '🎞 $releaseQuality',
+      if (quality != null) '📺 $quality',
+      '👥 ${seeders?.toString() ?? '—'} seeders',
+      if (peers != null) '🔗 $peers peers',
+      '💾 ${_formatSize(sizeBytes) ?? 'size unknown'}',
+    ].join('  •  ');
   }
 
   String _pinPreferenceKey(String targetKey) =>
@@ -1152,6 +1586,7 @@ class SourceProviderService {
         'seederBand': _freeSeederHealthRank(result.seeders),
         'peerBand': _freePeerHealthRank(result.peers),
         'sizeBand': _freeSizeEfficiencyRank(result),
+        'heavyWeakSwarm': _freeHeavyWeakSwarmRank(result),
         'history': _historyRank(result),
       };
 
@@ -1165,12 +1600,39 @@ class SourceProviderService {
           criterion.name: _criterionValue(result, criterion),
       };
 
+  // Free P2P score weights. The bands are chosen so that, among torrents
+  // with complete seeds, the reported seeder tier is the main signal:
+  //
+  //  * two seeder tiers (for example 3 vs 15 seeds) outweigh an exact file
+  //    index/name plus the whole H.264-vs-untagged codec preference, so a
+  //    1- or 3-seed torrent can never beat or tie a 150-200+ seed one just
+  //    because it carries a fileIdx or "x264" in its name;
+  //  * payload size still matters (a compact encode on a viable swarm beats
+  //    a 9 GB remux), and a heavy payload on a weak swarm is penalised on
+  //    top of that, while a heavy payload on a strong swarm (100+ seeds) is
+  //    not, so healthy high-seed 1080p/4K torrents stay near the top;
+  //  * none of it can lift a source with no reported seed above one that has
+  //    seeds: availability outweighs every other band combined.
+  static const _freeDirectWeight = 2000000000;
+  static const _freeAvailabilityWeight = 400000000;
+  static const _freeFormatRiskPenalty = 200000000;
+  static const _freeSeederTierWeight = 20000000;
+  static const _freeExactFileWeight = 15000000;
+  static const _freeSizeBandWeight = 8000000;
+  static const _freeUniversalWeight = 5000000;
+  static const _freeHeavyWeakSwarmWeight = 20000000;
+  static const _freePeerTierWeight = 2000000;
+  static const _freeRecentSuccessBoost = 80000000;
+  static const _freeMostlySuccessBoost = 30000000;
+  static const _freeRecentFailurePenalty = 1500000000;
+
   int _freeStreamingScore(SourceResult result) {
     final history = _historyRank(result);
     final direct = result.isMagnet ? 0 : 1;
     final availability =
         _freeAvailabilityRank(result.seeders, result.peers);
     final universal = _universalPlaybackRank(result);
+    final formatRisk = result.isMagnet && !result.compatibilityFriendly ? 1 : 0;
     final exactFile = result.torrentFileIndex != null ||
             result.fileNameHint?.trim().isNotEmpty == true
         ? 1
@@ -1178,28 +1640,67 @@ class SourceProviderService {
     final seedHealth = _freeSeederHealthRank(result.seeders);
     final peerHealth = _freePeerHealthRank(result.peers);
     final size = _freeSizeEfficiencyRank(result);
+    final heavyWeakSwarm = _freeHeavyWeakSwarmRank(result);
 
     // Real playback history is stronger evidence than a provider's reported
     // swarm snapshot. Keep failures heavily penalized, while giving a modest
     // boost to a release that recently started successfully on this install.
-    // The boost stays below availability/exact-file signals so it cannot make
-    // a dead or badly routed torrent outrank a currently viable source.
-    final recentFailurePenalty = history <= -2 ? 1500000000 : 0;
-    final recentSuccessBoost = history >= 2 ? 80000000 : history > 0 ? 30000000 : 0;
+    // The boost stays below availability so it cannot make a dead torrent
+    // outrank a currently viable source; it can outweigh up to three seeder
+    // tiers between two viable swarms.
+    final recentFailurePenalty =
+        history <= -2 ? _freeRecentFailurePenalty : 0;
+    final recentSuccessBoost = history >= 2
+        ? _freeRecentSuccessBoost
+        : history > 0
+            ? _freeMostlySuccessBoost
+            : 0;
 
-    return direct * 2000000000 +
-        availability * 400000000 +
-        universal * 30000000 +
-        exactFile * 120000000 +
-        seedHealth * 10000000 +
-        peerHealth * 2000000 +
+    return direct * _freeDirectWeight +
+        availability * _freeAvailabilityWeight +
+        seedHealth * _freeSeederTierWeight +
+        exactFile * _freeExactFileWeight +
+        universal * _freeUniversalWeight +
+        peerHealth * _freePeerTierWeight +
         recentSuccessBoost +
         // Once a swarm is viable, a practical payload matters to real startup
         // more than chasing another raw-seeder bucket. This lets a healthy
         // compact 720p encode outrank a very heavy 1080p/4K torrent without
         // giving resolution itself any bonus.
-        size * 2000000 -
+        size * _freeSizeBandWeight -
+        heavyWeakSwarm * _freeHeavyWeakSwarmWeight -
+        formatRisk * _freeFormatRiskPenalty -
         recentFailurePenalty;
+  }
+
+  /// How strongly a heavy payload is penalised for the swarm that has to
+  /// deliver it: payload tier (over 6 GB: 1, over 15 GB: 2, over 30 GB: 3)
+  /// times swarm weakness (under 10 seeds: 4, under 25: 3, under 50: 2,
+  /// under 100: 1, 100 or more: 0). This is what makes the HEAVY label count
+  /// in the order on weak swarms without burying a well-seeded remux.
+  int _freeHeavyWeakSwarmRank(SourceResult result) {
+    if (!result.isMagnet) return 0;
+    final bytes = result.sizeBytes ?? 0;
+    const gb = 1024 * 1024 * 1024;
+    final payload = bytes > 30 * gb
+        ? 3
+        : bytes > 15 * gb
+            ? 2
+            : bytes > 6 * gb
+                ? 1
+                : 0;
+    if (payload == 0) return 0;
+    final seeders = result.seeders ?? 0;
+    final weakness = seeders >= 100
+        ? 0
+        : seeders >= 50
+            ? 1
+            : seeders >= 25
+                ? 2
+                : seeders >= 10
+                    ? 3
+                    : 4;
+    return payload * weakness;
   }
 
   int _freeAvailabilityRank(int? seeders, int? peers) {
@@ -1321,15 +1822,71 @@ class SourceProviderService {
     return host.isNotEmpty ? uri!.host : 'Source provider';
   }
 
+  /// Every enabled provider's streams for [item] (and [episode]), merged,
+  /// de-duplicated and ordered by Source Priority. Waits for every provider;
+  /// see [resolveProgressive] for results as each provider answers. Both
+  /// share one request per title and one cache: a complete answer is kept
+  /// for [resolveCacheTtl], an answer with a failed provider for
+  /// [partialResolveCacheTtl].
   Future<List<SourceResult>> resolve(
     MediaItem item, {
     EpisodeItem? episode,
     bool includeLowQuality = false,
     bool forceRefresh = false,
   }) async {
+    final start = await _startResolve(
+      item,
+      episode: episode,
+      includeLowQuality: includeLowQuality,
+      forceRefresh: forceRefresh,
+    );
+    final cached = start.cached;
+    if (cached != null) return [...cached];
+    return [...await start.job!.done];
+  }
+
+  /// [resolve], one update per provider answer: each update holds the
+  /// merged, de-duplicated and ordered results of every provider that has
+  /// answered so far, so one slow provider never holds back the others. The
+  /// last update is complete and equals what [resolve] returns. A cached
+  /// answer, or one already being fetched, is shared exactly as in
+  /// [resolve].
+  Stream<SourceResolutionUpdate> resolveProgressive(
+    MediaItem item, {
+    EpisodeItem? episode,
+    bool includeLowQuality = false,
+    bool forceRefresh = false,
+  }) async* {
+    final start = await _startResolve(
+      item,
+      episode: episode,
+      includeLowQuality: includeLowQuality,
+      forceRefresh: forceRefresh,
+    );
+    final cached = start.cached;
+    if (cached != null) {
+      yield SourceResolutionUpdate(
+        results: [...cached],
+        completedProviders: start.providers,
+        totalProviders: start.providers,
+      );
+      return;
+    }
+    yield* start.job!.updates();
+  }
+
+  Future<({List<SourceResult>? cached, _ResolveJob? job, int providers})>
+      _startResolve(
+    MediaItem item, {
+    EpisodeItem? episode,
+    required bool includeLowQuality,
+    required bool forceRefresh,
+  }) async {
     await _ensurePlaybackHistoryLoaded();
     final addons = await getAddonUrls();
-    if (addons.isEmpty) return const [];
+    if (addons.isEmpty) {
+      return (cached: const <SourceResult>[], job: null, providers: 0);
+    }
     final sortMode = await getSortMode();
     final priority = await getPriorityOrder();
     final show3D = await getShow3D();
@@ -1356,40 +1913,32 @@ class SourceProviderService {
     if (!forceRefresh &&
         cached != null &&
         DateTime.now().difference(cached.createdAt) < cached.ttl) {
-      return [...cached.results];
+      return (cached: cached.results, job: null, providers: addons.length);
     }
 
     final running = _resolveInFlight[cacheKey];
-    if (!forceRefresh && running != null) return [...await running];
+    if (!forceRefresh && running != null) {
+      return (cached: null, job: running, providers: addons.length);
+    }
 
     final failureKey = '$type::$mediaId';
-    var providerFailed = false;
-    final future = (() async {
-      final outcomes = await Future.wait(
-        addons.map(
-          (addon) => _resolveAddon(
-            addon,
-            type,
-            mediaId,
-            item,
-            episode,
-            sortMode,
-            show3D,
-            preferredGroups,
-          ),
-        ),
-      );
+    final job = _ResolveJob(addons.length);
+    _resolveInFlight[cacheKey] = job;
 
-      providerFailed = outcomes.any((outcome) => outcome.failed);
-
-      final out = <SourceResult>[];
+    List<SourceResult> build(List<_AddonResolveOutcome?> outcomes) {
+      // Provider order, not answer order, so every update (and the final
+      // answer) is the same however fast each provider was.
+      final collected = <SourceResult>[];
       final seen = <String>{};
       for (final outcome in outcomes) {
+        if (outcome == null) continue;
         for (final result in outcome.results) {
           final dedupeKey = '${result.provider}\u0000${result.resource}';
-          if (seen.add(dedupeKey)) out.add(result);
+          if (seen.add(dedupeKey)) collected.add(result);
         }
       }
+      // The same torrent from several providers becomes one row.
+      final out = mergeTorrentDuplicates(collected);
 
       var visible = out;
       if (!includeLowQuality && !showLowQuality) {
@@ -1408,43 +1957,86 @@ class SourceProviderService {
         }
       }
       return sortResults(visible, priority);
-    })();
-
-    _resolveInFlight[cacheKey] = future;
-    try {
-      final results = await future;
-      _lastResolveHadProviderFailures[failureKey] = providerFailed;
-      if (!providerFailed) {
-        _resolveCache[cacheKey] = _SourceResolveCacheEntry(
-          createdAt: DateTime.now(),
-          results: results,
-          complete: true,
-        );
-      } else if (results.isNotEmpty) {
-        _resolveCache[cacheKey] = _SourceResolveCacheEntry(
-          createdAt: DateTime.now(),
-          results: results,
-          complete: false,
-        );
-      } else {
-        // Every answer that came back was empty and at least one provider
-        // failed. That is not a real "no sources" answer, so it must not be
-        // served from cache: the next request asks the providers again.
-        _resolveCache.remove(cacheKey);
-      }
-      return [...results];
-    } finally {
-      // A forced refresh replaces the in-flight entry; only remove our own.
-      if (identical(_resolveInFlight[cacheKey], future)) {
-        _resolveInFlight.remove(cacheKey);
-      }
-      if (_resolveCache.length > 30) {
-        final entries = _resolveCache.entries.toList()
-          ..sort((a, b) => b.value.createdAt.compareTo(a.value.createdAt));
-        final keep = entries.take(24).map((entry) => entry.key).toSet();
-        _resolveCache.removeWhere((key, value) => !keep.contains(key));
-      }
     }
+
+    unawaited(() async {
+      try {
+        final outcomes = List<_AddonResolveOutcome?>.filled(
+          addons.length,
+          null,
+        );
+        var completed = 0;
+        var failures = 0;
+        await Future.wait([
+          for (var i = 0; i < addons.length; i++)
+            _resolveAddon(
+              addons[i],
+              type,
+              mediaId,
+              item,
+              episode,
+              sortMode,
+              show3D,
+              preferredGroups,
+            ).then((outcome) {
+              outcomes[i] = outcome;
+              completed++;
+              if (outcome.failed) failures++;
+              if (completed < addons.length) {
+                job.publish(SourceResolutionUpdate(
+                  results: List<SourceResult>.unmodifiable(build(outcomes)),
+                  completedProviders: completed,
+                  totalProviders: addons.length,
+                  providerFailures: failures,
+                ));
+              }
+            }),
+        ]);
+
+        final providerFailed = failures > 0;
+        final results = build(outcomes);
+        _lastResolveHadProviderFailures[failureKey] = providerFailed;
+        if (!providerFailed) {
+          _resolveCache[cacheKey] = _SourceResolveCacheEntry(
+            createdAt: DateTime.now(),
+            results: results,
+            complete: true,
+          );
+        } else if (results.isNotEmpty) {
+          _resolveCache[cacheKey] = _SourceResolveCacheEntry(
+            createdAt: DateTime.now(),
+            results: results,
+            complete: false,
+          );
+        } else {
+          // Every answer that came back was empty and at least one provider
+          // failed. That is not a real "no sources" answer, so it must not be
+          // served from cache: the next request asks the providers again.
+          _resolveCache.remove(cacheKey);
+        }
+        job.publish(SourceResolutionUpdate(
+          results: List<SourceResult>.unmodifiable(results),
+          completedProviders: addons.length,
+          totalProviders: addons.length,
+          providerFailures: failures,
+        ));
+        job.finish(results);
+      } catch (error, stackTrace) {
+        job.fail(error, stackTrace);
+      } finally {
+        // A forced refresh replaces the in-flight entry; only remove our own.
+        if (identical(_resolveInFlight[cacheKey], job)) {
+          _resolveInFlight.remove(cacheKey);
+        }
+        if (_resolveCache.length > 30) {
+          final entries = _resolveCache.entries.toList()
+            ..sort((a, b) => b.value.createdAt.compareTo(a.value.createdAt));
+          final keep = entries.take(24).map((entry) => entry.key).toSet();
+          _resolveCache.removeWhere((key, value) => !keep.contains(key));
+        }
+      }
+    }());
+    return (cached: null, job: job, providers: addons.length);
   }
 
   /// Whether the most recent resolve for this title/episode had at least one
@@ -1608,19 +2200,15 @@ class SourceProviderService {
 
         if (resource == null) continue;
 
-        // Existing source sheet renders two title lines. Put the useful stats
-        // first so they remain visible even when a long release name truncates.
-        final statParts = <String>[
-          if (cached) '⚡ Cached',
-          if (preferredGroup) '⭐ Preferred',
-          if (releaseQuality != null) '🎞 $releaseQuality',
-          if (quality != null) '📺 $quality',
-          '👥 ${seeders?.toString() ?? '—'} seeders',
-          if (peers != null) '🔗 $peers peers',
-          '💾 ${_formatSize(sizeBytes) ?? 'size unknown'}',
-        ];
-        final displayTitle =
-            '${statParts.join('  •  ')}\n${_compactTitle(rawTitle)}';
+        final displayTitle = '${_statsLine(
+          cached: cached,
+          preferredGroup: preferredGroup,
+          releaseQuality: releaseQuality,
+          quality: quality,
+          seeders: seeders,
+          peers: peers,
+          sizeBytes: sizeBytes,
+        )}\n${_compactTitle(rawTitle)}';
 
         out.add(
           SourceResult(

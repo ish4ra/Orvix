@@ -99,6 +99,44 @@ void main() {
       }
     });
 
+    test('swarm-first Free P2P order is independent of merge order', () {
+      final sources = SourceProviderService();
+      final answer = <SourceResult>[
+        _torrent('h1', title: 'Breaking.Bad.S01E01.1080p.WEB', seeders: 200,
+            fileIdx: null, position: 0),
+        _torrent('h2', title: 'Breaking.Bad.S01E01.1080p.WEB.x264.AAC',
+            seeders: 1, position: 1),
+        _torrent('h3', title: 'Breaking.Bad.S01E01.1080p.WEB.x265',
+            seeders: 200, position: 2),
+        _torrent('h4', title: 'Breaking.Bad.S01E01.2160p.REMUX',
+            quality: '2160P', seeders: 20, sizeMb: 45 * 1024, position: 3),
+        _torrent('h5', title: 'Breaking.Bad.S01E01.1080p.WEB.x264',
+            seeders: 3, position: 4),
+        _torrent('h6', title: 'Breaking.Bad.S01E01.1080p.WEB.x264',
+            seeders: null, position: 5),
+        _torrent('h7', title: 'Breaking.Bad.S01E01.1080p.WEB.x264',
+            seeders: 0, position: 6),
+      ];
+      final expected = _ids(sources.sortForFreeStreaming(answer));
+      for (final input in _permutations(answer)) {
+        expect(_ids(sources.sortForFreeStreaming(input)), expected);
+        expect(_ids(FreeP2pLiveProbeService().rank(input, sources)), expected);
+      }
+      // The two 200-seed swarms lead; the 1- and 3-seed hinted torrents
+      // follow; the weak heavy remux and the seedless ones come last.
+      expect(expected.take(2).toSet(), {
+        SourceRankingSnapshot.identityOf(answer[0]),
+        SourceRankingSnapshot.identityOf(answer[2]),
+      });
+      expect(expected.indexOf(SourceRankingSnapshot.identityOf(answer[3])),
+          greaterThan(expected.indexOf(
+              SourceRankingSnapshot.identityOf(answer[1]))));
+      expect(expected.skip(5).toSet(), {
+        SourceRankingSnapshot.identityOf(answer[5]),
+        SourceRankingSnapshot.identityOf(answer[6]),
+      });
+    });
+
     test('Source Priority order is independent of provider merge order', () {
       final sources = SourceProviderService();
       for (final priority in [
