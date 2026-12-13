@@ -43,8 +43,8 @@ jobs:
     name: Analyze + regressions
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: '1.27.x'
       - uses: subosito/flutter-action@v2
@@ -117,8 +117,8 @@ jobs:
     needs: quality
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: '1.27.x'
       - name: Ensure unzip for Flutter setup
@@ -186,11 +186,11 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -250,7 +250,7 @@ jobs:
             "$OUT/app-arm64-v8a-release.apk=arm64-v8a" \
             "$OUT/app-armeabi-v7a-release.apk=armeabi-v7a" \
             "$OUT/app-x86_64-release.apk=x86_64"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-mobile-ci-apks
           retention-days: 1
@@ -266,8 +266,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: android-mobile-ci-apks
           path: apks
@@ -294,11 +294,11 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -347,8 +347,8 @@ jobs:
           - arch: x86_64
             runner: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
         id: engine-cache
         with:
           path: macos-stream-engine
@@ -359,7 +359,7 @@ jobs:
         run: bash tools/build_macos_stream_engine.sh macos-stream-engine
       # Saved right after building, so a failing check below does not cost
       # another twenty-minute build. The checks run on every use anyway.
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: steps.engine-cache.outputs.cache-hit != 'true'
         with:
           path: macos-stream-engine
@@ -373,7 +373,7 @@ jobs:
       - name: Start the engine inside the App Sandbox
         shell: bash
         run: bash tools/macos_sandbox_engine_test.sh macos-stream-engine/orvix-stream-server
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-stream-engine-${{ matrix.arch }}
           retention-days: 1
@@ -383,9 +383,9 @@ jobs:
   macos:
     name: Build macOS
     needs: [quality, macos-engine]
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -404,7 +404,7 @@ jobs:
         run: flutter pub get
       - name: Build macOS app
         run: flutter build macos --release
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: macos-stream-engine-*
           path: macos-stream-engine
@@ -440,9 +440,9 @@ jobs:
   ios-modern:
     name: Build iOS Modern sideload IPA
     needs: quality
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -464,7 +464,7 @@ jobs:
           PUBSPEC_VERSION="$(awk '$1 == "version:" {print $2}' pubspec.yaml)"
           V="${PUBSPEC_VERSION%%+*}"
           bash tools/verify_ios_ipa.sh "Orvix-v$V-iOS-15.5-Plus.ipa" "$V" "${PUBSPEC_VERSION#*+}" modern
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ios-modern
           retention-days: 1
@@ -478,9 +478,9 @@ jobs:
   ios-legacy:
     name: Build iOS Legacy sideload IPA
     needs: quality
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Select Xcode 16.4
         shell: bash
         run: |
@@ -514,7 +514,7 @@ jobs:
           PUBSPEC_VERSION="$(awk '$1 == "version:" {print $2}' pubspec.yaml)"
           V="${PUBSPEC_VERSION%%+*}"
           bash tools/verify_ios_legacy_ipa.sh "Orvix-v$V-iOS-12-Legacy.ipa" "$V" "${PUBSPEC_VERSION#*+}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ios-legacy
           retention-days: 1
@@ -537,11 +537,11 @@ jobs:
       matrix:
         flavor: [mobile, tv]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '25'
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -601,7 +601,7 @@ jobs:
           AAPT2="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -1)"
           test "$("$AAPT2" dump packagename "$APK")" = com.orvix.orvix.wptest
           cp "$APK" "orvix-watch-party-test-${{ matrix.flavor }}.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: orvix-watch-party-test-android-${{ matrix.flavor }}
           retention-days: 7
@@ -614,8 +614,8 @@ jobs:
     needs: quality
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: '1.22.x'
       - name: Ensure unzip for Flutter setup
@@ -689,7 +689,7 @@ jobs:
           if (-not (Test-Path 'build\windows\x64\runner\Release\orvix-media-engine.exe')) {
             throw 'Orvix media engine was not built.'
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: orvix-watch-party-test-windows
           retention-days: 7
@@ -700,9 +700,9 @@ jobs:
     name: Watch Party test build (macOS)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.watch_party_test_build }}
     needs: [quality, macos-engine]
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -731,7 +731,7 @@ jobs:
           set -euo pipefail
           flutter build macos --release \
             --dart-define-from-file="$RUNNER_TEMP/orvix-test-defines.json"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: macos-stream-engine-*
           path: macos-stream-engine
@@ -778,14 +778,14 @@ jobs:
           bash tools/macos_launch_smoke_test.sh macos-test-report \
             "$FOLDER/Orvix Watch Party Test.app" \
             "$FOLDER/Orvix Watch Party Test 2.app" 2>&1 | tee macos-test-report/launch.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: orvix-watch-party-test-macos-report
           retention-days: 7
           if-no-files-found: warn
           path: macos-test-report/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: orvix-watch-party-test-macos
           retention-days: 7
