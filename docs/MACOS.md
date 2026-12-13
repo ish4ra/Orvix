@@ -33,7 +33,17 @@ Intel machine:
   `licenses/stream-server`), prepared by `tools/patch_macos_stream_engine.py`;
 - linked statically against libtorrent 2.0.11 and OpenSSL, so it depends on
   nothing but macOS (the build fails otherwise);
-- cached, so it is rebuilt only when those two scripts change.
+- built from pinned sources only: the Boost headers (1.92.0, headers only,
+  nothing of Boost is compiled) and OpenSSL (3.5.10, built static for the
+  target architecture and macOS 11.0) are downloaded from their official
+  GitHub releases and checked against SHA-256 sums written in the script
+  before they are unpacked; a mismatch stops the build. cmake, pkg-config,
+  Rust and clang come from the build machine. Nothing is installed with
+  Homebrew: on Intel Macs Homebrew builds those formulae from source, which
+  took about 55 minutes and pushed the Intel job to its 90-minute limit;
+- cached, so it is rebuilt only when those two scripts change. All versions
+  and checksums live in `tools/build_macos_stream_engine.sh`, so bumping one
+  changes the cache key in both workflows.
 
 The patch changes only the headless start-up: no FFmpeg requirement, listen
 on `127.0.0.1` only (port from `ORVIX_STREAM_SERVER_PORT`, default 11470, no
@@ -138,11 +148,11 @@ Known gaps:
 - **Free P2P playback has not been seen working on a Mac yet.** The engine
   is bundled and proven to start and answer inside the sandbox in CI; playing
   a torrent through the app needs a real Mac.
-- The engine is linked against the build machine's OpenSSL, which is built
-  for that machine's macOS version. It is expected to run on older macOS
-  versions but that is untested.
-- **Intel** is built but cannot be run in CI (the build machines are Apple
-  Silicon).
+- The engine and its OpenSSL are built for macOS 11.0 and later, but have
+  only been run on the macOS version of the CI machines.
+- **Intel** is built and started (smoke test and sandbox test) on an Intel
+  CI machine (`macos-15-intel`), but Free P2P playback on an Intel Mac has
+  not been checked by hand.
 - The minimum macOS version is whatever the current Flutter template sets
   (12.0 with Flutter 3.50; the CI check prints `LSMinimumSystemVersion`).
   The "Require macOS 10.15+" step in `prerelease.yml` only edits a Podfile
