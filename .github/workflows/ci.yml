@@ -617,7 +617,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.22.x'
+          go-version: '1.27.x'
       - name: Ensure unzip for Flutter setup
         # Newer windows-latest images (20261207+) no longer ship unzip in Git
         # Bash, which subosito/flutter-action needs to extract the SDK. Images
