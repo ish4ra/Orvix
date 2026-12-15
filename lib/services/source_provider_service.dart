@@ -529,10 +529,11 @@ class SourceProviderService {
     'https://mediafusion.elfhosted.com',
   ];
 
-  // A distributor may inject an authorized/self-hosted Stremio-compatible
-  // Torrentio endpoint at build time without putting a public index URL in
-  // source control. Existing users are migrated automatically from the old
-  // manual provider list, so they do not have to add it again after updating.
+  // The built-in Torrentio endpoint. It defaults to the public Torrentio URL
+  // below, and a distributor may override it at build time with
+  // --dart-define=PIKORA_TORRENTIO_URL=<url> (an empty value ships without
+  // it). Existing users are migrated automatically from the old manual
+  // provider list, so they do not have to add it again after updating.
   static const _bundledTorrentioProvider = String.fromEnvironment(
     'PIKORA_TORRENTIO_URL',
     defaultValue: 'https://torrentio.strem.fun',
