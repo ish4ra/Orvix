@@ -2,6 +2,18 @@
 
 This file tracks user-visible changes to Orvix. Entries from v0.5.8 onward were reconciled with the tagged source and the published GitHub Release notes. Dates are GitHub Release publication dates (UTC). Versions with an `-alpha` or `-beta` suffix are **prereleases**. v0.7.8 was also published as a prerelease; every other version without a suffix is a stable release. Prerelease lines are summarized as one entry; each prerelease's own notes are on its GitHub Release.
 
+## v0.7.10-beta.5 — public beta (prerelease), 2026-12-16
+
+**Prerelease.** v0.7.9 remains the current stable release.
+
+- **AI Sinhala Subtitle Engine V2 (opt-in Beta, default off):** Phases 0–6 behind a one-tap Beta switch in Settings. Providers: Direct Gemini with your own key, OpenAI-compatible or local LLM endpoints, and Orvix Managed v2 with SSE streaming. Adds an EDF scheduler, a text-keyed JSONL resume cache, sparse-anchor alignment, and a unified Flutter Sinhala subtitle layer that lets Android TV and Android Mobile use native ExoPlayer. Also adds TV account sync, LAN QR pairing, and an unsigned macOS KeyVault fallback. With the switch off, AI Sinhala behaves as in v0.7.10-beta.4.
+- **Sinhala text:** subtitle cleanup (`SubtitleTextCleanup`) keeps ZWJ / ZWNJ, so Sinhala conjuncts render correctly in ExoPlayer and in external subtitle tracks.
+- **Free P2P fast start:** recalibrated swarm-health ranking, deduplication of the same info-hash across providers with merged trackers, progressive non-blocking source loading on phones and desktop, and an earlier desktop live probe with a strict per-batch time budget.
+- **Control Center:** Dashboard V2 with a backend preflight check and deploy runbook.
+- **Watch Party:** Phase 1 and navigation groundwork. Compiled out of every release build unless built with `--dart-define=ORVIX_WATCH_PARTY=true`.
+- **Build, CI and dependencies:** 7-Zip `unzip` shim for Flutter setup on newer Windows runners, a faster macOS Intel stream engine build from pinned Boost headers and OpenSSL, Go 1.27 in CI, hardened `renovate.json` rules, and updated docs and `THIRD_PARTY_NOTICES.md`.
+- The Windows installer and macOS app are still not code signed or notarized.
+
 ## v0.7.10-beta.4 — public beta (prerelease), 2026-10-14
 
 **Prerelease.** v0.7.9 remains the current stable release. v0.7.10-beta.1 to beta.3 were private test builds and were never published. Full notes: [`docs/release-notes/v0.7.10-beta.4.md`](docs/release-notes/v0.7.10-beta.4.md).
