@@ -16,7 +16,7 @@ Full license texts:
 | Component | Files | License | Upstream |
 |---|---|---|---|
 | Flutter engine and framework | `flutter_windows.dll`, `data/` | BSD-3-Clause, plus the licenses of the engine's own third-party code (see `NOTICES.Z`) | https://github.com/flutter/flutter |
-| media_kit, media_kit_video (pinned fork) | Dart code, `media_kit_video_plugin.dll` | MIT | https://github.com/media-kit/media-kit, fork at https://github.com/varunsalian/debrify (`packages/media_kit_patched`, `packages/media_kit_video_patched`) |
+| media_kit, media_kit_video (pinned fork) | Dart code, `media_kit_video_plugin.dll` | Upstream media_kit files: MIT. The fork's repository and Debrify's original code: AGPL-3.0-only | https://github.com/media-kit/media-kit, fork at https://github.com/varunsalian/debrify (`packages/media_kit_patched`, `packages/media_kit_video_patched`) |
 | media_kit_libs_windows_video | plugin code | MIT | https://github.com/media-kit/media-kit |
 | libmpv (with the libraries it is built with, including FFmpeg) | `libmpv-2.dll` | LGPL-2.1-or-later. The media-kit build configures mpv with `-Dgpl=false` and FFmpeg with `--disable-gpl`. Bundled libraries keep their own licenses | https://mpv.io, build: https://github.com/media-kit/libmpv-win32-video-build |
 | ANGLE | `libEGL.dll`, `libGLESv2.dll` | BSD-3-Clause | https://chromium.googlesource.com/angle/angle, build: https://github.com/alexmercerind/flutter-windows-ANGLE-OpenGL-ES |
@@ -38,6 +38,7 @@ Full license texts:
 | Component | License | Upstream |
 |---|---|---|
 | Noto Sans Sinhala (subtitle font) | SIL Open Font License 1.1 | https://github.com/notofonts/sinhala |
+| media_kit_libs_video | MIT | https://github.com/media-kit/media-kit |
 | supabase_flutter and its Supabase client packages | MIT | https://github.com/supabase/supabase-flutter |
 | http, crypto, jni (Dart team packages) | BSD-3-Clause | https://github.com/dart-lang |
 | shared_preferences, path_provider, url_launcher, video_player (Flutter team packages) | BSD-3-Clause | https://github.com/flutter/packages |
@@ -57,10 +58,18 @@ Full license texts:
 | libmpv for Android (`full` flavor) | Build scripts MIT. The bundled mpv/FFmpeg libraries follow their own licenses | https://github.com/media-kit/libmpv-android-video-build |
 | Stremio Android native streaming libraries (`libstream_server.so`, `libc++_shared.so`) | Being confirmed: the upstream repository has no top-level license file. `libc++` is Apache-2.0 WITH LLVM-exception | https://github.com/stremio-native/stremio-android |
 | rustls-platform-verifier (Android AAR) | MIT or Apache-2.0 | https://github.com/rustls/rustls-platform-verifier |
+| FFmpegKit (ffmpeg_kit_flutter_new_https) native libraries | LGPL-3.0 (wrapper), FFmpeg libraries under their LGPL build terms | https://github.com/sk3llo/ffmpeg_kit_flutter |
 
 ## macOS
 
 macOS packages contain the Flutter engine and the same Dart packages and media_kit/libmpv components listed above, in their macOS builds.
+
+| Component | License | Upstream |
+|---|---|---|
+| FFmpegKit (ffmpeg_kit_flutter_new_https) native libraries | LGPL-3.0 (wrapper), FFmpeg libraries under their LGPL build terms | https://github.com/sk3llo/ffmpeg_kit_flutter |
+| stream-server (with Orvix modifications), universal `orvix-stream-server` | MIT, Copyright (c) 2025 perpetus | https://github.com/stremio-native/stream-server. Orvix's patch: [`tools/patch_macos_stream_engine.py`](tools/patch_macos_stream_engine.py), [`licenses/stream-server/`](licenses/stream-server/) |
+
+The Modern iOS IPA also contains the FFmpegKit native libraries (LGPL-3.0, as above). The Legacy iOS IPA uses a Dart-only stand-in and contains none.
 
 ## Corrections
 

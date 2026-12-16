@@ -8,9 +8,29 @@
   "rebaseWhen": "behind-base-branch",
   "packageRules": [
     {
-      "description": "Group non-major application dependency updates",
+      "description": "Group non-major application dependency updates. 0.x minor bumps are excluded: in Dart/Flutter they are semver-breaking and must not ride along with safe updates.",
       "matchUpdateTypes": ["minor", "patch"],
+      "matchCurrentVersion": "!/^0\\./",
       "groupName": "non-major dependencies"
+    },
+    {
+      "description": "0.x minor updates (for example 0.5.x to 0.7.x) can break the API. Open them as their own PR, and only after approval on the Dependency Dashboard.",
+      "matchManagers": ["pub"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^0\\./",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Deliberately pinned or Legacy iOS (iOS 12, Dart 3.8.1) constrained packages. Upgrade them by hand with the Legacy iOS build checked, not through Renovate (see docs/ios-legacy-build.md and tools/ios_legacy/pubspec_overrides.yaml).",
+      "matchManagers": ["pub"],
+      "matchPackageNames": [
+        "window_manager",
+        "supabase_flutter",
+        "ffmpeg_kit_flutter_new_https",
+        "media_kit",
+        "media_kit_video"
+      ],
+      "enabled": false
     },
     {
       "description": "Group GitHub Actions updates",

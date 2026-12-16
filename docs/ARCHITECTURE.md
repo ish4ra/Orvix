@@ -103,7 +103,7 @@ PikPak relies on community-observed endpoints, so that integration may need main
 | --- | --- | --- |
 | Windows | `orvix-stream-server.exe`: the Orvix mod of `stremio-native/stream-server` ([`ORVIX_STREAM_SERVER_MOD.md`](ORVIX_STREAM_SERVER_MOD.md)), downloaded from this repository's `stream-server-orvix-v0.1.8.3` release and checked against GitHub's SHA-256 digest | `orvix-media-engine.exe` built from `tools/orvix-media-engine` (Go, local HTTP API for subtitle preparation, audio windows and media proxying); FFmpeg and ffprobe from BtbN's static LGPL Win64 build |
 | Android | `libstream_server.so` taken from the pinned `stremio-native/stremio-android` v1.2.4 APKs by `tools/prepare_android_native.sh` (SHA-256 checked) | Android Mobile: full libmpv build for media_kit (pinned JAR hashes, `tools/configure_android_mobile_media_kit.py`) |
-| macOS | not bundled by the release build | — |
+| macOS | `orvix-stream-server`: a universal (`arm64` and `x86_64`) build of the stream server, built by the `macos-engine` job with `tools/build_macos_stream_engine.sh` and bundled into the app by `tools/bundle_macos_stream_engine.sh` ([`MACOS.md`](MACOS.md)) | — |
 | iOS | none: Free P2P is not available on iOS | — |
 
 ## Subtitles and AI Sinhala
