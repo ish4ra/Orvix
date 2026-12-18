@@ -330,4 +330,168 @@ Después podemos volver a casa.
       );
     });
   });
+
+  group('translating ahead of playback', () {
+    tearDown(() {
+      AiSinhalaSubtitleService.debugTranslationOverride = null;
+      AiSinhalaSubtitleService.clearPreparedCache();
+    });
+
+    AiPreparedSubtitle dialogue(String key, List<String> lines) =>
+        AiPreparedSubtitle(
+          key: key,
+          title: 'Test',
+          sourceUrl: 'embedded.srt',
+          sourceMatch: 'embedded-native-track',
+          cues: [
+            for (var i = 0; i < lines.length; i++)
+              AiSubtitleCue(
+                start: Duration(seconds: i * 4),
+                end: Duration(seconds: i * 4 + 3),
+                source: lines[i],
+              ),
+          ],
+        );
+
+    test('a rejected line no longer costs the valid lines of its batch',
+        () async {
+      final requests = <List<String>>[];
+      AiSinhalaSubtitleService.debugTranslationOverride = (body) async {
+        final segments = (body['segments'] as List).cast<String>();
+        requests.add(segments);
+        return (
+          status: 200,
+          data: <String, Object?>{
+            'translations': [
+              // The AI keeps answering this lyric in English.
+              for (final segment in segments)
+                segment.startsWith('Sing along') ? segment : 'සිංහල $segment',
+            ],
+          },
+        );
+      };
+      final prepared = dialogue('salvage', [
+        'Where were you last night',
+        'I was at the station all night',
+        'Sing along with me now',
+        'We have to go right now',
+      ]);
+
+      await AiSinhalaSubtitleService.ensureTranslatedAround(
+        prepared,
+        Duration.zero,
+        lookBehind: 0,
+        lookAhead: 10,
+      );
+
+      expect(prepared.isTranslatedAt(0), isTrue);
+      expect(prepared.isTranslatedAt(1), isTrue);
+      expect(prepared.isTranslatedAt(3), isTrue);
+      expect(prepared.isTranslatedAt(2), isFalse);
+      expect(prepared.keepsEnglishAt(2), isTrue);
+      expect(prepared.cues[3].translation, 'සිංහල We have to go right now');
+      // One request for the batch, then only the rejected line again.
+      expect(requests, hasLength(3));
+      expect(requests[1], ['Sing along with me now']);
+      expect(requests[2], ['Sing along with me now']);
+
+      // Later passes do not ask for that line again.
+      await AiSinhalaSubtitleService.ensureTranslatedAround(
+        prepared,
+        Duration.zero,
+        lookBehind: 0,
+        lookAhead: 10,
+      );
+      expect(requests, hasLength(3));
+    });
+
+    test('an unusable batch does not stop the batches after it', () async {
+      final requests = <int>[];
+      AiSinhalaSubtitleService.debugTranslationOverride = (body) async {
+        final segments = (body['segments'] as List).cast<String>();
+        requests.add(segments.length);
+        // The first, full batch always comes back one line short.
+        final answered = segments.length == 36
+            ? segments.sublist(1)
+            : segments;
+        return (
+          status: 200,
+          data: <String, Object?>{
+            'translations': [
+              for (final segment in answered) 'සිංහල $segment',
+            ],
+          },
+        );
+      };
+      final prepared = dialogue('batches', [
+        for (var i = 0; i < 40; i++) 'Line $i is spoken right here',
+      ]);
+
+      await expectLater(
+        AiSinhalaSubtitleService.ensureTranslatedAround(
+          prepared,
+          Duration.zero,
+          lookBehind: 0,
+          lookAhead: 39,
+        ),
+        throwsA(
+          isA<AiSubtitleException>()
+              .having((error) => error.unusableBatch, 'unusableBatch', isTrue),
+        ),
+      );
+
+      expect(requests, [36, 36, 36, 4]);
+      for (var i = 36; i < 40; i++) {
+        expect(prepared.isTranslatedAt(i), isTrue, reason: 'cue $i');
+      }
+      expect(prepared.isTranslatedAt(0), isFalse);
+      // A wrong line count is retried later, not kept as English.
+      expect(prepared.keepsEnglishAt(0), isFalse);
+    });
+
+    test('a quota limit still stops at the first batch', () async {
+      var requests = 0;
+      AiSinhalaSubtitleService.debugTranslationOverride = (body) async {
+        requests++;
+        return (
+          status: 429,
+          data: <String, Object?>{'error': 'rate_limited'},
+        );
+      };
+      final prepared = dialogue('quota', [
+        for (var i = 0; i < 40; i++) 'Line $i is spoken right here',
+      ]);
+
+      await expectLater(
+        AiSinhalaSubtitleService.ensureTranslatedAround(
+          prepared,
+          Duration.zero,
+          lookBehind: 0,
+          lookAhead: 39,
+        ),
+        throwsA(
+          isA<AiSubtitleException>()
+              .having((error) => error.rateLimited, 'rateLimited', isTrue),
+        ),
+      );
+      expect(requests, 1);
+    });
+
+    test('complete-file translation stays all-or-nothing', () {
+      final service = File('lib/services/ai_sinhala_subtitle_service.dart')
+          .readAsStringSync();
+      final start =
+          service.indexOf('static Future<void> _translateIndicesResilient(');
+      final end =
+          service.indexOf('static Future<void> _translateMissingIndices(', start);
+      final resilient = service.substring(start, end);
+
+      expect(resilient, contains('await _translateIndices(prepared, indices);'));
+      expect(resilient, isNot(contains('keepValidLines')));
+      expect(
+        service,
+        contains('if (prepared.translatedCount != prepared.cues.length) {'),
+      );
+    });
+  });
 }
