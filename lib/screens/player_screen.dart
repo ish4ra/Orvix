@@ -1224,8 +1224,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     // Do not call this "ready" until actual Sinhala text exists. Translate the
-    // first window while the player remains paused and the loading overlay is
-    // visible. Later windows continue in the background.
+    // first window before that: at startup while the player is still paused
+    // behind the loading overlay, mid-play while the video keeps playing.
+    // The window starts at the playback position, so a mid-play start gets
+    // the current scene first rather than the opening of the title. Later
+    // windows continue in the background.
     try {
       if (mounted) {
         setState(() {
@@ -1235,7 +1238,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
       await AiSinhalaSubtitleService.ensureTranslatedAround(
         prepared,
-        Duration.zero,
+        widget.playback.player.state.position,
         lookBehind: 0,
         lookAhead: 36,
       );

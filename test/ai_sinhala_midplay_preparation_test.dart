@@ -110,6 +110,25 @@ void main() {
       );
     });
 
+    test('the first Sinhala lines are the ones at the playback position', () {
+      final start = player.indexOf('Future<bool> _prepareBufferedNativeCueAi({');
+      final end =
+          player.indexOf('Future<bool> _activateProgressiveNativeCueAi({', start);
+      final prepare = player.substring(start, end);
+
+      expect(
+        prepare,
+        contains(
+          'await AiSinhalaSubtitleService.ensureTranslatedAround(\n'
+          '        prepared,\n'
+          '        widget.playback.player.state.position,\n'
+          '        lookBehind: 0,\n'
+          '        lookAhead: 36,\n',
+        ),
+      );
+      expect(prepare, isNot(contains('        Duration.zero,\n')));
+    });
+
     test('the in-player menu does not promise a pause that never happens',
         () {
       expect(
