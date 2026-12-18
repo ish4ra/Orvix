@@ -92,15 +92,16 @@ class PlayerScreen extends StatefulWidget {
 
   /// Whether a stream that has not started when the startup watchdog fires
   /// keeps waiting instead of showing a startup failure. True for a local
-  /// Free P2P torrent on Android (mobile and TV): a swarm that is still
-  /// connecting is not a failure, and the failure card replaced the video
-  /// so a torrent that would have started was abandoned. Real player errors
-  /// still show. Other platforms and stream types keep the watchdog.
+  /// Free P2P torrent on every platform that runs the local engine (Android
+  /// Mobile and TV, Windows, macOS): a swarm that is still connecting is not
+  /// a failure, and the failure card replaced the video so a torrent that
+  /// would have started was abandoned. Real player errors still show.
+  /// Debrid, direct and other streams keep the watchdog.
   static bool slowStartKeepsWaiting({
-    required bool isAndroid,
+    required bool localEngine,
     required String url,
   }) =>
-      LocalP2pStartupPolicy.appliesTo(isAndroid: isAndroid, url: url);
+      LocalP2pStartupPolicy.appliesTo(localEngine: localEngine, url: url);
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -1768,10 +1769,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (_hasPlaybackActivity()) {
         _markPlaybackStarted();
       } else if (_localP2pStartupApplies) {
-        // Android local Free P2P: no startup deadline. The monitor shows a
-        // calm "still connecting" note after 30 s and ends the attempt only
-        // when MPV gave up on the stream or the torrent engine stopped
-        // answering. Back leaves at any time.
+        // Local Free P2P (Android, Windows, macOS): no startup deadline. The
+        // monitor shows a calm "still connecting" note after 30 s and ends
+        // the attempt only when MPV gave up on the stream or the torrent
+        // engine stopped answering. Back leaves at any time.
         _localP2pStartup().begin();
       } else {
         _startupTimer = Timer(const Duration(seconds: 30), () {
@@ -1816,7 +1817,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   bool get _localP2pStartupApplies => PlayerScreen.slowStartKeepsWaiting(
-        isAndroid: Platform.isAndroid,
+        localEngine:
+            Platform.isAndroid || Platform.isWindows || Platform.isMacOS,
         url: widget.url,
       );
 
