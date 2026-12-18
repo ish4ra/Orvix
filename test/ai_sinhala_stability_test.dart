@@ -119,4 +119,27 @@ void main() {
     // The in-player menu says why Sinhala paused.
     expect(player, contains("_aiPrefetchIssue ??\n"));
   });
+
+  test('a Sinhala line ends with its English cue on mpv', () {
+    final player = File('lib/screens/player_screen.dart').readAsStringSync();
+    final start =
+        player.indexOf('Future<void> _pollNativeSubtitleClock() async {');
+    final end = player.indexOf('void _acceptAutoSyncSample(int sample)', start);
+    final poll = player.substring(start, end);
+
+    final gap = poll.indexOf('if (startMs == null) {');
+    expect(gap, greaterThan(0));
+    final gapBranch = poll.substring(gap, poll.indexOf('return;', gap));
+    expect(
+      gapBranch,
+      contains('if (_timingTrackIsText && !_liveAiFallback) {'),
+    );
+    expect(gapBranch, contains('_lastNativeSubtitleStartMs = null;'));
+    expect(gapBranch, contains("setState(() => _aiDisplaySubtitle = '');"));
+    // The live Windows path keeps its own authored-duration timing.
+    expect(
+      poll.indexOf('await _pollLiveExactTextEvents();'),
+      lessThan(gap),
+    );
+  });
 }

@@ -4465,7 +4465,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     final startMs = await _nativeSubtitleStartMs();
-    if (startMs == null || !mounted) return;
+    if (!mounted) return;
+    if (startMs == null) {
+      // No subtitle on screen: the English cue ended, so its Sinhala line
+      // ends too instead of staying through the gap until the next line.
+      // The next cue, even one with the same start, is read again.
+      if (_timingTrackIsText && !_liveAiFallback) {
+        _lastNativeSubtitleStartMs = null;
+        if (_aiDisplaySubtitle.isNotEmpty) {
+          setState(() => _aiDisplaySubtitle = '');
+        }
+      }
+      return;
+    }
     final previous = _lastNativeSubtitleStartMs;
     if (previous != null && (startMs - previous).abs() < 40) return;
     _lastNativeSubtitleStartMs = startMs;
