@@ -4620,6 +4620,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final match = prepared.matchSourceCueRange(
       source,
       previousIndex: _nativeAiMatchIndex,
+      // After a seek, a resume or AI Sinhala switched on mid-play there is
+      // no previous match: the playback position tells the matcher where in
+      // the transcript to look. The native cue event still owns the timing.
+      near: widget.playback.player.state.position,
     );
     if (match == null) {
       // Never leave the viewer with blank subtitles while Sinhala is not

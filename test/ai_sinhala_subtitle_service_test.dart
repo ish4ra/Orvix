@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orvix/services/ai_sinhala_subtitle_service.dart';
 
@@ -228,4 +230,104 @@ Después podemos volver a casa.
     expect(match?.index, 0);
   });
 
+  group('transcript matching after a seek', () {
+    // A long title: 900 cues, one every 4 s (about an hour). Every line has
+    // its own words, so only the right cue can match.
+    AiPreparedSubtitle longTitle() => AiPreparedSubtitle(
+          key: 'long-title',
+          title: 'Test',
+          sourceUrl: 'embedded.srt',
+          sourceMatch: 'embedded-native-track',
+          cues: [
+            for (var i = 0; i < 900; i++)
+              AiSubtitleCue(
+                start: Duration(seconds: i * 4),
+                end: Duration(seconds: i * 4 + 3),
+                source: 'alpha$i bravo$i charlie$i',
+              ),
+          ],
+        );
+
+    test('a line late in the title is found from the playback position', () {
+      final prepared = longTitle();
+
+      // Cue 700 plays at 46:40, far past the first 520 transcript cues.
+      final match = prepared.matchSourceCueRange(
+        'alpha700 bravo700 charlie700',
+        near: const Duration(seconds: 2801),
+      );
+
+      expect(match?.index, 700);
+      expect(match?.count, 1);
+    });
+
+    test('a transcript running ahead of the video is still in the window', () {
+      final prepared = longTitle();
+
+      // The video shows cue 700 about 40 s after the transcript says.
+      final match = prepared.matchSourceCueRange(
+        'alpha700 bravo700 charlie700',
+        near: const Duration(seconds: 2840),
+      );
+
+      expect(match?.index, 700);
+    });
+
+    test('an exact line outside the window is recovered anywhere', () {
+      final prepared = longTitle();
+
+      final match = prepared.matchSourceCueRange(
+        'alpha850 bravo850 charlie850',
+        near: const Duration(minutes: 5),
+      );
+
+      expect(match?.index, 850);
+    });
+
+    test('an opening line still matches at the start', () {
+      final prepared = longTitle();
+
+      expect(
+        prepared
+            .matchSourceCueRange(
+              'alpha10 bravo10 charlie10',
+              near: const Duration(seconds: 41),
+            )
+            ?.index,
+        10,
+      );
+      expect(
+        prepared.matchSourceCueRange('alpha10 bravo10 charlie10')?.index,
+        10,
+      );
+    });
+
+    test('a previous match keeps priority over the position', () {
+      final prepared = longTitle();
+
+      final match = prepared.matchSourceCueRange(
+        'alpha705 bravo705 charlie705',
+        previousIndex: 700,
+        near: Duration.zero,
+      );
+
+      expect(match?.index, 705);
+    });
+
+    test('the player passes its position to the matcher', () {
+      final player = File('lib/screens/player_screen.dart').readAsStringSync();
+      final start = player.indexOf(
+        'Future<void> _handleEmbeddedSubtitleCue(List<String> lines)',
+      );
+      final end =
+          player.indexOf('Future<void> _registerLiveTranslationFailure(', start);
+      final handler = player.substring(start, end);
+
+      expect(handler, contains('previousIndex: _nativeAiMatchIndex,'));
+      expect(
+        handler,
+        contains('near: widget.playback.player.state.position,'),
+      );
+    });
+  });
 }

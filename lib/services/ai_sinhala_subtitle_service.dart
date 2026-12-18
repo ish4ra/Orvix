@@ -90,17 +90,32 @@ class AiPreparedSubtitle {
     return '';
   }
 
+  /// Finds the transcript cue(s) behind one native subtitle event.
+  ///
+  /// [previousIndex] is the last matched cue; the search continues from it.
+  /// Without one (playback start, a seek, AI Sinhala switched on mid-play),
+  /// [near], the playback position, anchors the search at the cues around
+  /// it, so a line late in a long title is found too, not only one among
+  /// the opening cues. Only the search window uses transcript times: the
+  /// match itself stays text-only and native cue events keep the timing.
   ({int index, int count})? matchSourceCueRange(
     String raw, {
     int previousIndex = -1,
+    Duration? near,
   }) {
     final target = _normalizeCue(raw);
     if (target.isEmpty || cues.isEmpty) return null;
 
-    final localStart =
-        previousIndex >= 0 ? math.max(0, previousIndex - 3) : 0;
-    final localEnd = previousIndex >= 0
-        ? math.min(cues.length, previousIndex + 180)
+    // The anchor starts a minute before the position, so a transcript that
+    // runs slightly ahead of the video is still inside the window.
+    final anchor = previousIndex >= 0
+        ? previousIndex
+        : near == null
+            ? -1
+            : cueIndexNear(near - const Duration(minutes: 1));
+    final localStart = anchor >= 0 ? math.max(0, anchor - 3) : 0;
+    final localEnd = anchor >= 0
+        ? math.min(cues.length, anchor + 180)
         : math.min(cues.length, 520);
 
     ({int index, int count, double score})? best;
@@ -133,7 +148,7 @@ class AiPreparedSubtitle {
     // A seek can jump outside the local sequence window. Global recovery is
     // exact-only, including 2–3 adjacent candidate cues, to avoid attaching a
     // common repeated line to the wrong point in the episode.
-    if (previousIndex >= 0) {
+    if (anchor >= 0) {
       for (var i = 0; i < cues.length; i++) {
         for (var count = 1; count <= 3 && i + count <= cues.length; count++) {
           final combined = _normalizeCue(
