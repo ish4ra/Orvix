@@ -142,4 +142,21 @@ void main() {
       lessThan(gap),
     );
   });
+
+  test('Settings describes the English fallback and the V2 beta as they are',
+      () {
+    final settings =
+        File('lib/screens/settings_screen.dart').readAsStringSync();
+
+    // English is no longer hidden while Sinhala is missing.
+    expect(
+      settings,
+      isNot(contains('remains selected but hidden as the live subtitle clock')),
+    );
+    expect(
+      settings,
+      contains('that English line stays on screen until its Sinhala is ready'),
+    );
+    expect(settings, contains('runs only while AI Sinhala is on'));
+  });
 }
