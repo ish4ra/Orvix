@@ -634,8 +634,11 @@ void main() {
     expect(details, contains('probeSession: probeSession,'));
     // One cloud/debrid eligibility check drives Normal Play, the picker,
     // Android TV and playback.
-    // Android Mobile and Android TV never run Normal Play's live check.
-    expect(details, contains('!_androidPlayback &&\n          !hasCloudConnection &&\n          chosen == null'));
+    // Normal Play's live check runs only for an auto-play ("When you press
+    // Play" setting); Android Mobile and Android TV default to the list.
+    expect(details, contains(
+        'if (autoUsePinned && !hasCloudConnection && chosen == null) {'));
+    expect(details, contains('autoUsePinned: autoPlay,'));
     expect(details, contains('var freeStreamingRanking = !hasCloudConnection;'));
     expect(details, isNot(contains('hasDebridConnection')));
     expect(details, contains('Future<bool> _hasCloudConnection() async'));
