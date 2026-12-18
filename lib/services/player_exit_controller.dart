@@ -5,7 +5,9 @@ import 'desktop_fullscreen_service.dart';
 /// Why the player is being left. Only the visible Back button and keyboard
 /// Escape differ in how they treat desktop fullscreen.
 enum PlayerExitIntent {
-  /// Visible Back button: one action leaves fullscreen and the player.
+  /// Visible Back button: one action leaves the player and the fullscreen
+  /// the player entered. A window made fullscreen outside the player stays
+  /// fullscreen.
   backButton,
 
   /// Keyboard Escape: leaves fullscreen first, then the player on the next
@@ -74,7 +76,9 @@ class PlayerExitController {
     await _awaitTeardown();
     // Restore the window only after libmpv has stopped, so the window resize
     // never overlaps the native stop, and before the pop, so the previous
-    // screen appears in the restored window.
+    // screen appears in the restored window. Only the player's own
+    // fullscreen is undone: Back must not shrink a window the user made
+    // fullscreen before or outside the player.
     if (_desktop &&
         (intent == PlayerExitIntent.backButton ||
             intent == PlayerExitIntent.escapeKey)) {
@@ -126,7 +130,7 @@ class PlayerExitController {
 
   Future<void> _leaveFullScreen() async {
     try {
-      await _fs.exitFullScreen();
+      await _fs.exitOwnedFullScreen();
     } catch (error) {
       _trace?.call('fullscreen-exit-error type=${error.runtimeType}');
     }

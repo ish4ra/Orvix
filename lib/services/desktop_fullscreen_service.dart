@@ -45,6 +45,11 @@ class WindowManagerWindowOps implements DesktopWindowOps {
 ///
 /// Every operation runs in order on one queue, so repeated F/F11/button
 /// presses always act on the real state left by the previous press.
+///
+/// The service remembers whether the current fullscreen is its own. On macOS
+/// the user can make the whole window fullscreen outside the player (green
+/// button, Ctrl+Cmd+F, View menu); leaving the player must keep that window
+/// as it was instead of shrinking it back to its windowed frame.
 class DesktopFullscreenService {
   DesktopFullscreenService({
     DesktopWindowOps ops = const WindowManagerWindowOps(),
@@ -65,6 +70,7 @@ class DesktopFullscreenService {
   final int _restorePollAttempts;
 
   bool _maximizeOnExit = false;
+  bool _ownsFullScreen = false;
   Future<void> _queue = Future<void>.value();
 
   Future<T> _serial<T>(Future<T> Function() action) {
@@ -84,9 +90,28 @@ class DesktopFullscreenService {
         }
       });
 
-  /// Leaves fullscreen if it is active. Returns whether it was active.
+  /// Leaves fullscreen if it is active, whoever entered it (Escape).
+  /// Returns whether it was active.
   Future<bool> exitFullScreen() => _serial(() async {
-        if (!await _ops.isFullScreen()) return false;
+        if (!await _ops.isFullScreen()) {
+          _ownsFullScreen = false;
+          return false;
+        }
+        await _leave();
+        return true;
+      });
+
+  /// Leaves fullscreen only if the player entered it through [toggle], so
+  /// leaving the player restores the window it found. A fullscreen window
+  /// the user made outside the player stays fullscreen. Returns whether
+  /// fullscreen was left.
+  Future<bool> exitOwnedFullScreen() => _serial(() async {
+        if (!await _ops.isFullScreen()) {
+          // Left some other way (for example the macOS green button).
+          _ownsFullScreen = false;
+          return false;
+        }
+        if (!_ownsFullScreen) return false;
         await _leave();
         return true;
       });
@@ -108,9 +133,11 @@ class DesktopFullscreenService {
       _maximizeOnExit = restored;
     }
     await _ops.setFullScreen(true);
+    _ownsFullScreen = true;
   }
 
   Future<void> _leave() async {
+    _ownsFullScreen = false;
     await _ops.setFullScreen(false);
     if (_maximizeOnExit) {
       _maximizeOnExit = false;
