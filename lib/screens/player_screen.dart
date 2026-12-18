@@ -165,6 +165,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _lastLiveCueKey;
   static const int _liveAiLeadMs = 6000;
   int _lastAiPrefetchBucket = -1;
+  // After a failed pass, translation ahead of playback waits before asking
+  // again instead of retrying on the next position update.
+  DateTime? _aiPrefetchRetryAt;
+  int _aiPrefetchFailures = 0;
+  String? _aiPrefetchIssue;
+  bool _aiQuotaNoticeShown = false;
   final List<String> _liveDialogueContext = <String>[];
   final Map<String, AiSubtitleCue> _liveExactCues =
       <String, AiSubtitleCue>{};
@@ -1249,6 +1255,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _generatedAiSubtitleLabel = null;
     _nativeAiMatchIndex = -1;
     _lastAiPrefetchBucket = -1;
+    _resetAiPrefetchBackoff();
     _timingTrackSelected = true;
     _timingTrackIsText = true;
 
@@ -2631,6 +2638,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _timingTrackIsText = false;
       _nativeAiMatchIndex = -1;
       _lastAiPrefetchBucket = -1;
+      _resetAiPrefetchBackoff();
       _lastLiveCueKey = null;
       _liveCueGeneration++;
       _liveExactCues.clear();
@@ -3910,6 +3918,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         !mounted) {
       return;
     }
+    // Still waiting after a failed pass: the next untranslated cue or the
+    // next 30 s of playback asks again once the wait is over.
+    final retryAt = _aiPrefetchRetryAt;
+    if (retryAt != null && DateTime.now().isBefore(retryAt)) return;
     try {
       await AiSinhalaSubtitleService.ensureTranslatedAround(
         prepared,
@@ -3917,6 +3929,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         lookBehind: 3,
         lookAhead: 24,
       );
+      _aiPrefetchFailures = 0;
+      _aiPrefetchRetryAt = null;
+      if (_aiPrefetchIssue != null && mounted) {
+        setState(() => _aiPrefetchIssue = null);
+      }
       if (!mounted ||
           !_aiSinhalaEnabled ||
           _liveAiFallback ||
@@ -3931,12 +3948,44 @@ class _PlayerScreenState extends State<PlayerScreen> {
       } else {
         _refreshAiSubtitle();
       }
-    } catch (_) {
-      if (mounted &&
-          (bucket == null || bucket == _lastAiPrefetchBucket)) {
+    } catch (error) {
+      if (!mounted) return;
+      final rateLimited = error is AiSubtitleException && error.rateLimited;
+      _aiPrefetchFailures++;
+      _aiPrefetchRetryAt = DateTime.now().add(
+        AiSinhalaSubtitleService.translateAheadRetryDelay(
+          failures: _aiPrefetchFailures,
+          rateLimited: rateLimited,
+        ),
+      );
+      if (bucket == null || bucket == _lastAiPrefetchBucket) {
         _lastAiPrefetchBucket = -1;
       }
+      final issue = rateLimited
+          ? 'On • Gemini quota reached. Sinhala resumes on its own; '
+              'English shows until then.'
+          : 'On • Sinhala is catching up after a translation error. '
+              'English shows until then.';
+      if (issue != _aiPrefetchIssue) setState(() => _aiPrefetchIssue = issue);
+      if (rateLimited && !_aiQuotaNoticeShown && !_closing) {
+        _aiQuotaNoticeShown = true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Gemini quota reached. AI Sinhala resumes on its own in about '
+              'a minute; English subtitles show until then.',
+            ),
+            duration: Duration(seconds: 6),
+          ),
+        );
+      }
     }
+  }
+
+  void _resetAiPrefetchBackoff() {
+    _aiPrefetchRetryAt = null;
+    _aiPrefetchFailures = 0;
+    _aiPrefetchIssue = null;
   }
 
   Future<void> _ensureEnglishTimingTrack() async {
@@ -5569,7 +5618,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   ? 'On • complete Sinhala SRT loaded with original timing'
                                   : _liveAiFallback
                                       ? 'On • translating exact native English subtitle events'
-                                      : 'On • AI Sinhala subtitles active')
+                                      : _aiPrefetchIssue ??
+                                          'On • AI Sinhala subtitles active')
                               : _aiSubtitleUnavailable
                                   ? (_aiPreflightMessage.trim().isEmpty
                                       ? 'Off • last attempt could not prepare this source'

@@ -2826,6 +2826,20 @@ class AiSinhalaSubtitleService {
     }
   }
 
+  /// How long translation ahead of playback waits after a failed pass
+  /// before asking again: a quota limit waits a minute, any other failure
+  /// 5 s, doubling up to a minute. Asking again at once kept a quota limit
+  /// from ever clearing.
+  static Duration translateAheadRetryDelay({
+    required int failures,
+    required bool rateLimited,
+  }) {
+    if (rateLimited) return const Duration(minutes: 1);
+    final doublings = (failures - 1).clamp(0, 4).toInt();
+    final seconds = 5 * (1 << doublings);
+    return Duration(seconds: seconds > 60 ? 60 : seconds);
+  }
+
   static Future<void> _translateIndicesResilient(
     AiPreparedSubtitle prepared,
     List<int> indices,

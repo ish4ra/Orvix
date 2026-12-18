@@ -449,6 +449,22 @@ Después podemos volver a casa.
       expect(prepared.keepsEnglishAt(0), isFalse);
     });
 
+    test('a failed pass waits longer each time, a quota limit a minute', () {
+      Duration delay(int failures, {bool rateLimited = false}) =>
+          AiSinhalaSubtitleService.translateAheadRetryDelay(
+            failures: failures,
+            rateLimited: rateLimited,
+          );
+
+      expect(delay(1), const Duration(seconds: 5));
+      expect(delay(2), const Duration(seconds: 10));
+      expect(delay(3), const Duration(seconds: 20));
+      expect(delay(4), const Duration(seconds: 40));
+      expect(delay(5), const Duration(minutes: 1));
+      expect(delay(40), const Duration(minutes: 1));
+      expect(delay(1, rateLimited: true), const Duration(minutes: 1));
+    });
+
     test('a quota limit still stops at the first batch', () async {
       var requests = 0;
       AiSinhalaSubtitleService.debugTranslationOverride = (body) async {

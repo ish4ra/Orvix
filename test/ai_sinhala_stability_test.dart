@@ -95,4 +95,28 @@ void main() {
     );
   });
 
+  test('a failed translate-ahead pass waits before asking again', () {
+    final player = File('lib/screens/player_screen.dart').readAsStringSync();
+
+    final start = player.indexOf('Future<void> _ensureAiTranslationNear(');
+    final end =
+        player.indexOf('Future<void> _ensureEnglishTimingTrack()', start);
+    final ensure = player.substring(start, end);
+
+    // The wait is checked before any request is made...
+    final gate = ensure.indexOf(
+      'if (retryAt != null && DateTime.now().isBefore(retryAt)) return;',
+    );
+    expect(gate, greaterThan(0));
+    expect(
+      gate,
+      lessThan(ensure.indexOf('AiSinhalaSubtitleService.ensureTranslatedAround(')),
+    );
+    // ...and every failure, a quota limit included, sets the next one.
+    expect(ensure, contains('_aiPrefetchRetryAt = DateTime.now().add('));
+    expect(ensure, contains('AiSinhalaSubtitleService.translateAheadRetryDelay('));
+    expect(ensure, contains('rateLimited: rateLimited,'));
+    // The in-player menu says why Sinhala paused.
+    expect(player, contains("_aiPrefetchIssue ??\n"));
+  });
 }
