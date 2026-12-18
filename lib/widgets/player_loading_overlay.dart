@@ -151,3 +151,85 @@ class PlayerLoadingOverlay extends StatelessWidget {
     );
   }
 }
+
+/// AI Sinhala status while it gets ready over a playing video.
+///
+/// A small card instead of the full-screen preparation overlay, so the
+/// picture stays visible while the audio plays. It takes no taps and no
+/// focus: the player controls under it, and Android TV DPAD focus, work as
+/// if it were not there.
+class AiSinhalaPreparingCard extends StatelessWidget {
+  const AiSinhalaPreparingCard({
+    super.key,
+    required this.detail,
+    this.large = false,
+  });
+
+  /// What AI Sinhala is doing now.
+  final String detail;
+
+  /// Larger text for the Android TV viewing distance.
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ExcludeFocus(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: large ? 560 : 420),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
+              decoration: BoxDecoration(
+                color: const Color(0xE6101410),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFF263827)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xFFB9FF45),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Preparing AI Sinhala',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: large ? 18 : 14,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          detail,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: const Color(0xFFB7C2B9),
+                            fontSize: large ? 15 : 12.5,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
