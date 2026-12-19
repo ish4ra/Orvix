@@ -26,6 +26,7 @@ import '../services/platform_profile.dart';
 import '../services/playback_preparation.dart';
 import '../services/player_engine_preferences_service.dart';
 import '../services/source_provider_service.dart';
+import '../services/source_start_preferences_service.dart';
 import '../services/source_ranking_diagnostics.dart';
 import '../services/torbox_service.dart';
 import '../services/real_debrid_service.dart';
@@ -107,6 +108,18 @@ class DetailsScreenState extends State<DetailsScreen> {
       debugAndroidPlaybackOverride ??
       (Platform.isAndroid || PlatformProfile.isAndroidTv);
 
+  /// The user's "When you press Play" choice for this product (Settings).
+  /// Play, Continue Watching and next episode follow it; the Sources
+  /// buttons always open the source list.
+  Future<bool> _autoPlayBestSource() async =>
+      await SourceStartPreferencesService.get(
+        SourceStartPreferencesService.surfaceFor(
+          androidPlayback: _androidPlayback,
+          androidTv: PlatformProfile.isAndroidTv,
+        ),
+      ) ==
+      SourceStartMode.autoPlayBest;
+
   /// The Free P2P trace of the local torrent being prepared or played.
   FreeP2pPlaybackAttempt? _localAttempt;
 
@@ -177,6 +190,17 @@ class DetailsScreenState extends State<DetailsScreen> {
     if (widget.item.kind == MediaKind.movie) {
       unawaited(widget.sources.prefetch(widget.item));
     }
+    if (PlatformProfile.isAndroidTv) unawaited(_loadTvAutoPlay());
+  }
+
+  /// Android TV has no other Sources button: when Play auto-starts a source,
+  /// a separate Sources button keeps the source browser one press away.
+  bool _tvAutoPlay = false;
+
+  Future<void> _loadTvAutoPlay() async {
+    final autoPlay = await _autoPlayBestSource();
+    if (!mounted || autoPlay == _tvAutoPlay) return;
+    setState(() => _tvAutoPlay = autoPlay);
   }
 
   Future<void> _loadMembership(MediaItem item) async {
@@ -877,10 +901,28 @@ class DetailsScreenState extends State<DetailsScreen> {
                                           : 'Play',
                                       autofocus: true,
                                       busy: _resolving,
-                                      onPressed: () => _findSourcesAndPlay(
+                                      onPressed: () => _play(
                                         item,
                                         episode: series ? firstEpisode : null,
                                       ),
+                                    ),
+                                  if (_tvAutoPlay &&
+                                      (!series || firstEpisode != null))
+                                    TvButton(
+                                      key: const ValueKey(
+                                          'tv-details-sources'),
+                                      icon: Icons.travel_explore_rounded,
+                                      label: 'Sources',
+                                      // Stays focusable while a Play is
+                                      // resolving; a press then does nothing.
+                                      onPressed: () {
+                                        if (_resolving) return;
+                                        _findSourcesAndPlay(
+                                          item,
+                                          episode:
+                                              series ? firstEpisode : null,
+                                        );
+                                      },
                                     ),
                                   TvButton(
                                     key: const ValueKey('tv-details-library'),
@@ -1957,10 +1999,17 @@ class DetailsScreenState extends State<DetailsScreen> {
   }
 
   Future<void> _play(MediaItem item, {EpisodeItem? episode}) async {
-    // Android Mobile and Android TV: Play opens the source list directly,
-    // without an automatic live-probe pick.
+    final autoPlay = await _autoPlayBestSource();
+    if (!mounted) return;
+    // Android Mobile and Android TV skip the cloud library lookups below.
+    // By default Play opens the source list directly; with "Auto-play best
+    // source" chosen it starts a source confirmed live, like desktop.
     if (_androidPlayback) {
-      await _findSourcesAndPlay(item, episode: episode);
+      await _findSourcesAndPlay(
+        item,
+        episode: episode,
+        autoUsePinned: autoPlay,
+      );
       return;
     }
     setState(() {
@@ -1996,10 +2045,9 @@ class DetailsScreenState extends State<DetailsScreen> {
       await _findSourcesAndPlay(
         item,
         episode: episode,
-        // Android TV stays manual while the playback path is being stabilized.
-        // This also prevents legacy series-wide pins from silently choosing a
-        // source the user did not select.
-        autoUsePinned: !PlatformProfile.isAndroidTv,
+        // "Choose from source list" opens the list; "Auto-play best source"
+        // (the desktop default) starts a pinned or live-confirmed source.
+        autoUsePinned: autoPlay,
       );
     } catch (e) {
       _showPlayError(e);
@@ -2023,8 +2071,9 @@ class DetailsScreenState extends State<DetailsScreen> {
         }
       }
     }
+    final autoPlay = await _autoPlayBestSource();
     if (!mounted) return;
-    await _findSourcesAndPlay(rich, episode: target, autoUsePinned: true);
+    await _findSourcesAndPlay(rich, episode: target, autoUsePinned: autoPlay);
   }
 
   Future<void> _findSourcesAndPlay(
@@ -2036,9 +2085,10 @@ class DetailsScreenState extends State<DetailsScreen> {
     if (!mounted) return;
 
     // Android TV: every entry point (Play, Sources, episodes, Continue
-    // Watching) opens the source browser at once. Provider results load
-    // inside it; no torrent is checked before the user can browse.
-    if (PlatformProfile.isAndroidTv) {
+    // Watching) opens the source browser at once, unless the user chose
+    // "Auto-play best source" for Play. Provider results load inside it; no
+    // torrent is checked before the user can browse.
+    if (PlatformProfile.isAndroidTv && !autoUsePinned) {
       setState(() {
         _resolving = false;
         _resolveProgress = null;
@@ -2054,32 +2104,11 @@ class DetailsScreenState extends State<DetailsScreen> {
         includeLowQuality: true,
       );
       final hasCloudConnection = await _hasCloudConnection();
-      await Navigator.of(context).push<void>(
-        PageRouteBuilder<void>(
-          transitionDuration: const Duration(milliseconds: 180),
-          reverseTransitionDuration: const Duration(milliseconds: 140),
-          pageBuilder: (_, animation, __) => FadeTransition(
-            opacity: CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutCubic,
-            ),
-            child: TvSourceBrowserScreen(
-              sources: widget.sources,
-              item: item,
-              episode: episode,
-              resultsFuture: resultsFuture,
-              preferFreeP2p: !hasCloudConnection,
-              onPlaySource: (chosen) async {
-                await _playSourceResult(
-                  chosen,
-                  item,
-                  episode,
-                  hasCloudConnection: await _hasCloudConnection(),
-                );
-              },
-            ),
-          ),
-        ),
+      await _openTvSourceBrowser(
+        item,
+        episode,
+        resultsFuture: resultsFuture,
+        hasCloudConnection: hasCloudConnection,
       );
       return;
     }
@@ -2112,12 +2141,12 @@ class DetailsScreenState extends State<DetailsScreen> {
         ),
       );
       final hasCloudConnection = await cloudCheck;
-      // Normal Play outside Android may auto-pick a source. With a cloud path
-      // or a pin it decides on every provider's answer, since the pin may
-      // come from a slow provider. The Free P2P live check without a pin
-      // starts on the first answers and takes in later ones as it goes.
-      final freeP2pAutoPick =
-          autoUsePinned && !_androidPlayback && !hasCloudConnection;
+      // Play with "Auto-play best source" (the desktop default; opt-in on
+      // Android Mobile and TV) may auto-pick a source. With a cloud path or
+      // a pin it decides on every provider's answer, since the pin may come
+      // from a slow provider. The Free P2P live check without a pin starts
+      // on the first answers and takes in later ones as it goes.
+      final freeP2pAutoPick = autoUsePinned && !hasCloudConnection;
       final hasPin = autoUsePinned &&
           ((await widget.sources.getPinnedSourceIdentity(
                     widget.sources.sourceTargetKey(item, episode: episode),
@@ -2125,7 +2154,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                   '')
               .isNotEmpty;
       final waitForAllProviders =
-          autoUsePinned && !_androidPlayback && (!freeP2pAutoPick || hasPin);
+          autoUsePinned && (!freeP2pAutoPick || hasPin);
       var update = await sourceFeed.firstUsable;
       if (waitForAllProviders) update = await sourceFeed.done;
       final results = update.results;
@@ -2133,6 +2162,17 @@ class DetailsScreenState extends State<DetailsScreen> {
       setState(() => _resolving = false);
 
       if (results.isEmpty) {
+        if (PlatformProfile.isAndroidTv) {
+          // Android TV auto-play: the TV source browser shows its own empty
+          // state, made for the remote, as for every other TV entry point.
+          await _openTvSourceBrowser(
+            item,
+            episode,
+            resultsFuture: Future.value(results),
+            hasCloudConnection: hasCloudConnection,
+          );
+          return;
+        }
         await _showNoSourcesDialog(item, episode: episode);
         return;
       }
@@ -2160,11 +2200,11 @@ class DetailsScreenState extends State<DetailsScreen> {
       // a cloud/debrid path, or for a direct HTTP pin, it is used as before.
       // A pinned torrent without a cloud path is probed first below and only
       // auto-plays once it is confirmed live.
-      // Android never auto-starts a source here (Continue Watching
-      // included): the source list opens at once with the pin on top and
-      // "Play pinned" one tap away.
-      if (!_androidPlayback &&
-          pinnedResult != null &&
+      // With "Choose from source list" (the Android Mobile and TV default)
+      // nothing auto-starts here (Continue Watching included): the source
+      // list opens at once with the pin on top and "Play pinned" one tap
+      // away. [pinnedResult] is only looked up for an auto-play.
+      if (pinnedResult != null &&
           (hasCloudConnection || !pinnedResult.isMagnet)) {
         chosen = pinnedResult;
       }
@@ -2173,12 +2213,10 @@ class DetailsScreenState extends State<DetailsScreen> {
       // early on strong two-window evidence and only auto-picks a torrent that
       // proved it can deliver media bytes now; otherwise it returns null and
       // the source picker opens with the same evidence.
-      // Android Mobile and Android TV skip this check entirely: browsing and
-      // manual playback never wait for a live probe.
-      if (autoUsePinned &&
-          !_androidPlayback &&
-          !hasCloudConnection &&
-          chosen == null) {
+      // It runs only for an auto-play: with "Choose from source list" (the
+      // Android Mobile and TV default) browsing and manual playback never
+      // wait for a live probe.
+      if (autoUsePinned && !hasCloudConnection && chosen == null) {
         autoProbeSession = FreeP2pLiveProbeService(
           mediaDuration: FreeP2pLiveProbeService.parseMediaRuntime(item.runtime),
         );
@@ -2225,6 +2263,23 @@ class DetailsScreenState extends State<DetailsScreen> {
             _resolveProgress = null;
           });
         }
+      }
+
+      if (chosen == null && PlatformProfile.isAndroidTv) {
+        // Android TV auto-play found nothing confirmed live: open the TV
+        // source browser with the same results and live evidence.
+        try {
+          await _openTvSourceBrowser(
+            item,
+            episode,
+            resultsFuture: sourceFeed.done.then((update) => update.results),
+            hasCloudConnection: hasCloudConnection,
+            probeSession: autoProbeSession,
+          );
+        } finally {
+          await autoProbeSession?.release();
+        }
+        return;
       }
 
       if (chosen == null) {
@@ -2293,6 +2348,47 @@ class DetailsScreenState extends State<DetailsScreen> {
     } finally {
       feed?.dispose();
     }
+  }
+
+  /// The Android TV source browser. Normal Play hands over its live-check
+  /// evidence ([probeSession], owned and released by the caller) when it
+  /// opened the browser because no source was confirmed live.
+  Future<void> _openTvSourceBrowser(
+    MediaItem item,
+    EpisodeItem? episode, {
+    required Future<List<SourceResult>> resultsFuture,
+    required bool hasCloudConnection,
+    FreeP2pLiveProbeService? probeSession,
+  }) async {
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 140),
+        pageBuilder: (_, animation, __) => FadeTransition(
+          opacity: CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+          ),
+          child: TvSourceBrowserScreen(
+            sources: widget.sources,
+            item: item,
+            episode: episode,
+            resultsFuture: resultsFuture,
+            preferFreeP2p: !hasCloudConnection,
+            probeSession: probeSession,
+            onPlaySource: (chosen) async {
+              await _playSourceResult(
+                chosen,
+                item,
+                episode,
+                hasCloudConnection: await _hasCloudConnection(),
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   /// One cloud/debrid eligibility check for the whole details flow. Any

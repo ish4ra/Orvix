@@ -11,6 +11,7 @@ import '../services/ai_sinhala_subtitle_service.dart';
 import '../services/ai_translation_credentials_service.dart';
 import '../services/online_subtitle_service.dart';
 import '../services/player_engine_preferences_service.dart';
+import '../services/source_start_preferences_service.dart';
 import '../services/subtitle_preferences_service.dart';
 import '../models/media_item.dart';
 import '../services/platform_profile.dart';
@@ -62,6 +63,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool? _aiSinhala;
   String? _preferredSubtitleLanguage;
   PlayerEnginePreference? _playerEngine;
+  SourceStartMode? _sourceStart;
   bool? _skipSegments;
   bool _hasGeminiKey = false;
 
@@ -75,6 +77,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final enabled = await AiSinhalaPreferencesService.isEnabled();
     final language = await SubtitlePreferencesService.preferredLanguage();
     final playerEngine = await PlayerEnginePreferencesService.get();
+    final sourceStart =
+        await SourceStartPreferencesService.get(_sourceStartSurface);
     final skipSegments = await SkipSegmentPreferencesService.isEnabled();
     final hasGeminiKey = await AiTranslationCredentialsService.hasGeminiApiKey();
     if (!mounted) return;
@@ -83,6 +87,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _preferredSubtitleLanguage =
           OnlineSubtitleService.normalizeLanguage(language);
       _playerEngine = playerEngine;
+      _sourceStart = sourceStart;
       _skipSegments = skipSegments;
       _hasGeminiKey = hasGeminiKey;
     });
@@ -91,6 +96,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _setPlayerEngine(PlayerEnginePreference value) async {
     setState(() => _playerEngine = value);
     await PlayerEnginePreferencesService.set(value);
+  }
+
+  SourceStartSurface get _sourceStartSurface =>
+      SourceStartPreferencesService.surfaceFor(
+        androidPlayback: Platform.isAndroid || PlatformProfile.isAndroidTv,
+        androidTv: PlatformProfile.isAndroidTv,
+      );
+
+  Future<void> _setSourceStart(SourceStartMode value) async {
+    setState(() => _sourceStart = value);
+    await SourceStartPreferencesService.set(_sourceStartSurface, value);
+  }
+
+  static const _sourceStartLabels = <SourceStartMode, String>{
+    SourceStartMode.autoPlayBest: 'Auto-play best source',
+    SourceStartMode.chooseFromList: 'Choose from source list',
+  };
+
+  /// Shorter Android TV tab labels, so both choices fit on one row.
+  static const _tvSourceStartLabels = <SourceStartMode, String>{
+    SourceStartMode.autoPlayBest: 'Auto-play best',
+    SourceStartMode.chooseFromList: 'Choose from list',
+  };
+
+  /// What the selected start mode does, and this product's default.
+  String _sourceStartHelp({bool tv = false}) {
+    final fallback = SourceStartPreferencesService.defaultFor(
+      _sourceStartSurface,
+    );
+    final mode = _sourceStart ?? fallback;
+    final labels = tv ? _tvSourceStartLabels : _sourceStartLabels;
+    final what = mode == SourceStartMode.autoPlayBest
+        ? 'Play starts a pinned source, a direct link or a Free P2P torrent '
+            'that a live check confirmed is delivering video. If no torrent '
+            'is confirmed live, the source list opens with the check '
+            'results.'
+        : 'Play always opens the source list, with the healthiest sources '
+            'ranked first.';
+    return '$what Default on this device: ${labels[fallback]}.';
   }
 
   Future<void> _setPreferredSubtitleLanguage(String language) async {
@@ -292,6 +336,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     style: TvText.caption,
                   ),
                 ]),
+                _tvSection('When you press Play', [
+                  TvTabGroup(
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        TvTab(
+                          key: const ValueKey('tv-settings-start-list'),
+                          label: _tvSourceStartLabels[
+                              SourceStartMode.chooseFromList]!,
+                          icon: Icons.format_list_bulleted_rounded,
+                          selected:
+                              _sourceStart == SourceStartMode.chooseFromList,
+                          onPressed: () =>
+                              _setSourceStart(SourceStartMode.chooseFromList),
+                        ),
+                        TvTab(
+                          key: const ValueKey('tv-settings-start-auto'),
+                          label: _tvSourceStartLabels[
+                              SourceStartMode.autoPlayBest]!,
+                          icon: Icons.play_circle_outline_rounded,
+                          selected:
+                              _sourceStart == SourceStartMode.autoPlayBest,
+                          onPressed: () =>
+                              _setSourceStart(SourceStartMode.autoPlayBest),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    'Play, Continue Watching and the next episode follow '
+                    'this choice; episodes and Sources always open the '
+                    'source browser. ${_sourceStartHelp(tv: true)}',
+                    style: TvText.caption,
+                  ),
+                ]),
                 _tvSection('Playback', [
                   TvSettingsTile(
                     key: const ValueKey('tv-settings-skip'),
@@ -483,6 +563,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const Text(
                       'Auto: MPV on Android phones and tablets for now, and ExoPlayer on Android TV. Choose ExoPlayer to try it on this device; its error screen offers MPV if a stream will not play. With AI Sinhala on, Free P2P plays in MPV.',
                       style: TextStyle(
+                        color: Color(0xFF9CA99E),
+                        fontSize: 12.5,
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              Container(
+                key: const ValueKey('settings-source-start'),
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0D120E),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF263827)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.play_arrow_rounded),
+                        SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            'When you press Play',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Play, Continue Watching and the next episode follow this choice. Sources always opens the source list.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        _EngineChoice(
+                          key: const ValueKey('settings-start-auto'),
+                          selected:
+                              _sourceStart == SourceStartMode.autoPlayBest,
+                          icon: Icons.play_circle_outline_rounded,
+                          label: _sourceStartLabels[
+                              SourceStartMode.autoPlayBest]!,
+                          enabled: _sourceStart != null,
+                          onPressed: () =>
+                              _setSourceStart(SourceStartMode.autoPlayBest),
+                        ),
+                        _EngineChoice(
+                          key: const ValueKey('settings-start-list'),
+                          selected:
+                              _sourceStart == SourceStartMode.chooseFromList,
+                          icon: Icons.format_list_bulleted_rounded,
+                          label: _sourceStartLabels[
+                              SourceStartMode.chooseFromList]!,
+                          enabled: _sourceStart != null,
+                          onPressed: () =>
+                              _setSourceStart(SourceStartMode.chooseFromList),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      _sourceStartHelp(),
+                      style: const TextStyle(
                         color: Color(0xFF9CA99E),
                         fontSize: 12.5,
                         height: 1.5,
@@ -752,6 +908,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
 class _EngineChoice extends StatefulWidget {
   const _EngineChoice({
+    super.key,
     required this.selected,
     required this.icon,
     required this.label,
@@ -816,13 +973,16 @@ class _EngineChoiceState extends State<_EngineChoice> {
                       : const Color(0xFF646C66),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  widget.label,
-                  style: TextStyle(
-                    color: widget.enabled
-                        ? const Color(0xFFE8ECE9)
-                        : const Color(0xFF646C66),
-                    fontWeight: FontWeight.w800,
+                // A long label wraps on a narrow phone instead of overflowing.
+                Flexible(
+                  child: Text(
+                    widget.label,
+                    style: TextStyle(
+                      color: widget.enabled
+                          ? const Color(0xFFE8ECE9)
+                          : const Color(0xFF646C66),
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ],

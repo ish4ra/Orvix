@@ -23,6 +23,7 @@ import 'package:orvix/services/platform_profile.dart';
 import 'package:orvix/services/playback_service.dart';
 import 'package:orvix/services/player_engine_preferences_service.dart';
 import 'package:orvix/services/source_provider_service.dart';
+import 'package:orvix/services/source_start_preferences_service.dart';
 import 'package:orvix/services/torbox_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -91,6 +92,31 @@ MockClient _provider(List<_Release> releases) =>
     MockClient((request) async => http.Response(
           jsonEncode({
             'streams': [
+              for (final r in releases)
+                {
+                  'name': 'Torrentio\n1080p',
+                  'title': 'Breakout.2008.1080p.WEB-DL.x264-${r.tag}\n'
+                      'Seeders: ${r.seeders} Size: 1.1 GB',
+                  'infoHash': r.hash,
+                  'fileIdx': 3,
+                },
+            ],
+          }),
+          200,
+        ));
+
+const _directUrl = 'https://cdn.example.org/Breakout.2008.720p.mkv';
+
+/// Torrents plus one direct HTTP stream (playable without a torrent check).
+MockClient _providerWithDirect(List<_Release> releases) =>
+    MockClient((request) async => http.Response(
+          jsonEncode({
+            'streams': [
+              {
+                'name': 'Direct\n720p',
+                'title': 'Breakout.2008.720p.WEB-DL.x264-DIRECT\nSize: 0.9 GB',
+                'url': _directUrl,
+              },
               for (final r in releases)
                 {
                   'name': 'Torrentio\n1080p',
@@ -871,6 +897,238 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  // "When you press Play" (Settings): Android Mobile and Android TV keep the
+  // source list by default; "Auto-play best source" starts a source that is
+  // playable now, and falls back to the list with the check results.
+  group('Play start mode', () {
+    Future<void> chooseAutoPlay(SourceStartSurface surface) =>
+        SourceStartPreferencesService.set(
+          surface,
+          SourceStartMode.autoPlayBest,
+        );
+
+    testWidgets('Android Mobile auto-play starts a playable source at once',
+        (tester) async {
+      androidMobile(tester);
+      await chooseAutoPlay(SourceStartSurface.androidMobile);
+      final engine = _Engine();
+      final player = _Player(engine);
+      DetailsScreenState.debugPlayerLauncher = player.call;
+      await withEngine(tester, engine, () async {
+        await tester.pumpWidget(details(
+          sources: SourceProviderService(
+            client: _providerWithDirect([_first, _second]),
+          ),
+        ));
+        await settle(tester);
+        await tester.tap(find.ancestor(
+          of: find.text('Play'),
+          matching: find.bySubtype<FilledButton>(),
+        ));
+        await settle(tester, frames: 40);
+
+        expect(player.urls, [_directUrl]);
+        expect(find.text('Choose source'), findsNothing,
+            reason: 'nothing to choose when a source is playable now');
+        expect(engine.totalCreates, 0,
+            reason: 'a direct link needs no torrent check');
+      });
+    });
+
+    testWidgets(
+        'Android Mobile auto-play checks torrents and opens the list when '
+        'none is confirmed live', (tester) async {
+      androidMobile(tester);
+      await chooseAutoPlay(SourceStartSurface.androidMobile);
+      final engine = _Engine();
+      final player = _Player(engine);
+      DetailsScreenState.debugPlayerLauncher = player.call;
+      await withEngine(tester, engine, () async {
+        await tester.pumpWidget(details(
+          sources: SourceProviderService(client: _provider([_first, _second])),
+        ));
+        await settle(tester);
+        await tester.tap(find.ancestor(
+          of: find.text('Play'),
+          matching: find.bySubtype<FilledButton>(),
+        ));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(seconds: 5));
+          await settle(tester, frames: 10);
+        }
+
+        expect(engine.totalCreates, greaterThan(0),
+            reason: 'auto-play checks the torrents against the live swarm');
+        // The engine serves no bytes: nothing is confirmed, so nothing is
+        // guessed. The familiar list opens instead.
+        expect(player.launched, isEmpty);
+        expect(find.text('Choose source'), findsOneWidget);
+      });
+    });
+
+    testWidgets('Android TV auto-play starts a playable source from Play',
+        (tester) async {
+      androidTv(tester);
+      await chooseAutoPlay(SourceStartSurface.androidTv);
+      final engine = _Engine();
+      final player = _Player(engine);
+      DetailsScreenState.debugPlayerLauncher = player.call;
+      DetailsScreenState.debugExoLauncher = player.exo;
+      await withEngine(tester, engine, () async {
+        await tester.pumpWidget(details(
+          sources: SourceProviderService(
+            client: _providerWithDirect([_first, _second]),
+          ),
+        ));
+        await settle(tester);
+        // Play auto-starts, so TV gets its own Sources button.
+        expect(find.byKey(const ValueKey('tv-details-sources')),
+            findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('tv-details-play')));
+        await settle(tester, frames: 40);
+
+        expect(player.urls, [_directUrl]);
+        expect(find.byType(TvSourceBrowserScreen), findsNothing);
+      });
+    });
+
+    testWidgets(
+        'Android TV auto-play opens the source browser with the check '
+        'results when nothing is confirmed live', (tester) async {
+      androidTv(tester);
+      await chooseAutoPlay(SourceStartSurface.androidTv);
+      final engine = _Engine();
+      final player = _Player(engine);
+      DetailsScreenState.debugPlayerLauncher = player.call;
+      DetailsScreenState.debugExoLauncher = player.exo;
+      await withEngine(tester, engine, () async {
+        await tester.pumpWidget(details(
+          sources: SourceProviderService(client: _provider([_first, _second])),
+        ));
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tv-details-play')));
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(seconds: 5));
+          await settle(tester, frames: 10);
+        }
+
+        expect(engine.totalCreates, greaterThan(0));
+        expect(player.launched, isEmpty);
+        expect(find.byType(TvSourceBrowserScreen), findsOneWidget);
+      });
+    });
+
+    testWidgets(
+        'Android TV auto-play with no sources opens the source browser, '
+        'never a dialog', (tester) async {
+      androidTv(tester);
+      await chooseAutoPlay(SourceStartSurface.androidTv);
+      final engine = _Engine();
+      final player = _Player(engine);
+      DetailsScreenState.debugPlayerLauncher = player.call;
+      DetailsScreenState.debugExoLauncher = player.exo;
+      await withEngine(tester, engine, () async {
+        await tester.pumpWidget(details(
+          sources: SourceProviderService(client: _provider(const [])),
+        ));
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('tv-details-play')));
+        await settle(tester, frames: 20);
+
+        // The browser's empty state is built for the remote; the phone and
+        // desktop dialog is not.
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(TvSourceBrowserScreen), findsOneWidget);
+        expect(player.launched, isEmpty);
+        expect(engine.totalCreates, 0);
+      });
+    });
+
+    testWidgets('Android TV by default keeps Play on the source browser',
+        (tester) async {
+      androidTv(tester);
+      final engine = _Engine();
+      final player = _Player(engine);
+      DetailsScreenState.debugPlayerLauncher = player.call;
+      DetailsScreenState.debugExoLauncher = player.exo;
+      await withEngine(tester, engine, () async {
+        await tester.pumpWidget(details(
+          sources: SourceProviderService(
+            client: _providerWithDirect([_first, _second]),
+          ),
+        ));
+        await settle(tester);
+        expect(find.byKey(const ValueKey('tv-details-sources')), findsNothing,
+            reason: 'Play already opens the browser');
+        await tester.tap(find.byKey(const ValueKey('tv-details-play')));
+        await settle(tester, frames: 20);
+
+        expect(find.byType(TvSourceBrowserScreen), findsOneWidget);
+        expect(player.launched, isEmpty);
+        expect(engine.totalCreates, 0);
+      });
+    });
+
+    testWidgets(
+        'desktop "Choose from source list" opens the list even when a source '
+        'is playable now', (tester) async {
+      tester.view.physicalSize = const Size(1000, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      DetailsScreenState.debugAndroidPlaybackOverride = false;
+      await SourceStartPreferencesService.set(
+        SourceStartSurface.desktop,
+        SourceStartMode.chooseFromList,
+      );
+      final engine = _Engine();
+      final player = _Player(engine);
+      DetailsScreenState.debugPlayerLauncher = player.call;
+      await withEngine(tester, engine, () async {
+        await tester.pumpWidget(details(
+          sources: SourceProviderService(
+            client: _providerWithDirect([_first, _second]),
+          ),
+        ));
+        await settle(tester);
+        await tester.tap(find.ancestor(
+          of: find.text('Play'),
+          matching: find.bySubtype<FilledButton>(),
+        ));
+        await settle(tester, frames: 20);
+
+        expect(find.text('Choose source'), findsOneWidget);
+        expect(player.launched, isEmpty);
+        expect(find.textContaining('Checking the healthiest'), findsNothing);
+      });
+    });
+
+    testWidgets('desktop keeps auto-play by default', (tester) async {
+      tester.view.physicalSize = const Size(1000, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      DetailsScreenState.debugAndroidPlaybackOverride = false;
+      final engine = _Engine();
+      final player = _Player(engine);
+      DetailsScreenState.debugPlayerLauncher = player.call;
+      await withEngine(tester, engine, () async {
+        await tester.pumpWidget(details(
+          sources: SourceProviderService(
+            client: _providerWithDirect([_first, _second]),
+          ),
+        ));
+        await settle(tester);
+        await tester.tap(find.ancestor(
+          of: find.text('Play'),
+          matching: find.bySubtype<FilledButton>(),
+        ));
+        await settle(tester, frames: 40);
+
+        expect(player.urls, [_directUrl]);
+        expect(find.text('Choose source'), findsNothing);
+      });
     });
   });
 }

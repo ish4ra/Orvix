@@ -1,7 +1,8 @@
 import 'dart:async';
 
-/// Startup rules for a local Free P2P torrent stream on Android (Mobile and
-/// TV), shared by the MPV and ExoPlayer screens.
+/// Startup rules for a local Free P2P torrent stream on every platform that
+/// runs the bundled torrent engine (Android Mobile and TV, Windows, macOS),
+/// shared by the MPV and ExoPlayer screens.
 ///
 /// A torrent that has not delivered video yet is still connecting, not
 /// failed: swarms regularly need minutes before the first frame. Elapsed
@@ -24,9 +25,12 @@ class LocalP2pStartupPolicy {
   /// one racy reading never ends a stream that is still loading.
   static const int terminalConfirmations = 2;
 
-  /// Whether [url] is a local Free P2P torrent stream played on Android.
-  static bool appliesTo({required bool isAndroid, required String url}) {
-    if (!isAndroid) return false;
+  /// Whether [url] is a local Free P2P torrent stream. [localEngine] is true
+  /// on platforms that run the bundled engine (Android, Windows, macOS); a
+  /// cold swarm is just as slow there, so none of them may treat elapsed
+  /// time as a failure.
+  static bool appliesTo({required bool localEngine, required String url}) {
+    if (!localEngine) return false;
     final uri = Uri.tryParse(url);
     return uri != null &&
         (uri.host == '127.0.0.1' || uri.host == 'localhost') &&

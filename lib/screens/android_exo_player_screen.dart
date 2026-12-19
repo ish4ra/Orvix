@@ -281,7 +281,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   // still connecting. The native player retries reads for as long as it is
   // open, and only real terminal evidence ends the attempt.
   late final bool _localP2p =
-      LocalP2pStartupPolicy.appliesTo(isAndroid: true, url: widget.url);
+      LocalP2pStartupPolicy.appliesTo(localEngine: true, url: widget.url);
 
   _ExoPanel _panel = _ExoPanel.none;
   FocusNode? _panelOpener;
