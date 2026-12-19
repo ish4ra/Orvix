@@ -95,4 +95,68 @@ void main() {
     );
   });
 
+  test('a failed translate-ahead pass waits before asking again', () {
+    final player = File('lib/screens/player_screen.dart').readAsStringSync();
+
+    final start = player.indexOf('Future<void> _ensureAiTranslationNear(');
+    final end =
+        player.indexOf('Future<void> _ensureEnglishTimingTrack()', start);
+    final ensure = player.substring(start, end);
+
+    // The wait is checked before any request is made...
+    final gate = ensure.indexOf(
+      'if (retryAt != null && DateTime.now().isBefore(retryAt)) return;',
+    );
+    expect(gate, greaterThan(0));
+    expect(
+      gate,
+      lessThan(ensure.indexOf('AiSinhalaSubtitleService.ensureTranslatedAround(')),
+    );
+    // ...and every failure, a quota limit included, sets the next one.
+    expect(ensure, contains('_aiPrefetchRetryAt = DateTime.now().add('));
+    expect(ensure, contains('AiSinhalaSubtitleService.translateAheadRetryDelay('));
+    expect(ensure, contains('rateLimited: rateLimited,'));
+    // The in-player menu says why Sinhala paused.
+    expect(player, contains("_aiPrefetchIssue ??\n"));
+  });
+
+  test('a Sinhala line ends with its English cue on mpv', () {
+    final player = File('lib/screens/player_screen.dart').readAsStringSync();
+    final start =
+        player.indexOf('Future<void> _pollNativeSubtitleClock() async {');
+    final end = player.indexOf('void _acceptAutoSyncSample(int sample)', start);
+    final poll = player.substring(start, end);
+
+    final gap = poll.indexOf('if (startMs == null) {');
+    expect(gap, greaterThan(0));
+    final gapBranch = poll.substring(gap, poll.indexOf('return;', gap));
+    expect(
+      gapBranch,
+      contains('if (_timingTrackIsText && !_liveAiFallback) {'),
+    );
+    expect(gapBranch, contains('_lastNativeSubtitleStartMs = null;'));
+    expect(gapBranch, contains("setState(() => _aiDisplaySubtitle = '');"));
+    // The live Windows path keeps its own authored-duration timing.
+    expect(
+      poll.indexOf('await _pollLiveExactTextEvents();'),
+      lessThan(gap),
+    );
+  });
+
+  test('Settings describes the English fallback and the V2 beta as they are',
+      () {
+    final settings =
+        File('lib/screens/settings_screen.dart').readAsStringSync();
+
+    // English is no longer hidden while Sinhala is missing.
+    expect(
+      settings,
+      isNot(contains('remains selected but hidden as the live subtitle clock')),
+    );
+    expect(
+      settings,
+      contains('that English line stays on screen until its Sinhala is ready'),
+    );
+    expect(settings, contains('runs only while AI Sinhala is on'));
+  });
 }
