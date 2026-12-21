@@ -12,9 +12,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_exo_backend.dart';
 
-// Android local Free P2P startup: a torrent that needs minutes to deliver its
-// first frame must never be reported as failed, switched to another source
-// or switched to another player engine. Genuine terminal errors still are.
+// Local Free P2P startup (Android Mobile and TV, Windows, macOS): a torrent
+// that needs minutes to deliver its first frame must never be reported as
+// failed, switched to another source or switched to another player engine.
+// Genuine terminal errors still are.
 
 final _hash = 'ab' * 20;
 final _p2pUrl = 'http://127.0.0.1:11470/$_hash/0';
@@ -29,29 +30,53 @@ const _codec =
 
 void main() {
   group('startup policy', () {
-    test('only an Android localhost torrent stream gets patient startup', () {
-      expect(LocalP2pStartupPolicy.appliesTo(isAndroid: true, url: _p2pUrl),
+    test('only a local-engine torrent stream gets patient startup', () {
+      expect(LocalP2pStartupPolicy.appliesTo(localEngine: true, url: _p2pUrl),
           isTrue);
       expect(
         LocalP2pStartupPolicy.appliesTo(
-            isAndroid: true, url: _p2pUrl.replaceFirst('127.0.0.1', 'localhost')),
+            localEngine: true,
+            url: _p2pUrl.replaceFirst('127.0.0.1', 'localhost')),
         isTrue,
       );
-      // Windows/macOS keep their watchdog; so do debrid/direct streams.
-      expect(LocalP2pStartupPolicy.appliesTo(isAndroid: false, url: _p2pUrl),
+      // A platform without the local engine (iOS, Linux) keeps the watchdog;
+      // so do debrid/direct streams and the Windows debrid proxy.
+      expect(LocalP2pStartupPolicy.appliesTo(localEngine: false, url: _p2pUrl),
           isFalse);
       expect(
         LocalP2pStartupPolicy.appliesTo(
-            isAndroid: true, url: 'https://cdn.example.org/video.mkv'),
+            localEngine: true, url: 'https://cdn.example.org/video.mkv'),
         isFalse,
       );
       expect(
         LocalP2pStartupPolicy.appliesTo(
-            isAndroid: true, url: 'http://127.0.0.1:8080/video'),
+            localEngine: true, url: 'http://127.0.0.1:8080/video'),
         isFalse,
       );
-      expect(PlayerScreen.slowStartKeepsWaiting(isAndroid: true, url: _p2pUrl),
+      expect(
+        LocalP2pStartupPolicy.appliesTo(
+            localEngine: true,
+            url: 'http://127.0.0.1:11470/proxy/?d=https%3A%2F%2Fcdn.example.org'),
+        isFalse,
+      );
+      expect(
+          PlayerScreen.slowStartKeepsWaiting(localEngine: true, url: _p2pUrl),
           isTrue);
+    });
+
+    test('desktop local Free P2P waits patiently like Android', () {
+      // macOS and Windows run the same local engine. A cold swarm there used
+      // to hit the 30 s watchdog and show "Could not start playback" while
+      // the stream was still connecting (and later started on its own).
+      final player = File('lib/screens/player_screen.dart').readAsStringSync();
+      final getter = player.substring(
+        player.indexOf('bool get _localP2pStartupApplies'),
+      );
+      final body = getter.substring(0, getter.indexOf(';'));
+      expect(body, contains('Platform.isAndroid'));
+      expect(body, contains('Platform.isWindows'));
+      expect(body, contains('Platform.isMacOS'));
+      expect(body, isNot(contains('Platform.isIOS')));
     });
 
     test('slow-torrent read errors are not terminal, codec errors are', () {
@@ -238,6 +263,14 @@ void main() {
     test('other streams keep the 30-second startup watchdog', () {
       expect(player, contains('_startupTimer = Timer(const Duration(seconds: 30)'));
       expect(player, contains("'The stream is taking longer than expected to start. '"));
+      // The watchdog is only the fallback branch: local P2P is routed to the
+      // patient monitor first on every local-engine platform.
+      final monitorBranch =
+          player.indexOf('} else if (_localP2pStartupApplies) {');
+      final watchdog =
+          player.indexOf('_startupTimer = Timer(const Duration(seconds: 30)');
+      expect(monitorBranch, greaterThan(0));
+      expect(monitorBranch, lessThan(watchdog));
     });
   });
 

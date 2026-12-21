@@ -933,6 +933,18 @@ void main() {
     await _pump(tester, const SettingsScreen());
     _expectFocus(tester, find.byKey(const ValueKey('tv-settings-engine-auto')),
         'engine first');
+    // "When you press Play": entering the group lands on the saved choice
+    // (Choose from source list by default on Android TV).
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    _expectFocus(tester, find.byKey(const ValueKey('tv-settings-start-list')),
+        'start mode');
+    _expectFocusVisible(tester);
+    await _key(tester, LogicalKeyboardKey.arrowRight);
+    _expectFocus(tester, find.byKey(const ValueKey('tv-settings-start-auto')),
+        'auto-play choice');
+    await _key(tester, LogicalKeyboardKey.select);
+    _expectFocus(tester, find.byKey(const ValueKey('tv-settings-start-auto')),
+        'choosing keeps focus');
     await _key(tester, LogicalKeyboardKey.arrowDown);
     _expectFocus(
         tester, find.byKey(const ValueKey('tv-settings-skip')), 'skip tile');

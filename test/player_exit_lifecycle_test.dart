@@ -209,7 +209,10 @@ void main() {
   group('player exit', () {
     test('visible Back while fullscreen leaves fullscreen and the player in '
         'one action', () async {
-      final h = _Harness(fullScreen: true, maximized: false);
+      final h = _Harness(maximized: false);
+      await h.fs.toggle();
+      expect(h.window.fullScreen, isTrue);
+      h.window.calls.clear();
 
       final back = h.controller.leave(PlayerExitIntent.backButton);
       await pumpEventQueue();
@@ -237,6 +240,78 @@ void main() {
       expect(h.window.fullScreen, isFalse);
       expect(h.window.maximized, isTrue);
       expect(h.pops, 1);
+    });
+
+    test('visible Back keeps a fullscreen window the player did not enter',
+        () async {
+      // macOS: the user made the whole window fullscreen with the green
+      // button, Ctrl+Cmd+F or the View menu. Leaving the player (including
+      // from the playback failure card) must not shrink that window back to
+      // its windowed frame.
+      final h = _Harness(fullScreen: true)..finishTeardown();
+
+      expect(await h.controller.leave(PlayerExitIntent.backButton), isTrue);
+      expect(h.window.fullScreen, isTrue);
+      expect(h.window.calls, isEmpty);
+      expect(h.events, ['teardown-start', 'teardown-done', 'pop']);
+    });
+
+    test('system back keeps a fullscreen window the player did not enter',
+        () async {
+      final h = _Harness(fullScreen: true)..finishTeardown();
+
+      expect(await h.controller.allowSystemPop(), isTrue);
+      expect(h.window.fullScreen, isTrue);
+      expect(h.window.calls, isEmpty);
+    });
+
+    test('system back leaves the fullscreen the player entered', () async {
+      final h = _Harness()..finishTeardown();
+      await h.fs.toggle();
+
+      expect(await h.controller.allowSystemPop(), isTrue);
+      expect(h.window.fullScreen, isFalse);
+    });
+
+    test('player fullscreen survives next episode and is left by its Back',
+        () async {
+      final first = _Harness()..finishTeardown();
+      await first.fs.toggle();
+      expect(await first.controller.leave(PlayerExitIntent.nextEpisode),
+          isTrue);
+      expect(first.window.fullScreen, isTrue);
+
+      // The next player shares the window and the fullscreen service.
+      final nextPops = <String>[];
+      final next = PlayerExitController(
+        teardown: () async {},
+        popRoute: () {
+          nextPops.add('pop');
+          return true;
+        },
+        desktop: true,
+        fullscreen: first.fs,
+      );
+      expect(await next.leave(PlayerExitIntent.backButton), isTrue);
+      expect(first.window.fullScreen, isFalse);
+      expect(nextPops, ['pop']);
+    });
+
+    test('player fullscreen left outside the player is no longer owned',
+        () async {
+      final window = _FakeWindow();
+      final fs = _service(window);
+      await fs.toggle();
+      expect(window.fullScreen, isTrue);
+
+      // The user leaves with the green button, then re-enters it the same
+      // way: that fullscreen is theirs, not the player's.
+      window.fullScreen = false;
+      expect(await fs.exitOwnedFullScreen(), isFalse);
+      window.fullScreen = true;
+      expect(await fs.exitOwnedFullScreen(), isFalse);
+      expect(window.fullScreen, isTrue);
+      expect(window.calls, ['setFullScreen(true)']);
     });
 
     test('Escape while fullscreen only leaves fullscreen and stays in player',
