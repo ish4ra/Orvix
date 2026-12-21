@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -48,6 +49,14 @@ class AiPreparedSubtitle {
   int get translatedCount =>
       cues.where((cue) => cue.translation?.isNotEmpty == true).length;
 
+  /// Cues the AI kept answering with unusable Sinhala while translating
+  /// ahead of playback. They keep their original English line for this
+  /// session instead of being requested again on every pass. Complete-file
+  /// translation ignores this and stays all-or-nothing.
+  final Set<int> _keptEnglish = <int>{};
+
+  bool keepsEnglishAt(int index) => _keptEnglish.contains(index);
+
   int cueIndexNear(Duration position) {
     if (cues.isEmpty) return -1;
     var low = 0;
@@ -90,17 +99,32 @@ class AiPreparedSubtitle {
     return '';
   }
 
+  /// Finds the transcript cue(s) behind one native subtitle event.
+  ///
+  /// [previousIndex] is the last matched cue; the search continues from it.
+  /// Without one (playback start, a seek, AI Sinhala switched on mid-play),
+  /// [near], the playback position, anchors the search at the cues around
+  /// it, so a line late in a long title is found too, not only one among
+  /// the opening cues. Only the search window uses transcript times: the
+  /// match itself stays text-only and native cue events keep the timing.
   ({int index, int count})? matchSourceCueRange(
     String raw, {
     int previousIndex = -1,
+    Duration? near,
   }) {
     final target = _normalizeCue(raw);
     if (target.isEmpty || cues.isEmpty) return null;
 
-    final localStart =
-        previousIndex >= 0 ? math.max(0, previousIndex - 3) : 0;
-    final localEnd = previousIndex >= 0
-        ? math.min(cues.length, previousIndex + 180)
+    // The anchor starts a minute before the position, so a transcript that
+    // runs slightly ahead of the video is still inside the window.
+    final anchor = previousIndex >= 0
+        ? previousIndex
+        : near == null
+            ? -1
+            : cueIndexNear(near - const Duration(minutes: 1));
+    final localStart = anchor >= 0 ? math.max(0, anchor - 3) : 0;
+    final localEnd = anchor >= 0
+        ? math.min(cues.length, anchor + 180)
         : math.min(cues.length, 520);
 
     ({int index, int count, double score})? best;
@@ -133,7 +157,7 @@ class AiPreparedSubtitle {
     // A seek can jump outside the local sequence window. Global recovery is
     // exact-only, including 2–3 adjacent candidate cues, to avoid attaching a
     // common repeated line to the wrong point in the episode.
-    if (previousIndex >= 0) {
+    if (anchor >= 0) {
       for (var i = 0; i < cues.length; i++) {
         for (var count = 1; count <= 3 && i + count <= cues.length; count++) {
           final combined = _normalizeCue(
@@ -2779,7 +2803,7 @@ class AiSinhalaSubtitleService {
       final end = math.min(prepared.cues.length, center + lookAhead + 1);
       final missing = <int>[
         for (var i = start; i < end; i++)
-          if (!prepared.isTranslatedAt(i)) i,
+          if (!prepared.isTranslatedAt(i) && !prepared.keepsEnglishAt(i)) i,
       ];
       if (missing.isEmpty) return;
 
@@ -2800,6 +2824,20 @@ class AiSinhalaSubtitleService {
       }
       return;
     }
+  }
+
+  /// How long translation ahead of playback waits after a failed pass
+  /// before asking again: a quota limit waits a minute, any other failure
+  /// 5 s, doubling up to a minute. Asking again at once kept a quota limit
+  /// from ever clearing.
+  static Duration translateAheadRetryDelay({
+    required int failures,
+    required bool rateLimited,
+  }) {
+    if (rateLimited) return const Duration(minutes: 1);
+    final doublings = (failures - 1).clamp(0, 4).toInt();
+    final seconds = 5 * (1 << doublings);
+    return Duration(seconds: seconds > 60 ? 60 : seconds);
   }
 
   static Future<void> _translateIndicesResilient(
@@ -2835,10 +2873,24 @@ class AiSinhalaSubtitleService {
     List<int> indices,
   ) async {
     const batchSize = 36;
+    AiSubtitleException? unusable;
     for (var cursor = 0; cursor < indices.length; cursor += batchSize) {
       final end = math.min(cursor + batchSize, indices.length);
-      await _translateIndices(prepared, indices.sublist(cursor, end));
+      try {
+        await _translateIndices(
+          prepared,
+          indices.sublist(cursor, end),
+          keepValidLines: true,
+        );
+      } on AiSubtitleException catch (error) {
+        // One batch whose answer could not be used must not cost the
+        // batches after it. Quota, key and connection failures still stop
+        // here: every later batch would fail the same way.
+        if (!error.unusableBatch) rethrow;
+        unusable ??= error;
+      }
     }
+    if (unusable != null) throw unusable;
   }
 
   static Future<void> _translateRange(
@@ -2849,7 +2901,7 @@ class AiSinhalaSubtitleService {
     if (start >= end) return;
     final indices = <int>[
       for (var i = start; i < end; i++)
-        if (!prepared.isTranslatedAt(i)) i,
+        if (!prepared.isTranslatedAt(i) && !prepared.keepsEnglishAt(i)) i,
     ];
     if (indices.isEmpty) return;
 
@@ -2858,16 +2910,25 @@ class AiSinhalaSubtitleService {
     await _translateMissingIndices(prepared, indices);
   }
 
+  /// Translates [indices] in one request, with up to three attempts.
+  ///
+  /// By default a batch is all-or-nothing: one unusable line rejects it, as
+  /// complete-file translation needs. With [keepValidLines] (translation
+  /// ahead of playback) every valid line is kept, only the rejected lines
+  /// are asked again, and lines still unusable after the last attempt keep
+  /// their English for this session.
   static Future<void> _translateIndices(
     AiPreparedSubtitle prepared,
-    List<int> indices,
-  ) async {
+    List<int> indices, {
+    bool keepValidLines = false,
+  }) async {
     if (indices.isEmpty) return;
-    final segments = indices
-        .map((index) => prepared.cues[index].source)
-        .toList(growable: false);
+    var pending = indices;
 
     for (var attempt = 0; attempt < 3; attempt++) {
+      final segments = pending
+          .map((index) => prepared.cues[index].source)
+          .toList(growable: false);
       try {
         final response = await _invokeTranslation(<String, dynamic>{
           'title': prepared.title,
@@ -2905,7 +2966,7 @@ class AiSinhalaSubtitleService {
         }
 
         final raw = data is Map ? data['translations'] : null;
-        if (raw is! List || raw.length != indices.length) {
+        if (raw is! List || raw.length != pending.length) {
           if (attempt < 2) {
             await Future<void>.delayed(
               Duration(milliseconds: 500 * (attempt + 1)),
@@ -2914,6 +2975,7 @@ class AiSinhalaSubtitleService {
           }
           throw const AiSubtitleException(
             'AI subtitle buffer was incomplete.',
+            unusableBatch: true,
           );
         }
 
@@ -2922,11 +2984,34 @@ class AiSinhalaSubtitleService {
         ];
         var invalid = false;
         for (var i = 0; i < values.length; i++) {
-          final source = prepared.cues[indices[i]].source;
+          final source = prepared.cues[pending[i]].source;
           if (!isLikelySinhalaTranslation(source, values[i])) {
             invalid = true;
             break;
           }
+        }
+        if (invalid && keepValidLines) {
+          final rejected = <int>[];
+          for (var i = 0; i < values.length; i++) {
+            final index = pending[i];
+            if (isLikelySinhalaTranslation(
+              prepared.cues[index].source,
+              values[i],
+            )) {
+              prepared.cues[index].translation = values[i];
+            } else {
+              rejected.add(index);
+            }
+          }
+          pending = rejected;
+          if (attempt < 2) {
+            await Future<void>.delayed(
+              Duration(milliseconds: 500 * (attempt + 1)),
+            );
+            continue;
+          }
+          prepared._keptEnglish.addAll(rejected);
+          return;
         }
         if (invalid) {
           if (attempt < 2) {
@@ -2937,11 +3022,12 @@ class AiSinhalaSubtitleService {
           }
           throw const AiSubtitleException(
             'AI returned an incomplete or non-Sinhala subtitle buffer.',
+            unusableBatch: true,
           );
         }
 
-        for (var i = 0; i < indices.length; i++) {
-          prepared.cues[indices[i]].translation = values[i];
+        for (var i = 0; i < pending.length; i++) {
+          prepared.cues[pending[i]].translation = values[i];
         }
         return;
       } on AiSubtitleException catch (error) {
@@ -3533,9 +3619,20 @@ class AiSinhalaSubtitleService {
           ? '${item.kind.name}:${item.id}'
           : '${item.kind.name}:${item.id}:${episode.season}:${episode.episode}';
 
+  /// Test hook: answers translation requests in place of the network.
+  @visibleForTesting
+  static Future<({int status, Object? data})> Function(
+    Map<String, dynamic> body,
+  )? debugTranslationOverride;
+
   static Future<_TranslationResponse> _invokeTranslation(
     Map<String, dynamic> body,
   ) async {
+    final override = debugTranslationOverride;
+    if (override != null) {
+      final answer = await override(body);
+      return _TranslationResponse(status: answer.status, data: answer.data);
+    }
     // Test builds must not reach the production project.
     if (OrvixBackendConfig.isTestBuild) {
       return const _TranslationResponse(
@@ -3671,10 +3768,18 @@ class _TranslationResponse {
 }
 
 class AiSubtitleException implements Exception {
-  const AiSubtitleException(this.message, {this.rateLimited = false});
+  const AiSubtitleException(
+    this.message, {
+    this.rateLimited = false,
+    this.unusableBatch = false,
+  });
 
   final String message;
   final bool rateLimited;
+
+  /// The AI answered, but this batch's answer could not be used (wrong line
+  /// count, or rejected lines in an all-or-nothing batch).
+  final bool unusableBatch;
 
   @override
   String toString() => message;

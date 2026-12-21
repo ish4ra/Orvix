@@ -166,6 +166,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _lastLiveCueKey;
   static const int _liveAiLeadMs = 6000;
   int _lastAiPrefetchBucket = -1;
+  // After a failed pass, translation ahead of playback waits before asking
+  // again instead of retrying on the next position update.
+  DateTime? _aiPrefetchRetryAt;
+  int _aiPrefetchFailures = 0;
+  String? _aiPrefetchIssue;
+  bool _aiQuotaNoticeShown = false;
   final List<String> _liveDialogueContext = <String>[];
   final Map<String, AiSubtitleCue> _liveExactCues =
       <String, AiSubtitleCue>{};
@@ -176,6 +182,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _windowsAiTextOnlyHeld = false;
   bool _aiSubtitleUnavailable = false;
   bool _aiPreferenceEnabled = false;
+  // Set while a complete-file translation holds playback paused (an online
+  // subtitle chosen for AI Sinhala). Other preparation never pauses.
+  bool _aiPreparationHoldsPlayback = false;
   // AI Sinhala V2, behind the kill switch orvix_ai_sub_engine_v2_v1
   // (default off). Null unless the switch and AI Sinhala are both on; the
   // legacy engine above is unchanged either way.
@@ -263,6 +272,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool get _aiSinhalaEnabled => _aiState.enabled;
   bool get _liveAiFallback => _aiState.liveEmbedded;
   bool get _aiSubtitleLoading => _aiState.loading;
+
+  /// AI Sinhala is getting ready while the video keeps playing: switched on
+  /// from the player, or an English text track appeared after playback
+  /// started. Only startup (the player opens paused) and complete-file
+  /// translation hold playback behind the full preparation screen.
+  bool get _aiPreparingOverPlayback =>
+      _aiSubtitleLoading && _playbackStarted && !_aiPreparationHoldsPlayback;
 
   void _transitionAi(AiSinhalaRuntimeMode next) {
     _aiState = _aiState.transition(next);
@@ -962,6 +978,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
   }
 
+  /// AI Sinhala status while it gets ready over the playing video, below
+  /// the top bar, in place of the full preparation screen.
+  Widget _aiPreparationStatusCard() {
+    final compact = !_desktop && MediaQuery.sizeOf(context).shortestSide < 600;
+    return Positioned(
+      top: MediaQuery.paddingOf(context).top +
+          (_controlsVisible ? (PlatformProfile.isAndroidTv ? 88 : 72) : 16),
+      left: compact ? 14 : 24,
+      right: compact ? 14 : 24,
+      child: AiSinhalaPreparingCard(
+        key: const ValueKey('ai-sinhala-preparing-card'),
+        detail: _aiPreflightMessage.trim().isEmpty
+            ? 'Finding the English subtitle track…'
+            : _aiPreflightMessage.trim(),
+        large: PlatformProfile.isAndroidTv,
+      ),
+    );
+  }
+
   Widget _skipSegmentOverlay() {
     final segment = _activeSkipSegment!;
     final compact = !_desktop && MediaQuery.sizeOf(context).shortestSide < 600;
@@ -1190,8 +1225,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     // Do not call this "ready" until actual Sinhala text exists. Translate the
-    // first window while the player remains paused and the loading overlay is
-    // visible. Later windows continue in the background.
+    // first window before that: at startup while the player is still paused
+    // behind the loading overlay, mid-play while the video keeps playing.
+    // The window starts at the playback position, so a mid-play start gets
+    // the current scene first rather than the opening of the title. Later
+    // windows continue in the background.
     try {
       if (mounted) {
         setState(() {
@@ -1201,7 +1239,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
       await AiSinhalaSubtitleService.ensureTranslatedAround(
         prepared,
-        Duration.zero,
+        widget.playback.player.state.position,
         lookBehind: 0,
         lookAhead: 36,
       );
@@ -1250,6 +1288,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _generatedAiSubtitleLabel = null;
     _nativeAiMatchIndex = -1;
     _lastAiPrefetchBucket = -1;
+    _resetAiPrefetchBackoff();
     _timingTrackSelected = true;
     _timingTrackIsText = true;
 
@@ -2633,6 +2672,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       _timingTrackIsText = false;
       _nativeAiMatchIndex = -1;
       _lastAiPrefetchBucket = -1;
+      _resetAiPrefetchBackoff();
       _lastLiveCueKey = null;
       _liveCueGeneration++;
       _liveExactCues.clear();
@@ -3912,6 +3952,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         !mounted) {
       return;
     }
+    // Still waiting after a failed pass: the next untranslated cue or the
+    // next 30 s of playback asks again once the wait is over.
+    final retryAt = _aiPrefetchRetryAt;
+    if (retryAt != null && DateTime.now().isBefore(retryAt)) return;
     try {
       await AiSinhalaSubtitleService.ensureTranslatedAround(
         prepared,
@@ -3919,6 +3963,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         lookBehind: 3,
         lookAhead: 24,
       );
+      _aiPrefetchFailures = 0;
+      _aiPrefetchRetryAt = null;
+      if (_aiPrefetchIssue != null && mounted) {
+        setState(() => _aiPrefetchIssue = null);
+      }
       if (!mounted ||
           !_aiSinhalaEnabled ||
           _liveAiFallback ||
@@ -3933,12 +3982,44 @@ class _PlayerScreenState extends State<PlayerScreen> {
       } else {
         _refreshAiSubtitle();
       }
-    } catch (_) {
-      if (mounted &&
-          (bucket == null || bucket == _lastAiPrefetchBucket)) {
+    } catch (error) {
+      if (!mounted) return;
+      final rateLimited = error is AiSubtitleException && error.rateLimited;
+      _aiPrefetchFailures++;
+      _aiPrefetchRetryAt = DateTime.now().add(
+        AiSinhalaSubtitleService.translateAheadRetryDelay(
+          failures: _aiPrefetchFailures,
+          rateLimited: rateLimited,
+        ),
+      );
+      if (bucket == null || bucket == _lastAiPrefetchBucket) {
         _lastAiPrefetchBucket = -1;
       }
+      final issue = rateLimited
+          ? 'On • Gemini quota reached. Sinhala resumes on its own; '
+              'English shows until then.'
+          : 'On • Sinhala is catching up after a translation error. '
+              'English shows until then.';
+      if (issue != _aiPrefetchIssue) setState(() => _aiPrefetchIssue = issue);
+      if (rateLimited && !_aiQuotaNoticeShown && !_closing) {
+        _aiQuotaNoticeShown = true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Gemini quota reached. AI Sinhala resumes on its own in about '
+              'a minute; English subtitles show until then.',
+            ),
+            duration: Duration(seconds: 6),
+          ),
+        );
+      }
     }
+  }
+
+  void _resetAiPrefetchBackoff() {
+    _aiPrefetchRetryAt = null;
+    _aiPrefetchFailures = 0;
+    _aiPrefetchIssue = null;
   }
 
   Future<void> _ensureEnglishTimingTrack() async {
@@ -4386,7 +4467,19 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
 
     final startMs = await _nativeSubtitleStartMs();
-    if (startMs == null || !mounted) return;
+    if (!mounted) return;
+    if (startMs == null) {
+      // No subtitle on screen: the English cue ended, so its Sinhala line
+      // ends too instead of staying through the gap until the next line.
+      // The next cue, even one with the same start, is read again.
+      if (_timingTrackIsText && !_liveAiFallback) {
+        _lastNativeSubtitleStartMs = null;
+        if (_aiDisplaySubtitle.isNotEmpty) {
+          setState(() => _aiDisplaySubtitle = '');
+        }
+      }
+      return;
+    }
     final previous = _lastNativeSubtitleStartMs;
     if (previous != null && (startMs - previous).abs() < 40) return;
     _lastNativeSubtitleStartMs = startMs;
@@ -4622,6 +4715,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final match = prepared.matchSourceCueRange(
       source,
       previousIndex: _nativeAiMatchIndex,
+      // After a seek, a resume or AI Sinhala switched on mid-play there is
+      // no previous match: the playback position tells the matcher where in
+      // the transcript to look. The native cue event still owns the timing.
+      near: widget.playback.player.state.position,
     );
     if (match == null) {
       // Never leave the viewer with blank subtitles while Sinhala is not
@@ -4964,6 +5061,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     if (mounted) {
       setState(() {
+        // This complete-file translation pauses playback, so the full
+        // preparation screen covers the paused video until it finishes.
+        _aiPreparationHoldsPlayback = true;
         _transitionAi(AiSinhalaRuntimeMode.preparing);
         _aiSubtitleUnavailable = false;
         _aiDisplaySubtitle = '';
@@ -5028,6 +5128,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         );
       }
     } finally {
+      _aiPreparationHoldsPlayback = false;
       if (wasPlaying && !_closing) {
         try {
           await widget.playback.player.play();
@@ -5561,13 +5662,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       value: _aiPreferenceEnabled,
                       busy: _aiSubtitleLoading,
                       detail: _aiSubtitleLoading
-                          ? 'Preparing AI Sinhala from the source’s English subtitle track…'
+                          ? (_aiPreparingOverPlayback
+                              ? 'Preparing • the video keeps playing meanwhile'
+                              : 'Preparing AI Sinhala from the source’s English subtitle track…')
                           : _aiSinhalaEnabled
                               ? (_generatedAiSubtitlePath != null
                                   ? 'On • complete Sinhala SRT loaded with original timing'
                                   : _liveAiFallback
                                       ? 'On • translating exact native English subtitle events'
-                                      : 'On • AI Sinhala subtitles active')
+                                      : _aiPrefetchIssue ??
+                                          'On • AI Sinhala subtitles active')
                               : _aiSubtitleUnavailable
                                   ? (_aiPreflightMessage.trim().isEmpty
                                       ? 'Off • last attempt could not prepare this source'
@@ -5614,8 +5718,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     const SizedBox(height: 12),
                   ],
                   if (_aiSubtitleLoading)
-                    const _EmptyTrackMessage(
-                      'AI Sinhala is preparing the first reliable subtitle buffer. Playback resumes as soon as that startup check finishes.',
+                    _EmptyTrackMessage(
+                      _aiPreparingOverPlayback
+                          ? 'AI Sinhala is getting Sinhala lines ready for this part of the video. The video keeps playing meanwhile.'
+                          : 'AI Sinhala is preparing the first reliable subtitle buffer. Playback resumes as soon as that startup check finishes.',
                     )
                   else if (_aiSubtitleUnavailable)
                     _EmptyTrackMessage(
@@ -5885,7 +5991,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             : widget.title,
                   ),
                 if (_error == null &&
-                    !_aiSubtitleLoading &&
+                    (!_aiSubtitleLoading || _aiPreparingOverPlayback) &&
                     _playbackStarted)
                   StreamBuilder<bool>(
                     stream: player.stream.buffering,
@@ -5904,14 +6010,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     },
                   ),
                 if (_error == null && _aiSubtitleLoading)
-                  PlayerLoadingOverlay(
-                    item: widget.item,
-                    title: widget.title,
-                    message: 'Preparing AI Sinhala',
-                    detail: _aiPreflightMessage.trim().isEmpty
-                        ? 'Detecting the source’s native English subtitle track…'
-                        : _aiPreflightMessage,
-                  ),
+                  _aiPreparingOverPlayback
+                      ? _aiPreparationStatusCard()
+                      : PlayerLoadingOverlay(
+                          item: widget.item,
+                          title: widget.title,
+                          message: 'Preparing AI Sinhala',
+                          detail: _aiPreflightMessage.trim().isEmpty
+                              ? 'Detecting the source’s native English subtitle track…'
+                              : _aiPreflightMessage,
+                        ),
                 if (_aiSinhalaEnabled &&
                     !_audioAiNativeAttached &&
                     _aiDisplaySubtitle.isNotEmpty)

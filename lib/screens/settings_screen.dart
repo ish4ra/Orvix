@@ -751,7 +751,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Automatic mode does not trust provider timestamps and does not require users to configure subtitle API keys. OpenSubtitles and the server-side SubDL fallback are built into the AI Sinhala transcript pipeline, while the native English track remains selected but hidden as the live subtitle clock. If no safe transcript can be verified, Orvix keeps normal/native subtitles instead of guessing.',
+                'Automatic mode does not trust provider timestamps and does not require users to configure subtitle API keys. OpenSubtitles and the server-side SubDL fallback are built into the AI Sinhala transcript pipeline. Each Sinhala line follows the timing of the video’s own English subtitle track, and that English line stays on screen until its Sinhala is ready. If no safe transcript can be verified, Orvix keeps normal/native subtitles instead of guessing. Engine V2 below is a separate beta: it stays off unless you turn it on, and runs only while AI Sinhala is on.',
                 style: TextStyle(
                     fontSize: 12.5, height: 1.5, color: Color(0xFF9CA99E)),
               ),
