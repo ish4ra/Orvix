@@ -8,6 +8,7 @@ import '../../services/orvix_exo_player.dart';
 import '../acquire/app_sources.dart';
 import '../acquire/media_context.dart';
 import '../ai_subtitle_controller.dart';
+import '../translate/app_managed_auth.dart';
 import '../v2_engine_preferences.dart';
 import 'clocks/exo_clock.dart';
 import 'mpv_ai_subtitle_v2.dart';
@@ -84,6 +85,7 @@ class ExoAiSubtitleV2 {
     final controller = debugControllerFactory?.call(prefs) ??
         AiSubtitleController(
           preferences: prefs,
+          managedAuth: AppManagedAuth.current(),
           transcriptSources: media == null
               ? null
               : transcriptSources ??

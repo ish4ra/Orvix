@@ -34,6 +34,11 @@ Approved by the project owner. Change them only with the owner's approval.
     Every legacy AI Sinhala method, field and test is unchanged.
   - It stays off for every user until V2 has been verified on physical
     devices (Phase 6).
+  - The two engines never run together. While it is on, the MPV player
+    keeps the legacy engine off for the whole video, so there is one Sinhala
+    layer and each line is paid for once. The player's own subtitles stay on
+    screen until V2 has a transcript, and return if V2 cannot run
+    (`AiSubtitleController.ownsSubtitles`).
   - It is a device setting. The Orvix account's preference sync never
     uploads or restores it (Phase 6), so turning V2 on for one device never
     turns it on for another.
@@ -120,6 +125,8 @@ Added in Phase 2:
 | `translate/providers/gemini_direct_provider.dart` | BYOK Gemini: SSE streaming, JSON fallback, key in `x-goog-api-key` only |
 | `translate/providers/openai_compatible_provider.dart` | `/chat/completions` with SSE or JSON, optional bearer key |
 | `translate/providers/orvix_managed_provider.dart` | client side of the `v: 2` Edge Function contract (below) |
+| `translate/providers/key_fallback_provider.dart` | `KeyFallbackProvider`: Orvix Managed with the user's own Gemini key behind it. Moves over for the session on `auth`, `config`, `dailyQuota`, `quota_unavailable` or `ai_not_configured`; anything temporary stays with Orvix Managed |
+| `translate/app_managed_auth.dart` | `AppManagedAuth`: the app's Orvix sign-in for Orvix Managed, shared by Settings and both players |
 | `secrets/key_vault.dart` | `KeyVault`: `flutter_secure_storage` with read-back check, `0600` private-file fallback (D7), `KeyStorageBackend` |
 
 Added in Phase 3:
@@ -214,6 +221,11 @@ repository since Phase 6 but is **not deployed**. Its per-user quota calls two
 database functions that no migration creates yet (the proposed SQL is in the
 function's `README.md` and needs owner approval); until they exist, `v: 2`
 fails closed with `quota_unavailable`, and V1 is unaffected.
+
+Until then, playback with Orvix Managed selected uses the Gemini key the user
+saved for AI Sinhala, if there is one (the V2 `provider.gemini` slot, else the
+legacy key). That key goes to Google only, never to Orvix. Without one, the
+English transcript stays on screen and the status chip says what to do.
 
 ## Phases
 

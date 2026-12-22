@@ -4,14 +4,13 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../services/orvix_account_service.dart';
-import '../../../services/orvix_backend_config.dart';
 import '../../secrets/ai_credential_sync.dart';
 import '../../secrets/key_vault.dart';
 import '../../secrets/lan_key_pairing_server.dart';
 import '../../store/cache_index.dart';
+import '../../translate/app_managed_auth.dart';
 import '../../translate/contract/prompt_builder.dart';
 import '../../translate/provider.dart';
 import '../../translate/provider_config.dart';
@@ -226,24 +225,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
   LanPairingStatus get pairingStatus => _pairingStatus;
   LanPairingSession? get pairingSession => _pairingSession;
 
-  static ManagedAuth? defaultManagedAuth() {
-    try {
-      final backend = OrvixBackendConfig.current;
-      return ManagedAuth(
-        endpoint: '${backend.url}/functions/v1/translate-subtitle-si',
-        publicApiKey: backend.publishableKey,
-        accessToken: () async {
-          try {
-            return Supabase.instance.client.auth.currentSession?.accessToken;
-          } catch (_) {
-            return null;
-          }
-        },
-      );
-    } catch (_) {
-      return null;
-    }
-  }
+  static ManagedAuth? defaultManagedAuth() => AppManagedAuth.current();
 
   static Future<Directory?> defaultCacheRoot() async {
     final support = await getApplicationSupportDirectory();
