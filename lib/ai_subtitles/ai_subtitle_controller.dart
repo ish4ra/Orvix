@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../services/ai_translation_credentials_service.dart';
 import 'acquire/media_context.dart';
 import 'acquire/source_resolver.dart';
 import 'acquire/sources/cache_source.dart';
@@ -11,6 +12,7 @@ import 'acquire/sources/transcript_source.dart';
 import 'core/playback_clock.dart';
 import 'core/source_identity.dart';
 import 'core/subtitle_timeline.dart';
+import 'parse/cue_normalizer.dart';
 import 'schedule/session_state.dart';
 import 'schedule/translation_scheduler.dart';
 import 'secrets/key_vault.dart';
@@ -23,6 +25,7 @@ import 'translate/glossary.dart';
 import 'translate/provider.dart';
 import 'translate/provider_config.dart';
 import 'translate/provider_registry.dart';
+import 'translate/providers/key_fallback_provider.dart';
 import 'translate/rate/rate_governor.dart';
 import 'translate/validation/error_taxonomy.dart';
 import 'v2_engine_preferences.dart';
@@ -93,6 +96,7 @@ class AiSubtitleController extends ChangeNotifier {
     KeyVault Function()? keyVault,
     ProviderRegistry? registry,
     ManagedAuth? managedAuth,
+    Future<String?> Function()? savedGeminiKey,
     ProviderResolver? providerResolver,
     Future<Directory?> Function()? storeRoot,
     AiSubtitleMetrics? metrics,
@@ -108,6 +112,8 @@ class AiSubtitleController extends ChangeNotifier {
         _keyVault = keyVault ?? KeyVault.new,
         _registry = registry,
         _managedAuth = managedAuth,
+        _savedGeminiKey =
+            savedGeminiKey ?? AiTranslationCredentialsService.geminiApiKey,
         _storeRoot = storeRoot ?? _defaultStoreRoot,
         metrics = metrics ?? AiSubtitleMetrics.disabled(),
         _timerFactory = timerFactory,
@@ -124,6 +130,9 @@ class AiSubtitleController extends ChangeNotifier {
   final KeyVault Function() _keyVault;
   final ProviderRegistry? _registry;
   final ManagedAuth? _managedAuth;
+
+  /// The Gemini key saved for AI Sinhala before V2 had its own key slots.
+  final Future<String?> Function() _savedGeminiKey;
   final Future<Directory?> Function() _storeRoot;
   final AiSubtitleMetrics metrics;
   final SchedulerConfig schedulerConfig;
@@ -154,6 +163,7 @@ class AiSubtitleController extends ChangeNotifier {
   MediaContext? _media;
   SourceResolver? _sourceResolver;
   StreamSubscription<ResolverEvent>? _resolverSub;
+  Future<void> _starting = Future<void>.value();
   Future<void> _settingsLoaded = Future<void>.value();
   Future<void> _applying = Future<void>.value();
   bool _bitmapTrackDetected = false;
@@ -172,6 +182,19 @@ class AiSubtitleController extends ChangeNotifier {
   MediaContext? get media => _media;
 
   int get sessionGen => _sessionGen;
+
+  /// Whether this engine is drawing the subtitles: it has an English
+  /// transcript and shows Sinhala, or English where Sinhala is missing.
+  ///
+  /// False while it still looks for a transcript, found none, or could not
+  /// start its provider. The player keeps its own subtitles on screen then,
+  /// so there is never a moment without any, and never two at once.
+  bool get ownsSubtitles {
+    if (_disposed) return false;
+    final scheduler = _scheduler;
+    if (scheduler != null && !scheduler.isDisposed) return true;
+    return _pendingTimeline != null && _degradedReason == null;
+  }
 
   bool get isDisposed => _disposed;
 
@@ -231,6 +254,17 @@ class AiSubtitleController extends ChangeNotifier {
     required String mediaIdentity,
     TitleMetadata metadata = const TitleMetadata(),
     MediaContext? media,
+  }) =>
+      _starting = _startSession(
+        mediaIdentity: mediaIdentity,
+        metadata: metadata,
+        media: media,
+      );
+
+  Future<void> _startSession({
+    required String mediaIdentity,
+    required TitleMetadata metadata,
+    required MediaContext? media,
   }) async {
     if (_disposed) return;
     final gen = ++_sessionGen;
@@ -426,6 +460,47 @@ class AiSubtitleController extends ChangeNotifier {
     _changed();
   }
 
+  /// Translates an English subtitle file the user picked. The transcript
+  /// race stops, so a later result never replaces the user's choice.
+  /// Returns false when [bytes] holds no readable lines.
+  Future<bool> useChosenTranscript(
+    List<int> bytes, {
+    required String locator,
+    String? label,
+  }) async {
+    final SubtitleTimeline timeline;
+    try {
+      timeline = SubtitleTimeline(CueNormalizer.fromBytes(bytes));
+    } catch (_) {
+      return false;
+    }
+    if (timeline.isEmpty) return false;
+    try {
+      await _starting;
+    } catch (_) {}
+    if (_disposed ||
+        _phase == AiSubtitleSessionPhase.idle ||
+        _phase == AiSubtitleSessionPhase.stopped) {
+      return false;
+    }
+    final gen = _sessionGen;
+    await _stopAcquisition();
+    // A transcript that was already being applied finishes first.
+    final applying = _applying.then((_) async {
+      if (_disposed || gen != _sessionGen) return;
+      _degradedReason = null;
+      _bitmapTrackDetected = false;
+      _acquisitionExhausted = false;
+      await setTranscript(
+        timeline,
+        source: SourceIdentity(kind: 'chosen', locator: locator, label: label),
+      );
+    });
+    _applying = applying.catchError((Object _) {});
+    await applying;
+    return !_disposed && gen == _sessionGen;
+  }
+
   /// Shifts every cue by [offset] (user sync).
   void setUserOffset(Duration offset) {
     if (_disposed || offset == _userOffset) return;
@@ -569,18 +644,7 @@ class AiSubtitleController extends ChangeNotifier {
     final ProviderConfig config;
     switch (settings.providerId) {
       case 'orvix':
-        final managed = _managedAuth;
-        if (managed == null) {
-          throw const ProviderConfigException(
-              'Orvix sign-in is not configured');
-        }
-        return ResolvedProvider(
-          provider: registry.create(
-            ProviderRegistry.orvixManaged,
-            managed: managed,
-          ),
-          config: ProviderRegistry.orvixManaged,
-        );
+        return _resolveManaged(registry);
       case 'gemini':
         final model = settings.model;
         config = model == null
@@ -613,6 +677,9 @@ class AiSubtitleController extends ChangeNotifier {
       final vault = _keyVault();
       key = await vault.read(slot);
       backend = vault.backend;
+      if (key == null && settings.providerId == 'gemini') {
+        key = await _geminiKeyFromBefore();
+      }
       if (key == null && config.id != 'custom') {
         throw const TranslationFailure(
           ClassifiedError(ErrorClass.auth, message: 'no key saved'),
@@ -627,6 +694,48 @@ class AiSubtitleController extends ChangeNotifier {
       config: effective,
       storageBackend: backend,
     );
+  }
+
+  /// Orvix Managed, backed by the user's own Gemini key when one is saved
+  /// (see [KeyFallbackProvider]).
+  Future<ResolvedProvider> _resolveManaged(ProviderRegistry registry) async {
+    final managed = _managedAuth;
+    String? key;
+    try {
+      key = await _keyVault().read(ProviderRegistry.gemini.keySlot!);
+    } catch (_) {
+      key = null;
+    }
+    key ??= await _geminiKeyFromBefore();
+    metrics.redactor.registerSecret(key);
+    final own = key == null
+        ? null
+        : registry.create(ProviderRegistry.gemini, apiKey: key);
+    if (managed == null) {
+      if (own == null) {
+        throw const ProviderConfigException('Orvix sign-in is not configured');
+      }
+      return ResolvedProvider(provider: own, config: ProviderRegistry.gemini);
+    }
+    final orvix = registry.create(
+      ProviderRegistry.orvixManaged,
+      managed: managed,
+    );
+    return ResolvedProvider(
+      provider: own == null
+          ? orvix
+          : KeyFallbackProvider(primary: orvix, fallback: own),
+      config: ProviderRegistry.orvixManaged,
+    );
+  }
+
+  Future<String?> _geminiKeyFromBefore() async {
+    try {
+      final key = (await _savedGeminiKey())?.trim();
+      return key == null || key.isEmpty ? null : key;
+    } catch (_) {
+      return null;
+    }
   }
 
   static ProviderConfig _withoutKeySlot(ProviderConfig config) =>

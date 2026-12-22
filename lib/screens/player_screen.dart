@@ -8,6 +8,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../ai_subtitles/render/mpv_ai_subtitle_v2.dart';
+import '../ai_subtitles/render/sinhala_subtitle_layer.dart';
+import '../ai_subtitles/v2_engine_preferences.dart';
 import '../models/media_item.dart';
 import '../services/ai_audio_stt_service.dart';
 import '../services/ai_sinhala_preferences_service.dart';
@@ -181,15 +183,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String? _liveExactSyncKey;
   bool _windowsAiTextOnlyHeld = false;
   bool _aiSubtitleUnavailable = false;
+  // AI Sinhala is on and the legacy engine is the one running it. Every
+  // legacy entry point checks this, so it stays false while V2 is selected:
+  // two engines would draw two Sinhala layers and pay for every line twice.
   bool _aiPreferenceEnabled = false;
   // Set while a complete-file translation holds playback paused (an online
   // subtitle chosen for AI Sinhala). Other preparation never pauses.
   bool _aiPreparationHoldsPlayback = false;
   // AI Sinhala V2, behind the kill switch orvix_ai_sub_engine_v2_v1
-  // (default off). Null unless the switch and AI Sinhala are both on; the
-  // legacy engine above is unchanged either way.
+  // (default off). Null unless the switch and AI Sinhala are both on.
   MpvAiSubtitleV2? _aiV2;
   int _aiV2Gen = 0;
+  // AI Sinhala is on and V2 is the engine running it (the legacy engine is
+  // off, see _aiPreferenceEnabled).
+  bool _aiV2Mode = false;
+  // V2 has a transcript and draws the subtitles, so the player's own ones
+  // are hidden. Until then, and whenever V2 cannot run, they stay visible.
+  bool _aiV2OwnsSubtitles = false;
   String _aiPreflightMessage = '';
   bool _timingTrackSelected = false;
   bool _timingTrackIsText = false;
@@ -1644,19 +1654,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
       final aiSettingEnabled =
           await AiSinhalaPreferencesService.isEnabled();
+      // V2 replaces the legacy engine; it never runs next to it.
+      final aiV2Selected = widget.allowAiSinhala &&
+          aiSettingEnabled &&
+          await V2EnginePreferences().isV2EngineEnabled();
       if (_closing) return;
+      _aiV2Mode = aiV2Selected;
       if (mounted) {
-        setState(() => _aiPreferenceEnabled = aiSettingEnabled);
+        setState(() => _aiPreferenceEnabled = aiSettingEnabled && !aiV2Selected);
       } else {
-        _aiPreferenceEnabled = aiSettingEnabled;
+        _aiPreferenceEnabled = aiSettingEnabled && !aiV2Selected;
       }
-      final aiPreferred = widget.allowAiSinhala && aiSettingEnabled;
+      final aiPreferred =
+          widget.allowAiSinhala && aiSettingEnabled && !aiV2Selected;
       final preprepared =
           aiPreferred ? widget.preparedAiSubtitleFile : null;
 
       unawaited(
         AiSinhalaTraceService.write(
-          'player-open aiSetting=$aiSettingEnabled '
+          'player-open aiSetting=$aiSettingEnabled v2=$aiV2Selected '
           'allowAi=${widget.allowAiSinhala} '
           'preflightAttempted=${widget.aiPreflightAttempted} '
           'preprepared=${preprepared != null} '
@@ -2614,25 +2630,33 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return _prepareAiSinhalaBeforePlayback();
   }
 
-  Future<void> _attachAiV2IfEnabled() async {
+  /// Creates V2 when its kill switch and AI Sinhala are on. With
+  /// [forChosenSubtitle] the user asked to translate one subtitle file: only
+  /// the kill switch counts, and V2 does not look for a transcript itself.
+  Future<void> _attachAiV2IfEnabled({bool forChosenSubtitle = false}) async {
     if (!widget.allowAiSinhala || _closing || _aiV2 != null) return;
     final gen = ++_aiV2Gen;
     final v2 = await MpvAiSubtitleV2.attachIfEnabled(
       player: widget.playback.player,
-      aiSinhalaEnabled: AiSinhalaPreferencesService.isEnabled,
+      aiSinhalaEnabled: forChosenSubtitle
+          ? () async => true
+          : AiSinhalaPreferencesService.isEnabled,
+      userOffset: _subtitleDelay,
       title: widget.title,
       item: widget.item,
       episode: widget.episode,
       // Only called once the V2 kill switch is on (see attachIfEnabled).
-      mediaContext: () => MpvAiSubtitleV2.mediaContextFor(
-        url: widget.url,
-        aiSourceUrl: widget.aiSourceUrl,
-        title: widget.title,
-        item: widget.item,
-        episode: widget.episode,
-        releaseHint: widget.releaseHint,
-        initialPlayhead: widget.playback.player.state.position,
-      ),
+      mediaContext: forChosenSubtitle
+          ? null
+          : () => MpvAiSubtitleV2.mediaContextFor(
+                url: widget.url,
+                aiSourceUrl: widget.aiSourceUrl,
+                title: widget.title,
+                item: widget.item,
+                episode: widget.episode,
+                releaseHint: widget.releaseHint,
+                initialPlayhead: widget.playback.player.state.position,
+              ),
     );
     if (v2 == null) return;
     if (!mounted || _closing || gen != _aiV2Gen || _aiV2 != null) {
@@ -2640,26 +2664,63 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     setState(() => _aiV2 = v2);
+    v2.controller.addListener(_onAiV2Changed);
+    _onAiV2Changed();
+  }
+
+  /// Hands the subtitles over between the player and V2, whichever way.
+  void _onAiV2Changed() {
+    final owns = _aiV2?.controller.ownsSubtitles ?? false;
+    if (_closing || !mounted || owns == _aiV2OwnsSubtitles) return;
+    setState(() => _aiV2OwnsSubtitles = owns);
+    unawaited(_setNativeSubtitleVisibility(true));
+  }
+
+  Duration get _subtitleDelay =>
+      Duration(milliseconds: (_subtitleDelaySeconds * 1000).round());
+
+  String get _aiV2TileDetail {
+    final v2 = _aiV2;
+    if (v2 == null) {
+      return _subtitleChoiceOverridden
+          ? 'On • paused for this video because you chose another subtitle'
+          : 'On • starting…';
+    }
+    final status = aiSubtitleHudText(v2.controller.snapshot);
+    return status == null ? 'On' : 'On • $status';
   }
 
   void _detachAiV2() {
     _aiV2Gen++;
     final v2 = _aiV2;
     if (v2 == null) return;
+    v2.controller.removeListener(_onAiV2Changed);
     _aiV2 = null;
+    // Every caller restores or hides the player's own subtitles next.
+    _aiV2OwnsSubtitles = false;
     if (mounted && !_closing) setState(() {});
     unawaited(v2.dispose());
   }
 
   Future<void> _setAiSinhalaEnabledFromPlayer(bool enabled) async {
     await AiSinhalaPreferencesService.setEnabled(enabled);
+    final v2 = enabled && await V2EnginePreferences().isV2EngineEnabled();
     if (!mounted || _closing) return;
-    setState(() => _aiPreferenceEnabled = enabled);
-    if (enabled) {
-      unawaited(_attachAiV2IfEnabled());
-    } else {
-      _detachAiV2();
+    setState(() {
+      _aiPreferenceEnabled = enabled && !v2;
+      _aiV2Mode = v2;
+    });
+    if (v2) {
+      // Playback and the player's own subtitles carry on until V2 has a
+      // transcript. The legacy engine below must not start as well.
+      _subtitleChoiceOverridden = false;
+      await _attachAiV2IfEnabled();
+      if (!mounted || _closing) return;
+      await _setNativeSubtitleVisibility(true);
+      unawaited(_ensureNormalSubtitleSelection());
+      return;
     }
+    _detachAiV2();
 
     if (!enabled) {
       await _removeAudioAiNativeTrack();
@@ -3270,6 +3331,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           !_isRealSubtitleTrack(selected) ||
           _subtitleLanguageMatches(selected, _preferredSubtitleLanguage);
       final nativeVisible = automaticTrackAllowed &&
+          !_aiV2OwnsSubtitles &&
           SubtitleRenderPolicy.nativeSubtitleVisible(
             requestedVisible: visible,
             aiSinhalaRequested: _aiSinhalaRequested,
@@ -3316,6 +3378,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _setSubtitleDelay(double seconds) async {
     final next = seconds.clamp(-120.0, 120.0).toDouble();
     if (mounted) setState(() => _subtitleDelaySeconds = next);
+    _aiV2?.setOffset(_subtitleDelay);
     if (!_aiSinhalaRequested) {
       await _setNativeSubtitleDelayProperty(next);
     }
@@ -4350,7 +4413,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       PlatformProfile.isAndroidMobile && _isStyledTextSubtitleTrack(track);
 
   bool get _androidMobileFlutterTextSubtitleVisible {
-    if (!PlatformProfile.isAndroidMobile || _aiSinhalaRequested) return false;
+    if (!PlatformProfile.isAndroidMobile ||
+        _aiSinhalaRequested ||
+        _aiV2OwnsSubtitles) {
+      return false;
+    }
     final track = widget.playback.player.state.track.subtitle;
     if (!_isRealSubtitleTrack(track) ||
         _isImageSubtitleTrack(track) ||
@@ -5048,9 +5115,61 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  /// V2's version of "translate this subtitle": playback never stops, and
+  /// Sinhala replaces the English lines as they become ready.
+  Future<void> _translateOnlineSubtitleWithAiV2(
+    OnlineSubtitleResult subtitle,
+  ) async {
+    void say(String message) {
+      if (!mounted || _closing) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
+
+    File? file;
+    try {
+      file = await OnlineSubtitleService.materialize(subtitle);
+      final bytes = await file.readAsBytes();
+      if (!mounted || _closing) return;
+      final alreadyRunning = _aiV2 != null;
+      await _attachAiV2IfEnabled(forChosenSubtitle: true);
+      final v2 = _aiV2;
+      if (!mounted || _closing || v2 == null) return;
+      final started = await v2.controller.useChosenTranscript(
+        bytes,
+        locator: subtitle.id,
+        label: subtitle.label,
+      );
+      if (!mounted || _closing || !identical(v2, _aiV2)) return;
+      if (started) {
+        _subtitleChoiceOverridden = true;
+      } else if (!alreadyRunning) {
+        _detachAiV2();
+      }
+      say(started
+          ? 'Translating ${subtitle.label} to Sinhala'
+          : 'This subtitle has no text to translate.');
+    } catch (_) {
+      say('This subtitle could not be downloaded. Try another one.');
+    } finally {
+      try {
+        if (file != null && await file.exists()) await file.delete();
+      } catch (_) {}
+    }
+  }
+
   Future<void> _activateAiSinhalaFromOnlineSubtitle(
     OnlineSubtitleResult subtitle,
   ) async {
+    if (_closing || !mounted) return;
+    if (await V2EnginePreferences().isV2EngineEnabled()) {
+      await _translateOnlineSubtitleWithAiV2(subtitle);
+      return;
+    }
     if (_closing || !mounted) return;
     _subtitleChoiceOverridden = true;
     final wasPlaying = widget.playback.player.state.playing;
@@ -5659,24 +5778,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   const SizedBox(height: 8),
                   if (widget.allowAiSinhala) ...[
                     _AiSinhalaSwitchTile(
-                      value: _aiPreferenceEnabled,
+                      value: _aiPreferenceEnabled || _aiV2Mode,
                       busy: _aiSubtitleLoading,
-                      detail: _aiSubtitleLoading
-                          ? (_aiPreparingOverPlayback
-                              ? 'Preparing • the video keeps playing meanwhile'
-                              : 'Preparing AI Sinhala from the source’s English subtitle track…')
-                          : _aiSinhalaEnabled
-                              ? (_generatedAiSubtitlePath != null
-                                  ? 'On • complete Sinhala SRT loaded with original timing'
-                                  : _liveAiFallback
-                                      ? 'On • translating exact native English subtitle events'
-                                      : _aiPrefetchIssue ??
-                                          'On • AI Sinhala subtitles active')
-                              : _aiSubtitleUnavailable
-                                  ? (_aiPreflightMessage.trim().isEmpty
-                                      ? 'Off • last attempt could not prepare this source'
-                                      : 'Off • ${_aiPreflightMessage.trim()}')
-                                  : 'Off • turn on AI Sinhala for this playback and future videos',
+                      detail: _aiV2Mode
+                          ? _aiV2TileDetail
+                          : _aiSubtitleLoading
+                              ? (_aiPreparingOverPlayback
+                                  ? 'Preparing • the video keeps playing meanwhile'
+                                  : 'Preparing AI Sinhala from the source’s English subtitle track…')
+                              : _aiSinhalaEnabled
+                                  ? (_generatedAiSubtitlePath != null
+                                      ? 'On • complete Sinhala SRT loaded with original timing'
+                                      : _liveAiFallback
+                                          ? 'On • translating exact native English subtitle events'
+                                          : _aiPrefetchIssue ??
+                                              'On • AI Sinhala subtitles active')
+                                  : _aiSubtitleUnavailable
+                                      ? (_aiPreflightMessage.trim().isEmpty
+                                          ? 'Off • last attempt could not prepare this source'
+                                          : 'Off • ${_aiPreflightMessage.trim()}')
+                                      : 'Off • turn on AI Sinhala for this playback and future videos',
                       onChanged: (value) async {
                         await _setAiSinhalaEnabledFromPlayer(value);
                         if (sheetContext.mounted) {
@@ -5932,15 +6053,17 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       // this Flutter overlay enabled; bitmap tracks are still
                       // drawn by the native renderer. Desktop keeps its existing
                       // native-player behavior.
-                      visible: SubtitleRenderPolicy.flutterOverlayVisible(
-                        aiSinhalaRequested: _aiSinhalaRequested,
-                        isAndroid: Platform.isAndroid,
-                        isNativePlayer:
-                            widget.playback.player.platform is mk.NativePlayer,
-                        nativeStyledSubtitles: _androidMobileNativeStyledSubtitle(
-                          widget.playback.player.state.track.subtitle,
-                        ),
-                      ),
+                      visible: !_aiV2OwnsSubtitles &&
+                          SubtitleRenderPolicy.flutterOverlayVisible(
+                            aiSinhalaRequested: _aiSinhalaRequested,
+                            isAndroid: Platform.isAndroid,
+                            isNativePlayer: widget.playback.player.platform
+                                is mk.NativePlayer,
+                            nativeStyledSubtitles:
+                                _androidMobileNativeStyledSubtitle(
+                              widget.playback.player.state.track.subtitle,
+                            ),
+                          ),
                       // media_kit otherwise scales subtitle text again from a
                       // 1920x1080 reference. On Android logical pixels this can
                       // shrink an 18-26sp subtitle into single-digit text.

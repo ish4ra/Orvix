@@ -7,6 +7,7 @@ import '../../models/media_item.dart';
 import '../acquire/app_sources.dart';
 import '../acquire/media_context.dart';
 import '../ai_subtitle_controller.dart';
+import '../translate/app_managed_auth.dart';
 import '../translate/contract/prompt_builder.dart';
 import '../v2_engine_preferences.dart';
 import 'clocks/media_kit_clock.dart';
@@ -42,6 +43,7 @@ class MpvAiSubtitleV2 {
     V2EnginePreferences? preferences,
     MediaContext Function()? mediaContext,
     TranscriptSourcesFactory? transcriptSources,
+    Duration userOffset = Duration.zero,
   }) async {
     final prefs = preferences ?? V2EnginePreferences();
     if (!await shouldAttach(
@@ -61,11 +63,14 @@ class MpvAiSubtitleV2 {
     final clock = MediaKitClock(player);
     final controller = AiSubtitleController(
       preferences: prefs,
+      managedAuth: AppManagedAuth.current(),
       transcriptSources: media == null
           ? null
           : transcriptSources ??
               AppTranscriptSources.factory(item: item, episode: episode),
-    )..attachClock(clock);
+    )
+      ..attachClock(clock)
+      ..setUserOffset(userOffset);
     unawaited(controller.startSession(
       mediaIdentity:
           mediaIdentityFor(title: title, item: item, episode: episode),
@@ -171,6 +176,12 @@ class MpvAiSubtitleV2 {
       initialPlayhead: initialPlayhead,
       mediaDuration: mediaDuration,
     );
+  }
+
+  /// The user's subtitle delay: positive shows subtitles later.
+  void setOffset(Duration offset) {
+    if (_disposed) return;
+    controller.setUserOffset(offset);
   }
 
   /// The local stream engine's port (Free P2P and the debrid proxy).

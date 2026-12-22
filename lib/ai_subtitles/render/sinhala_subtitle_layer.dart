@@ -5,6 +5,7 @@ import '../ai_subtitle_controller.dart';
 import '../core/normalized_cue.dart';
 import '../schedule/session_state.dart';
 import '../schedule/translation_scheduler.dart';
+import '../translate/provider.dart';
 import '../translate/validation/error_taxonomy.dart';
 
 const Color _white = Color(0xFFFFFFFF);
@@ -97,6 +98,9 @@ String? aiSubtitleHudText(AiSubtitleSessionSnapshot snapshot,
     case AiSubtitleSessionPhase.degraded:
       switch (snapshot.degradedReason) {
         case ErrorClass.auth:
+          if (snapshot.activeProviderKind == ProviderKind.orvixManaged) {
+            return 'සිංහල paused • sign in to Orvix or add an AI key';
+          }
           return 'සිංහල paused • check your AI key in Settings';
         case ErrorClass.dailyQuota:
           return 'සිංහල paused • daily limit reached';
