@@ -335,7 +335,7 @@ class _SearchScreenState extends State<SearchScreen> {
             gradient: LinearGradient(
               begin: Alignment.centerLeft,
               end: Alignment.centerRight,
-              colors: [Color(0xFF050806), Color(0xE6050806), Color(0x80050806)],
+              colors: [Color(0xFF000000), Color(0xE6000000), Color(0x80000000)],
               stops: [.18, .5, 1],
             ),
           ),
@@ -345,7 +345,7 @@ class _SearchScreenState extends State<SearchScreen> {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0x66050806), Color(0xF2050806), Color(0xFF050806)],
+              colors: [Color(0x66000000), Color(0xF2000000), Color(0xFF000000)],
               stops: [0, .42, .62],
             ),
           ),
@@ -406,7 +406,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TvText.caption.copyWith(
-                            color: TvColors.lime,
+                            color: TvColors.primary,
                             fontSize: 14,
                           ),
                         ),
@@ -478,29 +478,32 @@ class _SearchScreenState extends State<SearchScreen> {
 
         return Stack(
           children: [
-            GridView.builder(
-              padding: const EdgeInsets.only(top: 12, bottom: 30),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                crossAxisSpacing: spacing,
-                mainAxisSpacing: 22,
-                mainAxisExtent: TvPosterCard.heightFor(
-                                  cardWidth, MediaQuery.textScalerOf(context)),
+            TvGridClip(
+              child: GridView.builder(
+                clipBehavior: Clip.none,
+                padding: const EdgeInsets.only(top: 12, bottom: 30),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: spacing,
+                  mainAxisSpacing: 22,
+                  mainAxisExtent: TvPosterCard.heightFor(
+                      cardWidth, MediaQuery.textScalerOf(context)),
+                ),
+                itemCount: _results.length,
+                itemBuilder: (context, index) {
+                  final item = _results[index];
+                  return TvPosterCard(
+                    key: ValueKey('tv-search-result-$index'),
+                    item: item,
+                    width: cardWidth,
+                    focusNode: index == 0 ? _firstResultFocusNode : null,
+                    onFocusChange: (focused) {
+                      if (focused && mounted) _previewTvItem(item);
+                    },
+                    onPressed: () => _openItem(item),
+                  );
+                },
               ),
-              itemCount: _results.length,
-              itemBuilder: (context, index) {
-                final item = _results[index];
-                return TvPosterCard(
-                  key: ValueKey('tv-search-result-$index'),
-                  item: item,
-                  width: cardWidth,
-                  focusNode: index == 0 ? _firstResultFocusNode : null,
-                  onFocusChange: (focused) {
-                    if (focused && mounted) _previewTvItem(item);
-                  },
-                  onPressed: () => _openItem(item),
-                );
-              },
             ),
             if (_loading)
               const Positioned(
@@ -646,8 +649,8 @@ class _TvSearchSkeletonState extends State<_TvSearchSkeleton>
         itemCount: 14,
         itemBuilder: (_, __) => Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF111812),
-            borderRadius: BorderRadius.circular(11),
+            color: TvColors.placeholder,
+            borderRadius: BorderRadius.circular(TvMetrics.radius),
           ),
         ),
       ),

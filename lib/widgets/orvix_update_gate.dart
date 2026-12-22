@@ -384,11 +384,6 @@ class OrvixUpdateGateState extends State<OrvixUpdateGate> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => Dialog(
-        backgroundColor: TvColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(TvMetrics.radius),
-          side: const BorderSide(color: TvColors.border),
-        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 620, maxHeight: 420),
           child: FocusTraversalGroup(
@@ -467,125 +462,115 @@ class OrvixUpdateGateState extends State<OrvixUpdateGate> {
     final buttonsMaxWidth = (bannerWidth * .62).clamp(0.0, double.infinity);
     return Material(
       key: const ValueKey('tv-update-banner'),
-      color: TvColors.surface,
-      child: DecoratedBox(
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: TvColors.border)),
+      color: TvColors.card,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          TvMetrics.navCollapsedWidth + 12,
+          10,
+          TvMetrics.pageHorizontal,
+          10,
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            TvMetrics.navCollapsedWidth + 12,
-            10,
-            TvMetrics.pageHorizontal,
-            10,
-          ),
-          child: FocusScope(
-            node: _tvBannerScope,
-            child: FocusTraversalGroup(
-              policy: TvTraversalPolicy(),
-              child: Focus(
-                canRequestFocus: false,
-                skipTraversal: true,
-                onKeyEvent: _handleTvBannerKey,
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: TvColors.primary.withValues(alpha: .14),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.system_update_alt_rounded,
-                        color: TvColors.primary,
-                        size: 20,
-                      ),
+        child: FocusScope(
+          node: _tvBannerScope,
+          child: FocusTraversalGroup(
+            policy: TvTraversalPolicy(),
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: _handleTvBannerKey,
+              child: Row(
+                children: [
+                  const TvGlyphTile(
+                    size: 38,
+                    child: Icon(
+                      Icons.system_update_alt_rounded,
+                      color: TvColors.primary,
+                      size: 21,
                     ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            status,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TvText.label.copyWith(color: TvColors.text),
-                          ),
-                          const SizedBox(height: 3),
-                          if (_installing && !_applying)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3, right: 40),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(99),
-                                child: LinearProgressIndicator(
-                                  value: _progress > 0 ? _progress : null,
-                                  minHeight: 4,
-                                  backgroundColor: TvColors.border,
-                                  valueColor:
-                                      const AlwaysStoppedAnimation<Color>(
-                                          TvColors.primary),
-                                ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          status,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TvText.label.copyWith(color: TvColors.text),
+                        ),
+                        const SizedBox(height: 3),
+                        if (_installing && !_applying)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3, right: 40),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: LinearProgressIndicator(
+                                value: _progress > 0 ? _progress : null,
+                                minHeight: 4,
+                                backgroundColor: TvColors.borderStrong,
+                                valueColor:
+                                    const AlwaysStoppedAnimation<Color>(
+                                        TvColors.primary),
                               ),
-                            )
-                          else
-                            Text(hint,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TvText.caption),
+                            ),
+                          )
+                        else
+                          Text(hint,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TvText.caption),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  // With large accessibility text the three buttons can be
+                  // wider than the banner. Cap them and scale them down
+                  // instead of overflowing; at normal sizes they fit as is.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: buttonsMaxWidth),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TvButton(
+                            key: const ValueKey('tv-update-install'),
+                            focusNode: _tvUpdateNode,
+                            kind: TvButtonKind.primary,
+                            icon: Icons.system_update_alt_rounded,
+                            label: 'Update',
+                            busy: _installing,
+                            onPressed: _install,
+                          ),
+                          const SizedBox(width: 10),
+                          TvButton(
+                            key: const ValueKey('tv-update-notes'),
+                            icon: Icons.notes_rounded,
+                            label: 'What\'s new',
+                            enabled: !_installing,
+                            onPressed: _showNotes,
+                          ),
+                          const SizedBox(width: 10),
+                          TvButton(
+                            key: const ValueKey('tv-update-later'),
+                            kind: TvButtonKind.quiet,
+                            label: _installing && !_applying ? 'Cancel' : 'Later',
+                            enabled: !_applying,
+                            onPressed: () {
+                              if (_installing) {
+                                setState(() => _cancelDownloadRequested = true);
+                              } else {
+                                _later();
+                              }
+                            },
+                          ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 14),
-                    // With large accessibility text the three buttons can be
-                    // wider than the banner. Cap them and scale them down
-                    // instead of overflowing; at normal sizes they fit as is.
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: buttonsMaxWidth),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TvButton(
-                              key: const ValueKey('tv-update-install'),
-                              focusNode: _tvUpdateNode,
-                              kind: TvButtonKind.primary,
-                              icon: Icons.system_update_alt_rounded,
-                              label: 'Update',
-                              busy: _installing,
-                              onPressed: _install,
-                            ),
-                            const SizedBox(width: 10),
-                            TvButton(
-                              key: const ValueKey('tv-update-notes'),
-                              icon: Icons.notes_rounded,
-                              label: 'What\'s new',
-                              enabled: !_installing,
-                              onPressed: _showNotes,
-                            ),
-                            const SizedBox(width: 10),
-                            TvButton(
-                              key: const ValueKey('tv-update-later'),
-                              kind: TvButtonKind.quiet,
-                              label: _installing && !_applying ? 'Cancel' : 'Later',
-                              enabled: !_applying,
-                              onPressed: () {
-                                if (_installing) {
-                                  setState(() => _cancelDownloadRequested = true);
-                                } else {
-                                  _later();
-                                }
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

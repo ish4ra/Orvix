@@ -786,14 +786,7 @@ class DetailsScreenState extends State<DetailsScreen> {
               width: constraints.maxWidth * .78,
               height: heroHeight + 82,
               child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [Color(0xFF050806), Color(0xA6050806), Color(0x1A050806)],
-                    stops: [0, .42, 1],
-                  ),
-                ),
+                decoration: BoxDecoration(gradient: TvScrims.side),
               ),
             ),
             Positioned(
@@ -802,14 +795,7 @@ class DetailsScreenState extends State<DetailsScreen> {
               right: 0,
               height: heroHeight + 82,
               child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x00050806), Color(0x40050806), Color(0xFF050806)],
-                    stops: [0, .62, 1],
-                  ),
-                ),
+                decoration: BoxDecoration(gradient: TvScrims.bottom),
               ),
             ),
             CustomScrollView(
@@ -857,7 +843,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TvText.caption.copyWith(
-                                  color: const Color(0xFFD6DED5),
+                                  color: const Color(0xFFD6D6D6),
                                   fontSize: 14,
                                 ),
                               ),
@@ -879,7 +865,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                                   maxLines: 4,
                                   overflow: TextOverflow.ellipsis,
                                   style: TvText.body.copyWith(
-                                    color: const Color(0xFFE1E7E0),
+                                    color: const Color(0xFFE2E2E2),
                                   ),
                                 ),
                               ],
@@ -927,8 +913,8 @@ class DetailsScreenState extends State<DetailsScreen> {
                                   TvButton(
                                     key: const ValueKey('tv-details-library'),
                                     icon: _inLibrary
-                                        ? Icons.video_library_rounded
-                                        : Icons.library_add_outlined,
+                                        ? Icons.library_add_check_rounded
+                                        : Icons.library_add_rounded,
                                     label: _inLibrary ? 'In Library' : 'Library',
                                     selected: _inLibrary,
                                     autofocus: series && firstEpisode == null,
@@ -937,8 +923,8 @@ class DetailsScreenState extends State<DetailsScreen> {
                                   TvButton(
                                     key: const ValueKey('tv-details-watchlist'),
                                     icon: _watchlisted
-                                        ? Icons.bookmark_rounded
-                                        : Icons.bookmark_add_outlined,
+                                        ? Icons.bookmark_added_rounded
+                                        : Icons.bookmark_add_rounded,
                                     label: _watchlisted ? 'Watchlisted' : 'Watchlist',
                                     selected: _watchlisted,
                                     onPressed: () => _toggleWatchlist(item),
@@ -976,7 +962,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                 const SliverToBoxAdapter(child: SizedBox(height: 48)),
               ],
             ),
-            if (_resolving) _busyOverlay(item),
+            if (_resolving) _tvBusyOverlay(item),
           ],
         );
       },
@@ -1000,7 +986,7 @@ class DetailsScreenState extends State<DetailsScreen> {
             padding: EdgeInsets.symmetric(horizontal: TvMetrics.pageHorizontal + 8),
           ),
           SizedBox(
-            height: 50 + TvRow.verticalPadding * 2,
+            height: TvTab.height + TvRow.verticalPadding * 2,
             child: TvTabGroup(child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(
@@ -1058,6 +1044,88 @@ class DetailsScreenState extends State<DetailsScreen> {
     );
   }
 
+  /// Covers the page while the chosen source is prepared: the artwork fading
+  /// into black, the title, and how far the preparation is.
+  Widget _tvBusyOverlay(MediaItem item) {
+    final progress = _resolveProgress;
+    final title = Text(
+      item.title,
+      textAlign: TextAlign.center,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: TvText.display,
+    );
+    return Positioned.fill(
+      child: ColoredBox(
+        color: TvColors.canvas,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            TvNetworkImage(
+              url: item.background ?? item.poster,
+              cacheWidth: 1280,
+              placeholder: const SizedBox.shrink(),
+            ),
+            const ColoredBox(color: Color(0xA6000000)),
+            const DecoratedBox(
+              decoration: BoxDecoration(gradient: TvScrims.bottom),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 64, vertical: 44),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (item.logo?.trim().isNotEmpty == true)
+                    ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(maxWidth: 380, maxHeight: 140),
+                      child: TvNetworkImage(
+                        url: item.logo,
+                        cacheWidth: 760,
+                        fit: BoxFit.contain,
+                        placeholder: title,
+                      ),
+                    )
+                  else
+                    title,
+                  const SizedBox(height: 30),
+                  SizedBox(
+                    width: 320,
+                    child: LinearProgressIndicator(value: progress),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    _status.isEmpty ? 'Preparing playback…' : _status,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TvText.body.copyWith(color: TvColors.text),
+                  ),
+                  if (progress != null) ...[
+                    const SizedBox(height: 7),
+                    Text(
+                      '${(progress * 100).round()}%',
+                      style: TvText.caption,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Positioned(
+              top: 18,
+              left: 18,
+              child: IconButton.filledTonal(
+                tooltip: 'Back',
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _tvFactsSection(MediaItem item) {
     final hasCredits = item.directors.isNotEmpty ||
         item.cast.isNotEmpty ||
@@ -1075,15 +1143,12 @@ class DetailsScreenState extends State<DetailsScreen> {
         semanticLabel: 'Details',
         builder: (context, focused) => AnimatedContainer(
           duration: TvMetrics.focusDuration,
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: focused ? TvColors.cardFocused : TvColors.surface,
+            color: TvColors.surface,
             borderRadius: BorderRadius.circular(TvMetrics.radius),
-            border: Border.all(
-              color: focused ? TvColors.primary : TvColors.border,
-              width: focused ? TvMetrics.focusBorder : 1,
-            ),
           ),
+          foregroundDecoration: tvFocusRing(focused),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -5289,14 +5354,21 @@ class _CastRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (members.isEmpty) return const SizedBox.shrink();
+    final photoFill = tv ? TvColors.cardRaised : const Color(0xFF171C18);
+    final noPhoto = ColoredBox(
+      color: photoFill,
+      child: tv
+          ? const Icon(Icons.person_rounded, size: 34, color: TvColors.textDim)
+          : const Icon(Icons.person_outline_rounded),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'Cast',
           style: TextStyle(
-            fontSize: tv ? 19 : 17,
-            fontWeight: FontWeight.w900,
+            fontSize: tv ? 18.5 : 17,
+            fontWeight: tv ? FontWeight.w700 : FontWeight.w900,
           ),
         ),
         const SizedBox(height: 12),
@@ -5322,18 +5394,11 @@ class _CastRail extends StatelessWidget {
                                 fit: BoxFit.cover,
                                 memCacheWidth: 220,
                                 fadeInDuration: Duration.zero,
-                                placeholder: (_, __) => const ColoredBox(
-                                  color: Color(0xFF171C18),
-                                ),
-                                errorWidget: (_, __, ___) => const ColoredBox(
-                                  color: Color(0xFF171C18),
-                                  child: Icon(Icons.person_outline_rounded),
-                                ),
+                                placeholder: (_, __) =>
+                                    ColoredBox(color: photoFill),
+                                errorWidget: (_, __, ___) => noPhoto,
                               )
-                            : const ColoredBox(
-                                color: Color(0xFF171C18),
-                                child: Icon(Icons.person_outline_rounded),
-                              ),
+                            : noPhoto,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -5344,7 +5409,7 @@ class _CastRail extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: tv ? 12.5 : 11.5,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: tv ? FontWeight.w700 : FontWeight.w800,
                       ),
                     ),
                     if (member.character?.trim().isNotEmpty == true) ...[
@@ -5354,9 +5419,10 @@ class _CastRail extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Color(0xFF8E9990),
-                          fontSize: 10,
+                        style: TextStyle(
+                          color:
+                              tv ? TvColors.textDim : const Color(0xFF8E9990),
+                          fontSize: tv ? 11 : 10,
                           height: 1.15,
                         ),
                       ),

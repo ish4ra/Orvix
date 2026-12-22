@@ -120,7 +120,7 @@ class _SupportersScreenState extends State<SupportersScreen>
                       failed: 'Could not load contributors.',
                       row: (c, i) => TvListRow(
                         icon: Icons.person_rounded,
-                        leading: _Avatar(url: c.avatarUrl, fallback: c.login),
+                        leading: _TvAvatar(url: c.avatarUrl, name: c.login),
                         title: c.login,
                         subtitle:
                             '${c.contributions} contribution${c.contributions == 1 ? '' : 's'}',
@@ -138,7 +138,7 @@ class _SupportersScreenState extends State<SupportersScreen>
                       failed: 'Could not load supporters.',
                       row: (s, i) => TvListRow(
                         icon: Icons.favorite_rounded,
-                        leading: _Avatar(url: s.avatarUrl, fallback: s.name),
+                        leading: _TvAvatar(url: s.avatarUrl, name: s.name),
                         title: i < 3 ? '${s.name}   #${i + 1}' : s.name,
                         subtitle: [
                           s.providerLabel,
@@ -323,6 +323,28 @@ class _ContributorsList extends StatelessWidget {
       );
     },
   );
+}
+
+/// The avatar in a TV row: the photo, or the name's first letter.
+class _TvAvatar extends StatelessWidget {
+  const _TvAvatar({required this.url, required this.name});
+
+  final String? url;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+    return CircleAvatar(
+      radius: 21,
+      backgroundColor: const Color(0xFF262626),
+      foregroundImage: url?.isNotEmpty == true ? NetworkImage(url!) : null,
+      child: Text(
+        initial,
+        style: TvText.label.copyWith(color: TvColors.primary),
+      ),
+    );
+  }
 }
 
 class _Avatar extends StatelessWidget {

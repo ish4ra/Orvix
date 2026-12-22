@@ -248,7 +248,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
             TvSectionHeader(title),
             if (text != null) ...[
               const SizedBox(height: 6),
-              Text(text, style: TvText.caption.copyWith(fontWeight: FontWeight.w500, height: 1.45)),
+              Text(text, style: TvText.caption.copyWith(height: 1.45)),
             ],
             const SizedBox(height: 14),
             ...children,
@@ -290,7 +290,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                   const SizedBox(height: 14),
                   Text(_message!,
                       key: const ValueKey('tv-sources-message'),
-                      style: TvText.body.copyWith(color: TvColors.lime)),
+                      style: TvText.body.copyWith(color: TvColors.primary)),
                 ],
                 const SizedBox(height: 24),
                 _tvSection('Engine', null, [
@@ -323,7 +323,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       children: [
                         TvButton(
                           kind: TvButtonKind.primary,
-                          icon: Icons.save_outlined,
+                          icon: Icons.save_rounded,
                           label: aioActive ? 'Update manifest' : 'Connect manifest',
                           busy: _busy,
                           onPressed: _saveAioStreams,
@@ -354,13 +354,10 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       TvListRow(
                         key: ValueKey('tv-priority-${_priority[i].name}'),
                         icon: Icons.drag_indicator_rounded,
-                        leading: CircleAvatar(
-                          radius: 19,
-                          backgroundColor: TvColors.primary.withValues(alpha: .14),
+                        leading: TvGlyphTile(
                           child: Text('${i + 1}',
-                              style: const TextStyle(
-                                  color: TvColors.lime,
-                                  fontWeight: FontWeight.w900)),
+                              style: TvText.label
+                                  .copyWith(color: TvColors.primary)),
                         ),
                         title: _priority[i].label,
                         trailingIcon: Icons.swap_vert_rounded,
@@ -444,13 +441,13 @@ class _SourcesScreenState extends State<SourcesScreen> {
                             enabled: !_busy,
                             label: 'Preferred release groups',
                             hint: 'GROUP-A, GROUP-B',
-                            icon: Icons.star_outline_rounded,
+                            icon: Icons.star_rounded,
                             onSubmitted: (_) => _savePreferredGroups(),
                           ),
                         ),
                         const SizedBox(width: 12),
                         TvButton(
-                          icon: Icons.save_outlined,
+                          icon: Icons.save_rounded,
                           label: 'Save',
                           enabled: !_busy,
                           onPressed: _savePreferredGroups,
@@ -471,7 +468,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                             enabled: !_busy,
                             label: 'Provider manifest URL',
                             hint: 'https://provider.example/manifest.json',
-                            icon: Icons.extension_outlined,
+                            icon: Icons.extension_rounded,
                             keyboardType: TextInputType.url,
                             onSubmitted: (_) => _add(),
                           ),
@@ -491,12 +488,12 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       TvListRow(
                         icon: url == _torrentioUrl
                             ? Icons.bolt_rounded
-                            : Icons.hub_outlined,
+                            : Icons.hub_rounded,
                         title: widget.sources.providerName(url),
                         subtitle: url == _torrentioUrl
                             ? 'Integrated • ${Uri.tryParse(url)?.host ?? url}'
                             : url,
-                        trailingIcon: Icons.delete_outline_rounded,
+                        trailingIcon: Icons.delete_rounded,
                         enabled: !_busy,
                         onPressed: () => _confirmTvRemove(url),
                       ),

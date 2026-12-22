@@ -503,7 +503,7 @@ class _TvCloudProviderTabsState extends State<TvCloudProviderTabs> {
                     key: ValueKey('tv-cloud-tab-${provider.name}'),
                     focusNode: _nodes[provider],
                     width: width,
-                    icon: CloudsHeader.iconFor(provider),
+                    icon: _tvProviderIcon(provider),
                     label: provider.label,
                     selected: provider == widget.provider,
                     preferred: provider == widget.provider,
@@ -518,6 +518,14 @@ class _TvCloudProviderTabsState extends State<TvCloudProviderTabs> {
   }
 }
 
+/// Provider icons on Android TV, from the same solid family as the menu.
+IconData _tvProviderIcon(CloudProvider provider) => switch (provider) {
+      CloudProvider.pikpak => Icons.cloud_rounded,
+      CloudProvider.torbox => Icons.bolt_rounded,
+      CloudProvider.realDebrid => Icons.cloud_done_rounded,
+      CloudProvider.premiumize => Icons.workspace_premium_rounded,
+    };
+
 /// Intro block shown above a TV sign-in form.
 Widget _tvCloudIntro({
   required IconData icon,
@@ -529,13 +537,7 @@ Widget _tvCloudIntro({
       children: [
         Row(
           children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: TvColors.primary.withValues(alpha: .14),
-                shape: BoxShape.circle,
-              ),
+            TvGlyphTile(
               child: Icon(icon, color: TvColors.primary, size: 24),
             ),
             const SizedBox(width: 14),
@@ -824,7 +826,7 @@ class _PikPakPaneState extends State<_PikPakPane> {
 
   Widget _buildTvLogin() => _tvForm(key: const PageStorageKey('pikpak-login-scroll'), entry: _usernameFocusNode, [
     _tvCloudIntro(
-      icon: Icons.cloud_rounded,
+      icon: _tvProviderIcon(CloudProvider.pikpak),
       title: 'Connect PikPak',
       text: 'Browse and play your PikPak cloud library directly inside Orvix.',
     ),
@@ -836,7 +838,7 @@ class _PikPakPaneState extends State<_PikPakPane> {
       nextFocusNode: _passwordFocusNode,
       enabled: !_busy,
       label: 'Email / username',
-      icon: Icons.person_outline,
+      icon: Icons.person_rounded,
       textInputAction: TextInputAction.next,
     ),
     const SizedBox(height: 14),
@@ -848,7 +850,7 @@ class _PikPakPaneState extends State<_PikPakPane> {
       enabled: !_busy,
       obscureText: true,
       label: 'Password',
-      icon: Icons.lock_outline,
+      icon: Icons.lock_rounded,
     ),
     const SizedBox(height: 20),
     TvButton(
@@ -856,7 +858,7 @@ class _PikPakPaneState extends State<_PikPakPane> {
       expanded: true,
       focusNode: _signInFocusNode,
       kind: TvButtonKind.primary,
-      icon: Icons.login,
+      icon: Icons.login_rounded,
       label: 'Sign in to PikPak',
       busy: _busy,
       onPressed: _signIn,
@@ -866,7 +868,7 @@ class _PikPakPaneState extends State<_PikPakPane> {
       const SizedBox(height: 14),
       TvButton(
         expanded: true,
-        icon: Icons.verified_user_outlined,
+        icon: Icons.verified_user_rounded,
         label: 'Open verification',
         onPressed: _openVerification,
       ),
@@ -889,7 +891,7 @@ class _PikPakPaneState extends State<_PikPakPane> {
             ),
           TvButton(
             focusNode: _refreshFocusNode,
-            icon: Icons.refresh,
+            icon: Icons.refresh_rounded,
             label: 'Refresh',
             busy: _busy,
             onPressed: _refreshLibrary,
@@ -1231,7 +1233,7 @@ class _TorBoxPaneState extends State<_TorBoxPane> {
     final signedIn = OrvixAccountService.isSignedIn;
     return _tvForm(key: const PageStorageKey('torbox-login-scroll'), entry: signedIn ? _accountRestoreFocusNode : _deviceLoginFocusNode, [
     _tvCloudIntro(
-      icon: Icons.bolt_rounded,
+      icon: _tvProviderIcon(CloudProvider.torbox),
       title: 'Connect TorBox',
       text: signedIn
           ? 'Already connected on your phone? Get it from your Orvix account. Or use TorBox device login, or enter your API key.'
@@ -1306,7 +1308,7 @@ class _TorBoxPaneState extends State<_TorBoxPane> {
           TvButton(
             key: const ValueKey('tv-torbox-refresh'),
             focusNode: _refreshFocusNode,
-            icon: Icons.refresh,
+            icon: Icons.refresh_rounded,
             label: 'Refresh',
             busy: _busy,
             onPressed: _refresh,
@@ -1341,7 +1343,7 @@ class _TorBoxPaneState extends State<_TorBoxPane> {
                   final status = item.isReady ? 'Ready' : '${item.state.isEmpty ? 'Preparing' : item.state} • ${item.progress.toStringAsFixed(0)}%';
                   return TvListRow(
                     key: ValueKey('tv-torbox-${item.id}'),
-                    icon: item.isReady ? Icons.check_circle_outline_rounded : Icons.downloading_rounded,
+                    icon: item.isReady ? Icons.check_circle_rounded : Icons.downloading_rounded,
                     title: item.name,
                     subtitle: '$status • ${_formatBytes(item.size)} • ${item.files.length} file${item.files.length == 1 ? '' : 's'}',
                     trailingIcon: item.isReady ? Icons.play_circle_fill_rounded : Icons.chevron_right_rounded,
@@ -1554,7 +1556,7 @@ class _TokenDebridPaneState extends State<_TokenDebridPane> {
   }
   Widget _buildTv(String name){
     final intro=_tvCloudIntro(
-      icon:_rd?Icons.cloud_done_outlined:Icons.cloud_queue_rounded,
+      icon:_tvProviderIcon(widget.provider),
       title:_connected?(_accountLabel??name):'Connect $name',
       text:_connected
         ? '$name is ready for torrent source playback. AI Sinhala remains disabled for debrid sources while the feature is in beta.'
@@ -1567,7 +1569,7 @@ class _TokenDebridPaneState extends State<_TokenDebridPane> {
         key: ValueKey('tv-${widget.provider.name}-disconnect'),
         expanded: true,
         focusNode: _disconnectFocusNode,
-        icon: Icons.logout,
+        icon: Icons.logout_rounded,
         label: 'Disconnect',
         busy: _busy,
         onPressed: _disconnect,
