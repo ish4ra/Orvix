@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:orvix/models/media_item.dart';
 import 'package:orvix/screens/tv_source_browser_screen.dart';
 import 'package:orvix/services/source_provider_service.dart';
+import 'package:orvix/tv/tv_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/tv_visual.dart';
@@ -81,8 +82,8 @@ void main() {
         await tester.pump();
         setTvCanvas(tester, entry.value);
         await tester.pumpWidget(MaterialApp(
-          theme: tvVisualTheme(),
-          darkTheme: tvVisualTheme(),
+          theme: orvixTvTheme(),
+          darkTheme: orvixTvTheme(),
           themeMode: ThemeMode.dark,
           home: tvCaptureFrame(TvSourceBrowserScreen(
             sources: _Sources(),
@@ -128,7 +129,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(MaterialApp(
-      theme: tvVisualTheme(),
+      theme: orvixTvTheme(),
       home: tvCaptureFrame(TvSourceBrowserScreen(
         sources: _Sources(),
         item: _show,
@@ -150,7 +151,7 @@ void main() {
     }
     setTvCanvas(tester, tvCanvases['1080p']!);
     await tester.pumpWidget(MaterialApp(
-      theme: tvVisualTheme(),
+      theme: orvixTvTheme(),
       home: TvSourceBrowserScreen(
         sources: _Sources(),
         item: _show,
