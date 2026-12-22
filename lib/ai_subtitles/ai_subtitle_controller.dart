@@ -163,6 +163,17 @@ class AiSubtitleController extends ChangeNotifier {
   MediaContext? _media;
   SourceResolver? _sourceResolver;
   StreamSubscription<ResolverEvent>? _resolverSub;
+
+  /// The stopped scheduler whose cues stay on screen while its replacement
+  /// is set up, so an updated transcript never blanks the subtitles.
+  TranslationScheduler? _retired;
+
+  /// Counts acquisition stops, so one that is still starting notices.
+  int _acquisitionGen = 0;
+
+  /// Orvix Managed was unavailable in this session: its later transcripts
+  /// start with the user's own key.
+  bool _managedUnavailable = false;
   Future<void> _starting = Future<void>.value();
   Future<void> _settingsLoaded = Future<void>.value();
   Future<void> _applying = Future<void>.value();
@@ -191,9 +202,15 @@ class AiSubtitleController extends ChangeNotifier {
   /// so there is never a moment without any, and never two at once.
   bool get ownsSubtitles {
     if (_disposed) return false;
+    return _displayed != null;
+  }
+
+  /// What [displayAt] reads: the running scheduler or, while a replacement
+  /// transcript is being set up, the one it replaces.
+  TranslationScheduler? get _displayed {
     final scheduler = _scheduler;
-    if (scheduler != null && !scheduler.isDisposed) return true;
-    return _pendingTimeline != null && _degradedReason == null;
+    if (scheduler != null && !scheduler.isDisposed) return scheduler;
+    return _retired;
   }
 
   bool get isDisposed => _disposed;
@@ -280,6 +297,7 @@ class AiSubtitleController extends ChangeNotifier {
     _storageBackend = null;
     _bitmapTrackDetected = false;
     _acquisitionExhausted = false;
+    _managedUnavailable = false;
     _carried.clear();
     _phase = AiSubtitleSessionPhase.acquiring;
     metrics.mark(AiSubtitleMetricEvent.playStart, sessionGen: gen);
@@ -304,13 +322,16 @@ class AiSubtitleController extends ChangeNotifier {
     String mediaIdentity,
     int gen,
   ) async {
+    final acquisition = _acquisitionGen;
     Directory? root;
     try {
       root = await _storeRoot();
     } catch (_) {
       root = null;
     }
-    if (_disposed || gen != _sessionGen) return;
+    if (_disposed || gen != _sessionGen || acquisition != _acquisitionGen) {
+      return;
+    }
     final List<TranscriptSource> sources;
     try {
       sources = _transcriptSources!(AcquisitionRequest(
@@ -361,6 +382,7 @@ class AiSubtitleController extends ChangeNotifier {
   }
 
   Future<void> _stopAcquisition() async {
+    _acquisitionGen++;
     final sub = _resolverSub;
     final resolver = _sourceResolver;
     _resolverSub = null;
@@ -393,7 +415,7 @@ class AiSubtitleController extends ChangeNotifier {
     if (previous != null && !previous.isDisposed) {
       _carried.addAll(previous.exportTranslations());
     }
-    await _stopScheduler();
+    await _stopScheduler(keepShowing: true);
     if (_disposed || gen != _sessionGen) return;
     final clock = _clock;
     if (clock == null) return;
@@ -455,6 +477,7 @@ class AiSubtitleController extends ChangeNotifier {
       carriedTranslations: _carried,
     );
     _scheduler = scheduler;
+    _retired = null;
     scheduler.addListener(_changed);
     scheduler.start();
     _changed();
@@ -510,10 +533,8 @@ class AiSubtitleController extends ChangeNotifier {
 
   /// What to show at [position], already shifted by [userOffset].
   List<AiDisplayCue> displayAt(Duration position) {
-    final scheduler = _scheduler;
-    if (_disposed || scheduler == null || scheduler.isDisposed) {
-      return const <AiDisplayCue>[];
-    }
+    final scheduler = _displayed;
+    if (_disposed || scheduler == null) return const <AiDisplayCue>[];
     return scheduler.cuesAt(position, offset: _userOffset);
   }
 
@@ -554,6 +575,7 @@ class AiSubtitleController extends ChangeNotifier {
     unawaited(_stopAcquisition());
     final scheduler = _scheduler;
     _scheduler = null;
+    _retired = null;
     if (scheduler != null) {
       scheduler.removeListener(_changed);
       unawaited(scheduler.dispose());
@@ -562,9 +584,14 @@ class AiSubtitleController extends ChangeNotifier {
     super.dispose();
   }
 
-  Future<void> _stopScheduler() async {
+  Future<void> _stopScheduler({bool keepShowing = false}) async {
     final scheduler = _scheduler;
     _scheduler = null;
+    if (!keepShowing) {
+      _retired = null;
+    } else if (scheduler != null) {
+      _retired = scheduler;
+    }
     if (scheduler == null) return;
     scheduler.removeListener(_changed);
     await scheduler.dispose();
@@ -572,6 +599,7 @@ class AiSubtitleController extends ChangeNotifier {
 
   void _fail(ErrorClass reason, int gen) {
     _degradedReason = reason;
+    _retired = null;
     metrics.mark(
       AiSubtitleMetricEvent.degraded,
       sessionGen: gen,
@@ -700,6 +728,7 @@ class AiSubtitleController extends ChangeNotifier {
   /// (see [KeyFallbackProvider]).
   Future<ResolvedProvider> _resolveManaged(ProviderRegistry registry) async {
     final managed = _managedAuth;
+    final gen = _sessionGen;
     String? key;
     try {
       key = await _keyVault().read(ProviderRegistry.gemini.keySlot!);
@@ -724,7 +753,14 @@ class AiSubtitleController extends ChangeNotifier {
     return ResolvedProvider(
       provider: own == null
           ? orvix
-          : KeyFallbackProvider(primary: orvix, fallback: own),
+          : KeyFallbackProvider(
+              primary: orvix,
+              fallback: own,
+              useFallback: _managedUnavailable,
+              onFallback: () {
+                if (gen == _sessionGen) _managedUnavailable = true;
+              },
+            ),
       config: ProviderRegistry.orvixManaged,
     );
   }

@@ -194,6 +194,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   // (default off). Null unless the switch and AI Sinhala are both on.
   MpvAiSubtitleV2? _aiV2;
   int _aiV2Gen = 0;
+
+  /// Counts subtitle choices, so a slow download never undoes a later one.
+  int _subtitleAction = 0;
+
+  /// The V2 line of the AI Sinhala tile, for a track sheet that is open.
+  final ValueNotifier<String?> _aiV2Status = ValueNotifier<String?>(null);
   // AI Sinhala is on and V2 is the engine running it (the legacy engine is
   // off, see _aiPreferenceEnabled).
   bool _aiV2Mode = false;
@@ -2664,6 +2670,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       return;
     }
     setState(() => _aiV2 = v2);
+    // The delay may have changed while V2 was being created.
+    v2.setOffset(_subtitleDelay);
     v2.controller.addListener(_onAiV2Changed);
     _onAiV2Changed();
   }
@@ -2671,6 +2679,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Hands the subtitles over between the player and V2, whichever way.
   void _onAiV2Changed() {
     final owns = _aiV2?.controller.ownsSubtitles ?? false;
+    if (!_closing && mounted) _aiV2Status.value = _aiV2TileDetail;
     if (_closing || !mounted || owns == _aiV2OwnsSubtitles) return;
     setState(() => _aiV2OwnsSubtitles = owns);
     unawaited(_setNativeSubtitleVisibility(true));
@@ -2692,6 +2701,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _detachAiV2() {
     _aiV2Gen++;
+    _subtitleAction++;
     final v2 = _aiV2;
     if (v2 == null) return;
     v2.controller.removeListener(_onAiV2Changed);
@@ -5130,11 +5140,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
     }
 
+    final action = _subtitleAction;
     File? file;
     try {
       file = await OnlineSubtitleService.materialize(subtitle);
       final bytes = await file.readAsBytes();
-      if (!mounted || _closing) return;
+      // Another subtitle, or none, was chosen while this one downloaded.
+      if (!mounted || _closing || action != _subtitleAction) return;
       final alreadyRunning = _aiV2 != null;
       await _attachAiV2IfEnabled(forChosenSubtitle: true);
       final v2 = _aiV2;
@@ -5146,7 +5158,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
       if (!mounted || _closing || !identical(v2, _aiV2)) return;
       if (started) {
-        _subtitleChoiceOverridden = true;
+        // The switch shows V2 as on, for this video only.
+        setState(() {
+          _subtitleChoiceOverridden = true;
+          _aiV2Mode = true;
+        });
       } else if (!alreadyRunning) {
         _detachAiV2();
       }
@@ -5777,33 +5793,36 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                   const SizedBox(height: 8),
                   if (widget.allowAiSinhala) ...[
-                    _AiSinhalaSwitchTile(
-                      value: _aiPreferenceEnabled || _aiV2Mode,
-                      busy: _aiSubtitleLoading,
-                      detail: _aiV2Mode
-                          ? _aiV2TileDetail
-                          : _aiSubtitleLoading
-                              ? (_aiPreparingOverPlayback
-                                  ? 'Preparing • the video keeps playing meanwhile'
-                                  : 'Preparing AI Sinhala from the source’s English subtitle track…')
-                              : _aiSinhalaEnabled
-                                  ? (_generatedAiSubtitlePath != null
-                                      ? 'On • complete Sinhala SRT loaded with original timing'
-                                      : _liveAiFallback
-                                          ? 'On • translating exact native English subtitle events'
-                                          : _aiPrefetchIssue ??
-                                              'On • AI Sinhala subtitles active')
-                                  : _aiSubtitleUnavailable
-                                      ? (_aiPreflightMessage.trim().isEmpty
-                                          ? 'Off • last attempt could not prepare this source'
-                                          : 'Off • ${_aiPreflightMessage.trim()}')
-                                      : 'Off • turn on AI Sinhala for this playback and future videos',
-                      onChanged: (value) async {
-                        await _setAiSinhalaEnabledFromPlayer(value);
-                        if (sheetContext.mounted) {
-                          setSheetState(() {});
-                        }
-                      },
+                    ValueListenableBuilder<String?>(
+                      valueListenable: _aiV2Status,
+                      builder: (context, _, __) => _AiSinhalaSwitchTile(
+                        value: _aiPreferenceEnabled || _aiV2Mode,
+                        busy: _aiSubtitleLoading,
+                        detail: _aiV2Mode
+                            ? _aiV2TileDetail
+                            : _aiSubtitleLoading
+                                ? (_aiPreparingOverPlayback
+                                    ? 'Preparing • the video keeps playing meanwhile'
+                                    : 'Preparing AI Sinhala from the source’s English subtitle track…')
+                                : _aiSinhalaEnabled
+                                    ? (_generatedAiSubtitlePath != null
+                                        ? 'On • complete Sinhala SRT loaded with original timing'
+                                        : _liveAiFallback
+                                            ? 'On • translating exact native English subtitle events'
+                                            : _aiPrefetchIssue ??
+                                                'On • AI Sinhala subtitles active')
+                                    : _aiSubtitleUnavailable
+                                        ? (_aiPreflightMessage.trim().isEmpty
+                                            ? 'Off • last attempt could not prepare this source'
+                                            : 'Off • ${_aiPreflightMessage.trim()}')
+                                        : 'Off • turn on AI Sinhala for this playback and future videos',
+                        onChanged: (value) async {
+                          await _setAiSinhalaEnabledFromPlayer(value);
+                          if (sheetContext.mounted) {
+                            setSheetState(() {});
+                          }
+                        },
+                      ),
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -5977,6 +5996,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void dispose() {
     _closing = true;
     _detachAiV2();
+    _aiV2Status.dispose();
     _watchParty?.detach();
     _watchParty = null;
     _hideTimer?.cancel();

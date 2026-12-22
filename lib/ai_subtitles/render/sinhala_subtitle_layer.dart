@@ -105,8 +105,14 @@ String? aiSubtitleHudText(AiSubtitleSessionSnapshot snapshot,
           }
           return 'සිංහල paused • check your AI key in Settings';
         case ErrorClass.dailyQuota:
+          if (snapshot.activeProviderKind == ProviderKind.orvixManaged) {
+            return 'සිංහල paused • daily limit reached, add your own AI key';
+          }
           return 'සිංහල paused • daily limit reached';
         case ErrorClass.config:
+          if (snapshot.activeProviderKind == ProviderKind.orvixManaged) {
+            return 'සිංහල paused • add your own AI key in Settings';
+          }
           return 'සිංහල paused • check AI provider settings';
         case ErrorClass.offline:
           return 'සිංහල paused • offline, showing English';

@@ -15,11 +15,19 @@ import '../validation/error_taxonomy.dart';
 /// Passing problems (offline, rate limit, a timeout) stay with [primary] and
 /// are retried by the scheduler as usual.
 class KeyFallbackProvider implements SubtitleTranslationProvider {
-  KeyFallbackProvider({required this.primary, required this.fallback});
+  KeyFallbackProvider({
+    required this.primary,
+    required this.fallback,
+    bool useFallback = false,
+    this.onFallback,
+  }) : _useFallback = useFallback;
 
   final SubtitleTranslationProvider primary;
   final SubtitleTranslationProvider fallback;
-  bool _useFallback = false;
+
+  /// Called once, when the session moves to [fallback].
+  final void Function()? onFallback;
+  bool _useFallback;
 
   /// Whether the session moved to [fallback]. It never moves back.
   bool get usingFallback => _useFallback;
@@ -49,17 +57,41 @@ class KeyFallbackProvider implements SubtitleTranslationProvider {
 
   @override
   Stream<TranslatedItem> translate(TranslationRequest request) async* {
+    var remaining = request.timeout;
     if (!_useFallback) {
+      // Decided per call: another call in flight may already have moved the
+      // session, and what this one received stays valid.
+      ClassifiedError? unavailable;
+      final spent = Stopwatch()..start();
       await for (final event in primary.translate(request)) {
         if (event is BatchFailed && isUnavailable(event.error)) {
-          _useFallback = true;
+          unavailable = event.error;
           break;
         }
         yield event;
       }
-      if (!_useFallback || request.cancel.isCancelled) return;
+      if (unavailable == null) return;
+      if (!_useFallback) {
+        _useFallback = true;
+        onFallback?.call();
+      }
+      if (request.cancel.isCancelled) return;
+      // The limit covers the whole request, both providers together.
+      remaining -= spent.elapsed;
+      if (remaining <= Duration.zero) {
+        yield const BatchFailed(
+          ClassifiedError(ErrorClass.transient, message: 'timeout'),
+        );
+        return;
+      }
     }
-    yield* fallback.translate(request);
+    yield* fallback.translate(TranslationRequest(
+      prompt: request.prompt,
+      cancel: request.cancel,
+      timeout: remaining,
+      targetLanguage: request.targetLanguage,
+      maxOutputTokens: request.maxOutputTokens,
+    ));
   }
 
   @override
