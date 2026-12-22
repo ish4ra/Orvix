@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../ai_subtitles/v2_engine_preferences.dart';
+import '../desktop/desktop_style.dart';
+import '../desktop/desktop_widgets.dart';
 import '../models/media_item.dart';
 import '../services/ai_sinhala_preferences_service.dart';
 import '../services/ai_sinhala_subtitle_service.dart';
@@ -312,7 +314,8 @@ class DetailsScreenState extends State<DetailsScreen> {
 
   Widget _buildScaffold(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF050806),
+      backgroundColor:
+          desktopOr(DesktopColors.background, const Color(0xFF050806)),
       body: FutureBuilder<MediaItem>(
         future: _detailsFuture,
         builder: (context, snapshot) {
@@ -323,7 +326,8 @@ class DetailsScreenState extends State<DetailsScreen> {
               child: _tvDetailsLayout(item),
             );
           }
-          if (Platform.isWindows && MediaQuery.sizeOf(context).width >= 900) {
+          if (PlatformProfile.isDesktop &&
+              MediaQuery.sizeOf(context).width >= 900) {
             return _desktopDetailsLayout(item);
           }
           return Stack(
@@ -365,50 +369,52 @@ class DetailsScreenState extends State<DetailsScreen> {
     );
   }
 
+  /// Details on Windows and macOS: artwork that runs into the black page with
+  /// the title and its actions over it, then episodes, cast and facts.
   Widget _desktopDetailsLayout(MediaItem item) {
     return Stack(
       fit: StackFit.expand,
       children: [
-        const ColoredBox(color: Color(0xFF060807)),
         CustomScrollView(
           key: PageStorageKey('orvix-windows-details-${item.kind.name}-${item.id}'),
           cacheExtent: 1500,
           slivers: [
             SliverToBoxAdapter(child: _desktopHero(item)),
-            SliverToBoxAdapter(child: _metadataSection(item)),
+            SliverToBoxAdapter(child: _desktopPinnedRelease(item)),
             if (item.kind == MediaKind.series && item.episodes.isNotEmpty)
               SliverToBoxAdapter(child: _desktopSeriesRail(item)),
             if (item.kind == MediaKind.series && item.episodes.isEmpty)
               const SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(46, 12, 46, 54),
+                  padding: EdgeInsets.fromLTRB(
+                    DesktopMetrics.detailsHorizontal,
+                    14,
+                    DesktopMetrics.detailsHorizontal,
+                    14,
+                  ),
                   child: Text(
                     'Episode metadata is still warming up…',
-                    style: TextStyle(
-                      color: Color(0xFF98A19A),
-                      fontSize: 13,
-                    ),
+                    style: DesktopText.caption,
                   ),
                 ),
               ),
-            const SliverToBoxAdapter(child: SizedBox(height: 78)),
+            SliverToBoxAdapter(child: _desktopCredits(item)),
+            const SliverToBoxAdapter(child: SizedBox(height: 56)),
           ],
         ),
         Positioned(
-          top: 18,
-          left: 18,
+          top: 24,
+          left: 24,
           child: SafeArea(
-            child: IconButton.filled(
+            child: IconButton(
               tooltip: 'Back',
               onPressed: () => Navigator.of(context).maybePop(),
               style: IconButton.styleFrom(
-                backgroundColor: const Color(0xC9141816),
-                foregroundColor: Colors.white,
-                side: BorderSide(
-                  color: Colors.white.withValues(alpha: .10),
-                ),
+                backgroundColor: const Color(0xCC121212),
+                foregroundColor: DesktopColors.text,
+                fixedSize: const Size(40, 40),
               ),
-              icon: const Icon(Icons.arrow_back_rounded),
+              icon: const Icon(Icons.arrow_back_rounded, size: 21),
             ),
           ),
         ),
@@ -418,238 +424,146 @@ class DetailsScreenState extends State<DetailsScreen> {
   }
 
   Widget _desktopHero(MediaItem item) {
-    const lime = Color(0xFFB9FF45);
-    final backdrop = item.background ?? item.poster;
-    return SizedBox(
-      height: 585,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (backdrop?.trim().isNotEmpty == true)
-            CachedNetworkImage(
-              imageUrl: backdrop!,
+    final backdrop = (item.background ?? item.poster)?.trim() ?? '';
+    final title = Text(
+      item.title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: DesktopText.display,
+    );
+    return DesktopHero(
+      height: (MediaQuery.sizeOf(context).height * .64).clamp(470.0, 680.0),
+      padding: const EdgeInsets.fromLTRB(
+        DesktopMetrics.detailsHorizontal,
+        76,
+        DesktopMetrics.detailsHorizontal,
+        24,
+      ),
+      artwork: backdrop.isEmpty
+          ? const ColoredBox(color: DesktopColors.background)
+          : CachedNetworkImage(
+              imageUrl: backdrop,
               fit: BoxFit.cover,
-              alignment: Alignment.centerRight,
+              alignment: const Alignment(0, -.5),
               memCacheWidth: 1900,
               fadeInDuration: Duration.zero,
               placeholder: (_, __) =>
-                  const ColoredBox(color: Color(0xFF090C0A)),
+                  const ColoredBox(color: DesktopColors.background),
               errorWidget: (_, __, ___) =>
-                  const ColoredBox(color: Color(0xFF090C0A)),
+                  const ColoredBox(color: DesktopColors.background),
+            ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (item.logo?.trim().isNotEmpty == true)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420, maxHeight: 130),
+              child: CachedNetworkImage(
+                imageUrl: item.logo!,
+                fit: BoxFit.contain,
+                alignment: Alignment.bottomLeft,
+                fadeInDuration: Duration.zero,
+                errorWidget: (_, __, ___) => title,
+              ),
             )
           else
-            const ColoredBox(color: Color(0xFF090C0A)),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [
-                  Color(0xFF060807),
-                  Color(0xFA060807),
-                  Color(0xC0060807),
-                  Color(0x40060807),
-                  Color(0x00060807),
-                ],
-                stops: [0, .22, .48, .77, 1],
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: title,
+            ),
+          const SizedBox(height: 14),
+          DesktopMetaLine([
+            item.typeLabel,
+            if (item.year != null) item.year!,
+            if (item.runtime != null) item.runtime!,
+            if (item.rating != null) '★ ${item.rating!.toStringAsFixed(1)}',
+            if (item.genres.isNotEmpty) item.genres.take(3).join(', '),
+          ]),
+          if (item.description?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 10),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: Text(
+                item.description!,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: DesktopText.body,
               ),
             ),
-          ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0x12000000),
-                  Color(0x00000000),
-                  Color(0x24000000),
-                  Color(0xFF060807),
-                ],
-                stops: [0, .36, .72, 1],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(54, 82, 54, 52),
-            child: Align(
-              alignment: Alignment.bottomLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (item.logo?.trim().isNotEmpty == true)
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: 430,
-                          maxHeight: 135,
-                        ),
-                        child: CachedNetworkImage(
-                          imageUrl: item.logo!,
-                          fit: BoxFit.contain,
-                          alignment: Alignment.centerLeft,
-                          fadeInDuration: Duration.zero,
-                          errorWidget: (_, __, ___) => Text(
-                            item.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 44,
-                              height: 1.02,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -1.1,
-                            ),
-                          ),
-                        ),
-                      )
-                    else
-                      Text(
-                        item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 44,
-                          height: 1.02,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -1.1,
-                        ),
-                      ),
-                    const SizedBox(height: 15),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _MetaPill(item.typeLabel),
-                        if (item.year != null) _MetaPill(item.year!),
-                        if (item.runtime != null) _MetaPill(item.runtime!),
-                        if (item.rating != null)
-                          _MetaPill('★ ${item.rating!.toStringAsFixed(1)}'),
-                        ...item.genres.take(3).map(_MetaPill.new),
-                      ],
-                    ),
-                    if (item.description?.trim().isNotEmpty == true) ...[
-                      const SizedBox(height: 17),
-                      Text(
-                        item.description!,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFFE0E5E1),
-                          fontSize: 15,
-                          height: 1.52,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 23),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        if (item.kind == MediaKind.movie)
-                          FilledButton.icon(
-                            onPressed: _resolving ? null : () => _play(item),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('Play'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: lime,
-                              foregroundColor: Colors.black,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 22,
-                                vertical: 15,
-                              ),
-                              textStyle: const TextStyle(
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          )
-                        else
-                          FilledButton.tonalIcon(
-                            onPressed: null,
-                            icon: const Icon(Icons.video_library_outlined),
-                            label: const Text('Choose an episode below'),
-                          ),
-                        if (item.kind == MediaKind.movie)
-                          OutlinedButton.icon(
-                            onPressed: _resolving
-                                ? null
-                                : () => _findSourcesAndPlay(item),
-                            icon: const Icon(Icons.travel_explore_rounded),
-                            label: const Text('Sources'),
-                            style: _desktopSecondaryButtonStyle(),
-                          ),
-                        FilledButton.tonalIcon(
-                          onPressed: () => _toggleLibrary(item),
-                          icon: Icon(
-                            _inLibrary
-                                ? Icons.video_library_rounded
-                                : Icons.library_add_outlined,
-                          ),
-                          label: Text(
-                            _inLibrary ? 'In Library' : 'Add to Library',
-                          ),
-                          style: _desktopSecondaryButtonStyle(
-                            selected: _inLibrary,
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => _toggleWatchlist(item),
-                          icon: Icon(
-                            _watchlisted
-                                ? Icons.bookmark_rounded
-                                : Icons.bookmark_add_outlined,
-                          ),
-                          label: Text(
-                            _watchlisted ? 'Watchlisted' : 'Watchlist',
-                          ),
-                          style: _desktopSecondaryButtonStyle(),
-                        ),
-                      ],
-                    ),
-                  ],
+          ],
+          const SizedBox(height: 22),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              if (item.kind == MediaKind.movie) ...[
+                FilledButton.icon(
+                  onPressed: _resolving ? null : () => _play(item),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                  label: const Text('Play'),
+                  style: _desktopSecondaryButtonStyle(selected: true),
                 ),
+                OutlinedButton.icon(
+                  onPressed:
+                      _resolving ? null : () => _findSourcesAndPlay(item),
+                  icon: const Icon(Icons.travel_explore_rounded),
+                  label: const Text('Sources'),
+                  style: _desktopSecondaryButtonStyle(),
+                ),
+              ],
+              FilledButton.tonalIcon(
+                onPressed: () => _toggleLibrary(item),
+                icon: Icon(
+                  _inLibrary
+                      ? Icons.video_library_rounded
+                      : Icons.library_add_outlined,
+                ),
+                label: Text(_inLibrary ? 'In Library' : 'Add to Library'),
+                // library_active_state_style_test reads this call as text.
+                style: _desktopSecondaryButtonStyle(
+                            selected: _inLibrary),
               ),
-            ),
+              OutlinedButton.icon(
+                onPressed: () => _toggleWatchlist(item),
+                icon: Icon(
+                  _watchlisted
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_add_outlined,
+                ),
+                label: Text(_watchlisted ? 'Watchlisted' : 'Watchlist'),
+                style: _desktopSecondaryButtonStyle(),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
+  /// Buttons under the title. [selected] fills one with lime.
   ButtonStyle _desktopSecondaryButtonStyle({bool selected = false}) {
-    const lime = Color(0xFFB9FF45);
+    final content = WidgetStateProperty.resolveWith<Color?>((states) =>
+        states.contains(WidgetState.disabled)
+            ? DesktopColors.textDim
+            : selected ? Colors.black : Colors.white);
     return ButtonStyle(
-      foregroundColor: WidgetStatePropertyAll(
-        selected ? Colors.black : Colors.white,
-      ),
+      foregroundColor: content,
+      iconColor: content,
       backgroundColor: WidgetStateProperty.resolveWith((states) {
-        if (selected) return lime;
-        if (states.contains(WidgetState.hovered) ||
-            states.contains(WidgetState.focused)) {
-          return const Color(0xFF1A2119);
-        }
-        return const Color(0xC7111513);
-      }),
-      side: WidgetStateProperty.resolveWith((states) {
+        final hovered = states.contains(WidgetState.hovered);
+        if (states.contains(WidgetState.disabled)) return DesktopColors.card;
         if (selected) {
-          return const BorderSide(color: lime, width: 1.6);
+          return hovered ? DesktopColors.primaryHover : DesktopColors.primary;
         }
-        final active = states.contains(WidgetState.hovered) ||
-            states.contains(WidgetState.focused);
-        return BorderSide(
-          color: active
-              ? lime.withValues(alpha: .72)
-              : Colors.white.withValues(alpha: .13),
-          width: active ? 1.5 : 1,
-        );
+        return hovered ? DesktopColors.controlHover : DesktopColors.control;
       }),
-      padding: const WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      visualDensity: VisualDensity.standard,
+      minimumSize: const WidgetStatePropertyAll(
+        Size(0, DesktopMetrics.heroButtonHeight),
       ),
-      shape: const WidgetStatePropertyAll(StadiumBorder()),
-      textStyle: const WidgetStatePropertyAll(
-        TextStyle(fontWeight: FontWeight.w800),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 20),
       ),
     );
   }
@@ -660,28 +574,28 @@ class DetailsScreenState extends State<DetailsScreen> {
     final selected = _selectedSeason ?? seasons.first;
     final episodes = item.episodes.where((e) => e.season == selected).toList()
       ..sort((a, b) => a.episode.compareTo(b.episode));
+    // An episode opens its source list on Windows. On macOS it plays, and the
+    // card carries a separate button for the sources.
+    final playsOnTap = PlatformProfile.isMacDesktop;
 
     return Padding(
-      padding: const EdgeInsets.only(top: 18, bottom: 20),
+      padding: const EdgeInsets.only(top: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 46),
-            child: Text(
-              'Seasons',
-              style: TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -.35,
-              ),
+            padding: EdgeInsets.symmetric(
+              horizontal: DesktopMetrics.detailsHorizontal,
             ),
+            child: DesktopSectionTitle('Episodes'),
           ),
-          const SizedBox(height: 12),
           HorizontalScrollRail(
-            height: 58,
-            padding: const EdgeInsets.symmetric(horizontal: 46, vertical: 5),
-            separatorWidth: 10,
+            height: 62,
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesktopMetrics.detailsHorizontal,
+              vertical: 12,
+            ),
+            separatorWidth: 8,
             scrollStep: 440,
             showArrows: seasons.length > 7,
             itemCount: seasons.length,
@@ -694,38 +608,135 @@ class DetailsScreenState extends State<DetailsScreen> {
               );
             },
           ),
-          const SizedBox(height: 18),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 46),
-            child: Text(
-              selected == 0 ? 'Specials' : 'Season $selected',
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -.2,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
           HorizontalScrollRail(
-            height: 208,
-            padding: const EdgeInsets.symmetric(horizontal: 46, vertical: 6),
-            separatorWidth: 14,
-            scrollStep: 720,
-            showArrows: true,
+            height: _DesktopEpisodeCard.height(context) + 22,
+            padding: const EdgeInsets.fromLTRB(
+              DesktopMetrics.detailsHorizontal,
+              8,
+              DesktopMetrics.detailsHorizontal,
+              14,
+            ),
+            separatorWidth: 18,
+            scrollStep: 636,
+            artworkHeight: _DesktopEpisodeCard.imageHeight,
             itemCount: episodes.length,
             itemBuilder: (context, index) {
               final episode = episodes[index];
+              void play() => _play(item, episode: episode);
+              void sources() => _findSourcesAndPlay(item, episode: episode);
               return _DesktopEpisodeCard(
                 episode: episode,
-                onTap: _resolving
-                    ? null
-                    : () => _findSourcesAndPlay(item, episode: episode),
+                fallbackImage: item.background ?? item.poster,
+                onTap: _resolving ? null : (playsOnTap ? play : sources),
+                onSources: playsOnTap && !_resolving ? sources : null,
               );
             },
           ),
         ],
       ),
+    );
+  }
+
+  Widget _desktopPinnedRelease(MediaItem item) {
+    return FutureBuilder<PinnedSourcePreference?>(
+      future: widget.sources
+          .getPinnedSourcePreference(widget.sources.sourceTargetKey(item)),
+      builder: (context, snapshot) {
+        final pinned = snapshot.data;
+        if (pinned == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            DesktopMetrics.detailsHorizontal,
+            4,
+            DesktopMetrics.detailsHorizontal,
+            12,
+          ),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 820),
+              child: _pinnedReleaseCard(item, pinned),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _desktopCredits(MediaItem item) {
+    final country = item.country?.trim() ?? '';
+    final certification = item.certification?.trim() ?? '';
+    final facts = [
+      if (item.directors.isNotEmpty)
+        (
+          item.directors.length > 1 ? 'Directors' : 'Director',
+          item.directors.join(', '),
+        ),
+      if (item.castMembers.isEmpty && item.cast.isNotEmpty)
+        ('Cast', item.cast.take(24).join(', ')),
+      if (country.isNotEmpty) ('Country', country),
+      if (certification.isNotEmpty) ('Rated', certification),
+      if (item.genres.isNotEmpty) ('Genres', item.genres.join(', ')),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (item.castMembers.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(
+              DesktopMetrics.detailsHorizontal,
+              14,
+              DesktopMetrics.detailsHorizontal,
+              0,
+            ),
+            child: DesktopSectionTitle('Cast'),
+          ),
+          _DesktopCastRail(
+            members: item.castMembers.take(16).toList(growable: false),
+            horizontalPadding: DesktopMetrics.detailsHorizontal,
+          ),
+        ],
+        if (facts.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              DesktopMetrics.detailsHorizontal,
+              14,
+              DesktopMetrics.detailsHorizontal,
+              14,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const DesktopSectionTitle('Details'),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 48,
+                  runSpacing: 18,
+                  children: [
+                    for (final (label, value) in facts)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 420),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(label, style: DesktopText.caption),
+                            const SizedBox(height: 4),
+                            Text(
+                              value,
+                              style: DesktopText.body.copyWith(
+                                color: DesktopColors.text,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
@@ -1136,6 +1147,13 @@ class DetailsScreenState extends State<DetailsScreen> {
     // lines, so the hero grows past its usual height instead of clipping the
     // action buttons. Android Mobile and Android TV keep their fixed height.
     final growable = !Platform.isAndroid;
+    // On desktop the hero lines up with the sections below it.
+    final double side = tv
+        ? 30
+        : desktopOr(MediaQuery.sizeOf(context).width < 700 ? 18 : 40, 42);
+    ButtonStyle? action({bool selected = false}) => PlatformProfile.isDesktop
+        ? _desktopSecondaryButtonStyle(selected: selected)
+        : null;
     final layers = <Widget>[
       if (item.background != null)
         CachedNetworkImage(
@@ -1143,36 +1161,42 @@ class DetailsScreenState extends State<DetailsScreen> {
           fit: BoxFit.cover,
           errorWidget: (_, __, ___) => const SizedBox.shrink(),
         ),
-      const DecoratedBox(
+      DecoratedBox(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0x2207090E), Color(0xFF050806)],
-            stops: [.16, 1],
+          gradient: desktopOr(
+            DesktopScrims.bottom,
+            const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x2207090E), Color(0xFF050806)],
+              stops: [.16, 1],
+            ),
           ),
         ),
       ),
-      const DecoratedBox(
+      DecoratedBox(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [
-              Color(0xFA07090E),
-              Color(0xB807090E),
-              Color(0x0007090E),
-            ],
-            stops: [0, .48, .92],
+          gradient: desktopOr(
+            DesktopScrims.side,
+            const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color(0xFA07090E),
+                Color(0xB807090E),
+                Color(0x0007090E),
+              ],
+              stops: [0, .48, .92],
+            ),
           ),
         ),
       ),
     ];
     final content = Padding(
         padding: EdgeInsets.fromLTRB(
-          tv ? 30 : 42,
+          side,
           tv ? 64 : 100,
-          tv ? 30 : 42,
+          side,
           tv ? 34 : 52,
         ),
         child: Align(
@@ -1200,7 +1224,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                             .textTheme
                             .displaySmall
                             ?.copyWith(
-                              fontWeight: FontWeight.w900,
+                              fontWeight: headingWeight,
                               letterSpacing: -.9,
                             ),
                       ),
@@ -1211,7 +1235,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                     item.title,
                     style:
                         Theme.of(context).textTheme.displaySmall?.copyWith(
-                              fontWeight: FontWeight.w900,
+                              fontWeight: headingWeight,
                               letterSpacing: -.9,
                             ),
                   ),
@@ -1247,12 +1271,14 @@ class DetailsScreenState extends State<DetailsScreen> {
                         onPressed: _resolving ? null : () => _play(item),
                         icon: const Icon(Icons.play_arrow_rounded),
                         label: const Text('Play'),
+                        style: action(selected: true),
                       )
                     else
                       FilledButton.tonalIcon(
                         onPressed: null,
                         icon: const Icon(Icons.video_library_outlined),
                         label: const Text('Choose an episode below'),
+                        style: action(),
                       ),
                     if (item.kind == MediaKind.movie)
                       OutlinedButton.icon(
@@ -1261,6 +1287,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                             : () => _findSourcesAndPlay(item),
                         icon: const Icon(Icons.travel_explore_rounded),
                         label: const Text('Find Sources'),
+                        style: action(),
                       ),
                     FilledButton.tonalIcon(
                       onPressed: () => _toggleLibrary(item),
@@ -1272,12 +1299,13 @@ class DetailsScreenState extends State<DetailsScreen> {
                       label: Text(
                         _inLibrary ? 'In Library' : 'Add to Library',
                       ),
-                      style: _inLibrary
-                          ? FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFFB9FF45),
-                              foregroundColor: Colors.black,
-                            )
-                          : null,
+                      style: action(selected: _inLibrary) ??
+                          (_inLibrary
+                              ? FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFB9FF45),
+                                  foregroundColor: Colors.black,
+                                )
+                              : null),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => _toggleWatchlist(item),
@@ -1289,6 +1317,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                       label: Text(
                         _watchlisted ? 'In Watchlist' : 'Watchlist',
                       ),
+                      style: action(),
                     ),
                   ],
                 ),
@@ -1347,72 +1376,7 @@ class DetailsScreenState extends State<DetailsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (pinned != null) ...[
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () {
-                        final episode = item.kind == MediaKind.series
-                            ? _episodeForPinnedRelease(item, pinned)
-                            : null;
-                        _playPinnedRelease(item, episode: episode);
-                      },
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 15,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0D150F),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFF2D492F)),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.push_pin_rounded),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.kind == MediaKind.series
-                                        ? 'Pinned release family'
-                                        : 'Pinned release',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    pinned.label,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    item.kind == MediaKind.movie
-                                        ? '${pinned.provider} • Click to play this exact pinned release'
-                                        : '${pinned.provider} • Click to play this pinned release family',
-                                    style: TextStyle(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Icon(Icons.play_arrow_rounded),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                  _pinnedReleaseCard(item, pinned),
                   const SizedBox(height: 24),
                 ],
                 if (hasCredits || hasFacts) ...[
@@ -1421,7 +1385,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                     style: Theme.of(context)
                         .textTheme
                         .headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w900),
+                        ?.copyWith(fontWeight: headingWeight),
                   ),
                   const SizedBox(height: 14),
                   if (item.directors.isNotEmpty)
@@ -1446,16 +1410,22 @@ class DetailsScreenState extends State<DetailsScreen> {
                   ],
                   if (item.castMembers.isNotEmpty) ...[
                     const SizedBox(height: 18),
-                    _CastRail(
-                      members:
-                          item.castMembers.take(16).toList(growable: false),
-                      tv: false,
-                    ),
+                    if (PlatformProfile.isDesktop)
+                      _DesktopCastRail(
+                        members:
+                            item.castMembers.take(16).toList(growable: false),
+                      )
+                    else
+                      _CastRail(
+                        members:
+                            item.castMembers.take(16).toList(growable: false),
+                        tv: false,
+                      ),
                   ] else if (item.cast.isNotEmpty) ...[
                     const SizedBox(height: 18),
-                    const Text(
+                    Text(
                       'Cast',
-                      style: TextStyle(fontWeight: FontWeight.w900),
+                      style: TextStyle(fontWeight: headingWeight),
                     ),
                     const SizedBox(height: 10),
                     Wrap(
@@ -1473,6 +1443,85 @@ class DetailsScreenState extends State<DetailsScreen> {
           ),
         );
       },
+    );
+  }
+
+  /// The pinned release of a title. Pressing it plays that release.
+  Widget _pinnedReleaseCard(MediaItem item, PinnedSourcePreference pinned) {
+    return DesktopRow(
+      builder: (focusNode) => Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          focusNode: focusNode,
+          onTap: () {
+            final episode = item.kind == MediaKind.series
+                ? _episodeForPinnedRelease(item, pinned)
+                : null;
+            _playPinnedRelease(item, episode: episode);
+          },
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 18,
+              vertical: 15,
+            ),
+            decoration: desktopOr(
+              DesktopStyle.row,
+              BoxDecoration(
+                color: const Color(0xFF0D150F),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFF2D492F)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.push_pin_rounded,
+                  color: desktopOr(DesktopColors.primary, null),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.kind == MediaKind.series
+                            ? 'Pinned release family'
+                            : 'Pinned release',
+                        style: TextStyle(
+                          fontWeight: headingWeight,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        pinned.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: labelWeight,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        item.kind == MediaKind.movie
+                            ? '${pinned.provider} • Click to play this exact pinned release'
+                            : '${pinned.provider} • Click to play this pinned release family',
+                        style: TextStyle(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.play_arrow_rounded),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1499,7 +1548,7 @@ class DetailsScreenState extends State<DetailsScreen> {
             style: Theme.of(context)
                 .textTheme
                 .headlineSmall
-                ?.copyWith(fontWeight: FontWeight.w900),
+                ?.copyWith(fontWeight: headingWeight),
           ),
           const SizedBox(height: 12),
           HorizontalScrollRail(
@@ -1523,7 +1572,7 @@ class DetailsScreenState extends State<DetailsScreen> {
             style: Theme.of(context)
                 .textTheme
                 .titleLarge
-                ?.copyWith(fontWeight: FontWeight.w900),
+                ?.copyWith(fontWeight: headingWeight),
           ),
           const SizedBox(height: 14),
           if (compact)
@@ -1544,142 +1593,163 @@ class DetailsScreenState extends State<DetailsScreen> {
 
   Widget _desktopEpisodeCard(MediaItem item, EpisodeItem episode) {
     final image = episode.thumbnail ?? item.background ?? item.poster;
+    final blank =
+        desktopOr(DesktopColors.placeholder, const Color(0xFF141A16));
     return SizedBox(
       width: 285,
       height: 178,
-      child: Material(
-        color: const Color(0xFF0D120F),
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: _resolving ? null : () => _play(item, episode: episode),
-          hoverColor: Colors.white.withValues(alpha: .035),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (image?.trim().isNotEmpty == true)
-                CachedNetworkImage(
-                  imageUrl: image!,
-                  fit: BoxFit.cover,
-                  memCacheWidth: 650,
-                  fadeInDuration: Duration.zero,
-                  placeholder: (_, __) =>
-                      const ColoredBox(color: Color(0xFF141A16)),
-                  errorWidget: (_, __, ___) =>
-                      const ColoredBox(color: Color(0xFF141A16)),
-                )
-              else
-                const ColoredBox(color: Color(0xFF141A16)),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0x18000000),
-                      Color(0x10000000),
-                      Color(0xE9000000),
-                    ],
-                    stops: [0, .42, 1],
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 9,
-                left: 10,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+      child: DesktopRow(
+        radius: DesktopMetrics.radius,
+        hover: !_resolving,
+        builder: (focusNode) => Material(
+          color: desktopOr(DesktopColors.placeholder, const Color(0xFF0D120F)),
+          borderRadius:
+              BorderRadius.circular(desktopOr(DesktopMetrics.radius, 14)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            focusNode: focusNode,
+            onTap: _resolving ? null : () => _play(item, episode: episode),
+            hoverColor: Colors.white.withValues(alpha: .035),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (image?.trim().isNotEmpty == true)
+                  CachedNetworkImage(
+                    imageUrl: image!,
+                    fit: BoxFit.cover,
+                    memCacheWidth: 650,
+                    fadeInDuration: Duration.zero,
+                    placeholder: (_, __) => ColoredBox(color: blank),
+                    errorWidget: (_, __, ___) => ColoredBox(color: blank),
+                  )
+                else
+                  ColoredBox(color: blank),
+                const DecoratedBox(
                   decoration: BoxDecoration(
-                    color: const Color(0xC9171C18),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    episode.label,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x18000000),
+                        Color(0x10000000),
+                        Color(0xE9000000),
+                      ],
+                      stops: [0, .42, 1],
                     ),
                   ),
                 ),
-              ),
-              Positioned(
-                top: 7,
-                right: 7,
-                child: Row(
-                  children: [
-                    IconButton.filledTonal(
-                      tooltip: 'Sources',
-                      onPressed: _resolving
-                          ? null
-                          : () => _findSourcesAndPlay(
-                                item,
-                                episode: episode,
-                              ),
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xCC151A17),
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(34, 34),
-                        padding: EdgeInsets.zero,
+                Positioned(
+                  top: 9,
+                  left: 10,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: desktopOr(
+                        const Color(0xCC000000),
+                        const Color(0xC9171C18),
                       ),
-                      icon: const Icon(
-                        Icons.travel_explore_rounded,
-                        size: 17,
-                      ),
+                      borderRadius: BorderRadius.circular(6),
                     ),
-                    const SizedBox(width: 5),
-                    IconButton.filled(
-                      tooltip: 'Play',
-                      onPressed:
-                          _resolving ? null : () => _play(item, episode: episode),
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xE6B9FF45),
-                        foregroundColor: Colors.black,
-                        minimumSize: const Size(34, 34),
-                        padding: EdgeInsets.zero,
-                      ),
-                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                    ),
-                  ],
-                ),
-              ),
-              Positioned(
-                left: 12,
-                right: 12,
-                bottom: 12,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      episode.title.trim().isEmpty
-                          ? episode.label
-                          : episode.title.trim(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                    child: Text(
+                      episode.label,
+                      style: TextStyle(
                         color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
+                        fontSize: 10,
+                        fontWeight: headingWeight,
                       ),
                     ),
-                    if (episode.overview?.trim().isNotEmpty == true) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        episode.overview!.trim(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFFC5CEC8),
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Positioned(
+                  top: 7,
+                  right: 7,
+                  child: Row(
+                    children: [
+                      IconButton.filledTonal(
+                        tooltip: 'Sources',
+                        onPressed: _resolving
+                            ? null
+                            : () => _findSourcesAndPlay(
+                                  item,
+                                  episode: episode,
+                                ),
+                        style: IconButton.styleFrom(
+                          backgroundColor: desktopOr(
+                            const Color(0xCC000000),
+                            const Color(0xCC151A17),
+                          ),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(34, 34),
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: const Icon(
+                          Icons.travel_explore_rounded,
+                          size: 17,
                         ),
                       ),
+                      const SizedBox(width: 5),
+                      IconButton.filled(
+                        tooltip: 'Play',
+                        onPressed:
+                            _resolving ? null : () => _play(item, episode: episode),
+                        style: IconButton.styleFrom(
+                          backgroundColor: desktopOr(
+                            DesktopColors.primary,
+                            const Color(0xE6B9FF45),
+                          ),
+                          foregroundColor: Colors.black,
+                          minimumSize: const Size(34, 34),
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                      ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
-            ],
+                Positioned(
+                  left: 12,
+                  right: 12,
+                  bottom: 12,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        episode.title.trim().isEmpty
+                            ? episode.label
+                            : episode.title.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: headingWeight,
+                        ),
+                      ),
+                      if (episode.overview?.trim().isNotEmpty == true) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          episode.overview!.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: desktopOr(
+                              const Color(0xFFCFCFCF),
+                              const Color(0xFFC5CEC8),
+                            ),
+                            fontSize: desktopOr(11.5, 10),
+                            fontWeight: desktopOr(
+                              FontWeight.w400,
+                              FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1695,7 +1765,10 @@ class DetailsScreenState extends State<DetailsScreen> {
           borderRadius: BorderRadius.circular(10),
           child: episode.thumbnail == null
               ? Container(
-                  color: const Color(0xFF121A13),
+                  color: desktopOr(
+                    DesktopColors.control,
+                    const Color(0xFF121A13),
+                  ),
                   child: const Center(child: Icon(Icons.movie_outlined)),
                 )
               : CachedNetworkImage(
@@ -1710,7 +1783,7 @@ class DetailsScreenState extends State<DetailsScreen> {
           '${episode.label}  ${episode.title}',
           maxLines: compact ? 3 : 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(fontWeight: labelWeight),
         );
 
         final overview = episode.overview == null
@@ -1750,10 +1823,13 @@ class DetailsScreenState extends State<DetailsScreen> {
         return Container(
           margin: const EdgeInsets.only(bottom: 10),
           padding: EdgeInsets.all(compact ? 14 : 0),
-          decoration: BoxDecoration(
-            color: const Color(0xFF0B100D),
-            borderRadius: BorderRadius.circular(17),
-            border: Border.all(color: const Color(0xFF1D2A20)),
+          decoration: desktopOr(
+            DesktopStyle.row,
+            BoxDecoration(
+              color: const Color(0xFF0B100D),
+              borderRadius: BorderRadius.circular(17),
+              border: Border.all(color: const Color(0xFF1D2A20)),
+            ),
           ),
           child: compact
               ? Column(
@@ -1866,9 +1942,11 @@ class DetailsScreenState extends State<DetailsScreen> {
     }
 
     final backdrop = item.background ?? item.poster;
+    final canvas =
+        desktopOr(DesktopColors.background, const Color(0xFF050806));
     return Positioned.fill(
       child: ColoredBox(
-        color: const Color(0xFF050806),
+        color: canvas,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -1878,29 +1956,28 @@ class DetailsScreenState extends State<DetailsScreen> {
                 fit: BoxFit.cover,
                 memCacheWidth: PlatformProfile.isAndroidTv ? 1280 : 900,
                 fadeInDuration: Duration.zero,
-                errorWidget: (_, __, ___) =>
-                    const ColoredBox(color: Color(0xFF050806)),
+                errorWidget: (_, __, ___) => ColoredBox(color: canvas),
               ),
-            const DecoratedBox(
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Color(0x99000000),
-                    Color(0xCC050806),
-                    Color(0xFF050806),
+                    const Color(0x99000000),
+                    canvas.withAlpha(0xCC),
+                    canvas,
                   ],
-                  stops: [0, .55, 1],
+                  stops: const [0, .55, 1],
                 ),
               ),
             ),
-            const DecoratedBox(
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.centerLeft,
                   end: Alignment.centerRight,
-                  colors: [Color(0xD9050806), Color(0x33050806)],
+                  colors: [canvas.withAlpha(0xD9), canvas.withAlpha(0x33)],
                 ),
               ),
             ),
@@ -2660,7 +2737,8 @@ class DetailsScreenState extends State<DetailsScreen> {
       await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => Scaffold(
-            backgroundColor: const Color(0xFF050806),
+            backgroundColor:
+                desktopOr(DesktopColors.background, const Color(0xFF050806)),
             appBar: AppBar(title: const Text('Source Providers')),
             body: SourcesScreen(sources: widget.sources),
           ),
@@ -3039,6 +3117,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                   const SizedBox(height: 14),
                   Expanded(
                     child: ReorderableListView.builder(
+                      buildDefaultDragHandles: DesktopDragHandle.usesDefault,
                       itemCount: working.length,
                       onReorder: (oldIndex, newIndex) {
                         setDialogState(() {
@@ -3054,9 +3133,12 @@ class DetailsScreenState extends State<DetailsScreen> {
                           leading: CircleAvatar(child: Text('${index + 1}')),
                           title: Text(
                             criterion.label,
-                            style: const TextStyle(fontWeight: FontWeight.w800),
+                            style: TextStyle(fontWeight: labelWeight),
                           ),
-                          trailing: const Icon(Icons.drag_indicator_rounded),
+                          trailing: DesktopDragHandle(
+                            index: index,
+                            child: const Icon(Icons.drag_indicator_rounded),
+                          ),
                         );
                       },
                     ),
@@ -3102,14 +3184,23 @@ class DetailsScreenState extends State<DetailsScreen> {
     feed?.addListener(onProvidersAnswered);
     final selected = await showModalBottomSheet<SourceResult>(
       context: context,
-      backgroundColor: const Color(0xFF090D0B),
+      backgroundColor:
+          desktopOr(DesktopColors.surface, const Color(0xFF090D0B)),
       barrierColor: Colors.black.withValues(alpha: .68),
       showDragHandle: true,
       isScrollControlled: true,
       useSafeArea: true,
       clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      shape: desktopOr(
+        const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(DesktopMetrics.panelRadius),
+          ),
+          side: BorderSide(color: DesktopColors.controlHover),
+        ),
+        const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
       ),
       constraints: const BoxConstraints(maxWidth: 1080),
       builder: (sheetContext) => StatefulBuilder(
@@ -3148,7 +3239,7 @@ class DetailsScreenState extends State<DetailsScreen> {
 
           final sheetWidth = MediaQuery.sizeOf(context).width;
           final compactSheet = sheetWidth < 680;
-          final desktopSheet = Platform.isWindows && sheetWidth >= 900;
+          final desktopSheet = PlatformProfile.isDesktop && !compactSheet;
           final ranked = freeStreamingRanking
               ? liveProbe.rank(results, widget.sources)
               : smoothRanking
@@ -3306,7 +3397,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                                     .textTheme
                                     .titleLarge
                                     ?.copyWith(
-                                      fontWeight: FontWeight.w900,
+                                      fontWeight: headingWeight,
                                       letterSpacing: -.35,
                                     ),
                               ),
@@ -3317,20 +3408,23 @@ class DetailsScreenState extends State<DetailsScreen> {
                                     : '${item.title} • ${episode.label}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Color(0xFF98A19A),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                style: TextStyle(
+                                  color: desktopOr(
+                                    DesktopColors.textMuted,
+                                    const Color(0xFF98A19A),
+                                  ),
+                                  fontSize: desktopOr(13, 12),
+                                  fontWeight: desktopOr(
+                                    FontWeight.w500,
+                                    FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        if (desktopSheet)
-                          const Icon(
-                            Icons.playlist_play_rounded,
-                            color: Color(0xFFB9FF45),
-                          ),
+                        if (desktopSheet && best != null)
+                          quickPlayButton(best),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -3373,7 +3467,13 @@ class DetailsScreenState extends State<DetailsScreen> {
                         FilterChip(
                           showCheckmark: false,
                           selected: freeStreamingRanking,
-                          avatar: const Icon(Icons.bolt_rounded, size: 18),
+                          avatar: Icon(
+                            Icons.bolt_rounded,
+                            size: 18,
+                            color: chipIconColor(
+                              selected: freeStreamingRanking,
+                            ),
+                          ),
                           label: const Text('Free P2P'),
                           tooltip:
                               'Rank viable sources by broad device compatibility, exact file routing, swarm health and practical size. Resolution is not a priority.',
@@ -3390,6 +3490,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                                 ? Icons.verified_rounded
                                 : Icons.verified_outlined,
                             size: 18,
+                            color: chipIconColor(selected: compatibilityOnly),
                           ),
                           label: const Text('Compatibility'),
                           tooltip:
@@ -3405,6 +3506,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                                 ? Icons.speed_rounded
                                 : Icons.speed_outlined,
                             size: 18,
+                            color: chipIconColor(selected: smoothRanking),
                           ),
                           label: const Text('Smooth'),
                           tooltip:
@@ -3439,7 +3541,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                           ],
                         ],
                       ),
-                    ] else if (best != null) ...[
+                    ] else if (best != null && !desktopSheet) ...[
                       const SizedBox(height: 10),
                       Align(
                         alignment: Alignment.centerRight,
@@ -3452,9 +3554,12 @@ class DetailsScreenState extends State<DetailsScreen> {
                         horizontal: 12,
                         vertical: 9,
                       ),
-                      decoration: BoxDecoration(
-                        color: color.primaryContainer.withValues(alpha: .22),
-                        borderRadius: BorderRadius.circular(12),
+                      decoration: desktopOr(
+                        DesktopStyle.row,
+                        BoxDecoration(
+                          color: color.primaryContainer.withValues(alpha: .22),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                       child: Row(
                         children: [
@@ -3468,9 +3573,15 @@ class DetailsScreenState extends State<DetailsScreen> {
                             child: Text(
                               rankingText,
                               style: TextStyle(
-                                color: color.primary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
+                                color: desktopOr(
+                                  DesktopColors.textMuted,
+                                  color.primary,
+                                ),
+                                fontSize: desktopOr(12.5, 12),
+                                fontWeight: desktopOr(
+                                  FontWeight.w500,
+                                  FontWeight.w800,
+                                ),
                               ),
                             ),
                           ),
@@ -3529,7 +3640,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                       ),
                     ],
                     const SizedBox(height: 12),
-                    const Divider(height: 1),
+                    if (!PlatformProfile.isDesktop) const Divider(height: 1),
                     Expanded(
                       child: ListView.separated(
                         itemCount: sorted.length,
@@ -3564,176 +3675,77 @@ class DetailsScreenState extends State<DetailsScreen> {
                               '${result.compatibilityFriendly ? '' : ' • ⚠ compatibility risk'}';
 
                           if (compactSheet) {
-                            return InkWell(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: () {
-                                liveProbe.freezeRanking(results, widget.sources);
-                                Navigator.pop(sheetContext, result);
-                              },
-                              child: Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 10),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    CircleAvatar(
-                                      radius: 23,
-                                      child: Text(
-                                        result.quality?.replaceAll('P', '') ??
-                                            '—',
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            result.title,
-                                            maxLines: 3,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(height: 1.35),
-                                          ),
-                                          const SizedBox(height: 5),
-                                          Text(
-                                            providerText,
-                                            style: TextStyle(
-                                              color: color.onSurfaceVariant,
-                                              fontSize: 12,
+                            return DesktopRow(
+                              builder: (focusNode) => InkWell(
+                                focusNode: focusNode,
+                                borderRadius: BorderRadius.circular(14),
+                                focusColor: desktopOr(Colors.transparent, null),
+                                hoverColor: desktopOr(Colors.transparent, null),
+                                onTap: () {
+                                  liveProbe.freezeRanking(results, widget.sources);
+                                  Navigator.pop(sheetContext, result);
+                                },
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 10),
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      if (PlatformProfile.isDesktop)
+                                        _DesktopQualityBadge(result.quality)
+                                      else
+                                        CircleAvatar(
+                                          radius: 23,
+                                          child: Text(
+                                            result.quality
+                                                    ?.replaceAll('P', '') ??
+                                                '—',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w900,
                                             ),
                                           ),
-                                          if (statusLabel != null) ...[
-                                            const SizedBox(height: 6),
-                                            Align(
-                                              alignment: Alignment.centerLeft,
-                                              child: Chip(
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                avatar: isPinned
-                                                    ? const Icon(
-                                                        Icons.push_pin_rounded,
-                                                        size: 15,
-                                                      )
-                                                    : null,
-                                                label: Text(statusLabel),
+                                        ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              result.title,
+                                              maxLines: 3,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(height: 1.35),
+                                            ),
+                                            const SizedBox(height: 5),
+                                            Text(
+                                              providerText,
+                                              style: TextStyle(
+                                                color: color.onSurfaceVariant,
+                                                fontSize: 12,
                                               ),
                                             ),
+                                            if (statusLabel != null) ...[
+                                              const SizedBox(height: 6),
+                                              Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: Chip(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  avatar: isPinned
+                                                      ? const Icon(
+                                                          Icons.push_pin_rounded,
+                                                          size: 15,
+                                                        )
+                                                      : null,
+                                                  label: Text(statusLabel),
+                                                ),
+                                              ),
+                                            ],
                                           ],
-                                        ],
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: isPinned
-                                          ? 'Unpin source'
-                                          : 'Pin source',
-                                      icon: Icon(
-                                        isPinned
-                                            ? Icons.push_pin_rounded
-                                            : Icons.push_pin_outlined,
-                                      ),
-                                      onPressed: () async {
-                                        if (isPinned) {
-                                          await widget.sources
-                                              .unpinSource(pinKey);
-                                          if (!context.mounted) return;
-                                          setSheetState(
-                                            () => pinnedIdentity = null,
-                                          );
-                                        } else {
-                                          await widget.sources.pinSource(
-                                            pinKey,
-                                            result,
-                                            seriesWide: seriesWidePin,
-                                          );
-                                          final identity =
-                                              widget.sources.sourceIdentity(
-                                            result,
-                                            seriesWide: seriesWidePin,
-                                          );
-                                          if (!context.mounted) return;
-                                          setSheetState(
-                                            () => pinnedIdentity = identity,
-                                          );
-                                        }
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }
-
-                          return Material(
-                            color: const Color(0xFF0C110E),
-                            borderRadius: BorderRadius.circular(15),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(15),
-                              onTap: () {
-                                liveProbe.freezeRanking(results, widget.sources);
-                                Navigator.pop(sheetContext, result);
-                              },
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(15),
-                                  border: Border.all(
-                                    color: isPinned
-                                        ? const Color(0x66B9FF45)
-                                        : Colors.white.withValues(alpha: .08),
-                                  ),
-                                ),
-                                child: ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
-                                  ),
-                                  leading: CircleAvatar(
-                                    radius: 25,
-                                    backgroundColor:
-                                        const Color(0xFF263B18),
-                                    foregroundColor:
-                                        const Color(0xFFDCFFAA),
-                                    child: Text(
-                                      result.quality?.replaceAll('P', '') ?? '—',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w900,
-                                      ),
-                                    ),
-                                  ),
-                                  title: Text(
-                                    result.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(height: 1.38),
-                                  ),
-                                  subtitle: Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      providerText,
-                                      style: const TextStyle(
-                                        color: Color(0xFFAAB3AC),
-                                      ),
-                                    ),
-                                  ),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (statusLabel != null)
-                                        Chip(
-                                          avatar: isPinned
-                                              ? const Icon(
-                                                  Icons.push_pin_rounded,
-                                                  size: 16,
-                                                )
-                                              : null,
-                                          label: Text(statusLabel),
                                         ),
-                                      const SizedBox(width: 4),
+                                      ),
                                       IconButton(
                                         tooltip: isPinned
                                             ? 'Unpin source'
@@ -3742,6 +3754,10 @@ class DetailsScreenState extends State<DetailsScreen> {
                                           isPinned
                                               ? Icons.push_pin_rounded
                                               : Icons.push_pin_outlined,
+                                          color: isPinned
+                                              ? desktopOr(
+                                                  DesktopColors.primary, null)
+                                              : null,
                                         ),
                                         onPressed: () async {
                                           if (isPinned) {
@@ -3770,6 +3786,142 @@ class DetailsScreenState extends State<DetailsScreen> {
                                         },
                                       ),
                                     ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+
+                          final rowRadius = BorderRadius.circular(
+                            desktopOr(DesktopMetrics.controlRadius, 15),
+                          );
+                          return DesktopRow(
+                            builder: (focusNode) => Material(
+                              color: desktopOr(
+                                DesktopColors.card,
+                                const Color(0xFF0C110E),
+                              ),
+                              borderRadius: rowRadius,
+                              child: InkWell(
+                                focusNode: focusNode,
+                                borderRadius: rowRadius,
+                                focusColor: desktopOr(Colors.transparent, null),
+                                hoverColor: desktopOr(Colors.transparent, null),
+                                onTap: () {
+                                  liveProbe.freezeRanking(results, widget.sources);
+                                  Navigator.pop(sheetContext, result);
+                                },
+                                child: Container(
+                                  decoration: PlatformProfile.isDesktop
+                                      ? null
+                                      : BoxDecoration(
+                                          borderRadius: rowRadius,
+                                          border: Border.all(
+                                            color: isPinned
+                                                ? const Color(0x66B9FF45)
+                                                : Colors.white
+                                                    .withValues(alpha: .08),
+                                          ),
+                                        ),
+                                  child: ListTile(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                    leading: PlatformProfile.isDesktop
+                                        ? _DesktopQualityBadge(result.quality)
+                                        : CircleAvatar(
+                                            radius: 25,
+                                            backgroundColor:
+                                                const Color(0xFF263B18),
+                                            foregroundColor:
+                                                const Color(0xFFDCFFAA),
+                                            child: Text(
+                                              result.quality
+                                                      ?.replaceAll('P', '') ??
+                                                  '—',
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w900,
+                                              ),
+                                            ),
+                                          ),
+                                    title: Text(
+                                      result.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        height: 1.38,
+                                        fontSize: desktopOr(14.5, null),
+                                      ),
+                                    ),
+                                    subtitle: Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        providerText,
+                                        style: TextStyle(
+                                          color: desktopOr(
+                                            DesktopColors.textMuted,
+                                            const Color(0xFFAAB3AC),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (statusLabel != null)
+                                          Chip(
+                                            avatar: isPinned
+                                                ? const Icon(
+                                                    Icons.push_pin_rounded,
+                                                    size: 16,
+                                                  )
+                                                : null,
+                                            label: Text(statusLabel),
+                                          ),
+                                        const SizedBox(width: 4),
+                                        IconButton(
+                                          tooltip: isPinned
+                                              ? 'Unpin source'
+                                              : 'Pin source',
+                                          icon: Icon(
+                                            isPinned
+                                                ? Icons.push_pin_rounded
+                                                : Icons.push_pin_outlined,
+                                            color: isPinned
+                                                ? desktopOr(
+                                                    DesktopColors.primary, null)
+                                                : null,
+                                          ),
+                                          onPressed: () async {
+                                            if (isPinned) {
+                                              await widget.sources
+                                                  .unpinSource(pinKey);
+                                              if (!context.mounted) return;
+                                              setSheetState(
+                                                () => pinnedIdentity = null,
+                                              );
+                                            } else {
+                                              await widget.sources.pinSource(
+                                                pinKey,
+                                                result,
+                                                seriesWide: seriesWidePin,
+                                              );
+                                              final identity =
+                                                  widget.sources.sourceIdentity(
+                                                result,
+                                                seriesWide: seriesWidePin,
+                                              );
+                                              if (!context.mounted) return;
+                                              setSheetState(
+                                                () => pinnedIdentity = identity,
+                                              );
+                                            }
+                                          },
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -5398,6 +5550,7 @@ class _MobileSeasonTileState extends State<_MobileSeasonTile> {
     final active = widget.selected;
     final highlighted = _hovered || _focused;
     final label = widget.season == 0 ? 'Specials' : 'Season ${widget.season}';
+    if (PlatformProfile.isDesktop) return _buildDesktop(label);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -5454,16 +5607,85 @@ class _MobileSeasonTileState extends State<_MobileSeasonTile> {
       ),
     );
   }
+
+  Widget _buildDesktop(String label) {
+    final selected = widget.selected;
+    return Center(
+      widthFactor: 1,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: DesktopFocusRing(
+            focused: _focused,
+            radius: DesktopMetrics.controlRadius,
+            child: InkWell(
+              focusColor: Colors.transparent,
+              hoverColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              onFocusChange: (value) => setState(() => _focused = value),
+              onTap: widget.onTap,
+              child: AnimatedContainer(
+                duration: DesktopMetrics.hoverDuration,
+                height: 38,
+                constraints: const BoxConstraints(minWidth: 84),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? DesktopColors.primary
+                      : _hovered
+                          ? DesktopColors.controlHover
+                          : DesktopColors.control,
+                  borderRadius:
+                      BorderRadius.circular(DesktopMetrics.controlRadius),
+                ),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: DesktopText.label.copyWith(
+                    color:
+                        selected ? DesktopColors.onPrimary : DesktopColors.text,
+                    fontSize: 13.5,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
+/// An episode on the wide desktop page: its still, then the title, number and
+/// overview under it.
 class _DesktopEpisodeCard extends StatefulWidget {
   const _DesktopEpisodeCard({
     required this.episode,
+    required this.fallbackImage,
     required this.onTap,
+    required this.onSources,
   });
 
   final EpisodeItem episode;
+
+  /// Shown when the episode has no still of its own.
+  final String? fallbackImage;
   final VoidCallback? onTap;
+
+  /// Adds a button for the source list, on the platform where a click plays
+  /// the episode at once.
+  final VoidCallback? onSources;
+
+  static const width = 300.0;
+  static const imageHeight = width * 9 / 16;
+
+  /// Height of a card at the reader's text size.
+  static double height(BuildContext context) =>
+      imageHeight + 20 + MediaQuery.textScalerOf(context).scale(72);
 
   @override
   State<_DesktopEpisodeCard> createState() => _DesktopEpisodeCardState();
@@ -5475,184 +5697,237 @@ class _DesktopEpisodeCardState extends State<_DesktopEpisodeCard> {
 
   @override
   Widget build(BuildContext context) {
-    const lime = Color(0xFFB9FF45);
-    final active = _hovered || _focused;
     final episode = widget.episode;
-    final cleanOverview = episode.overview?.replaceFirst(
-      RegExp(r'^★\s*\d+(?:\.\d+)?\s*'),
-      '',
-    );
-
+    final title = episode.title.trim();
+    final overview = episode.overview
+            ?.replaceFirst(RegExp(r'^★\s*\d+(?:\.\d+)?\s*'), '')
+            .trim() ??
+        '';
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedScale(
-        scale: active ? 1.025 : 1,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOutCubic,
-        child: SizedBox(
-          width: 322,
-          child: Material(
-            color: const Color(0xFF0C100E),
-            borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+      child: SizedBox(
+        width: _DesktopEpisodeCard.width,
+        child: Stack(
+          fit: StackFit.passthrough,
+          children: [
+            InkWell(
               focusColor: Colors.transparent,
               hoverColor: Colors.transparent,
+              highlightColor: Colors.transparent,
               onFocusChange: (value) => setState(() => _focused = value),
               onTap: widget.onTap,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: active
-                        ? lime.withValues(alpha: .72)
-                        : Colors.white.withValues(alpha: .10),
-                    width: active ? 1.6 : 1,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height: _DesktopEpisodeCard.imageHeight,
+                    child: _still(),
                   ),
-                  boxShadow: active
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: .38),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          ),
-                        ]
-                      : const [],
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (episode.thumbnail?.trim().isNotEmpty == true)
-                      CachedNetworkImage(
-                        imageUrl: episode.thumbnail!,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 720,
-                        fadeInDuration: Duration.zero,
-                        placeholder: (_, __) =>
-                            const ColoredBox(color: Color(0xFF151916)),
-                        errorWidget: (_, __, ___) =>
-                            const ColoredBox(color: Color(0xFF151916)),
-                      )
-                    else
-                      const ColoredBox(color: Color(0xFF151916)),
-                    const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Color(0x08000000),
-                            Color(0x24000000),
-                            Color(0xA6000000),
-                            Color(0xF6090B0A),
-                          ],
-                          stops: [0, .35, .68, 1],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: 11,
-                      left: 12,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xB3090B0A),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: .12),
-                          ),
-                        ),
-                        child: Text(
-                          episode.label,
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: 11,
-                      top: 11,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 120),
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: active
-                              ? lime
-                              : const Color(0xB3090B0A),
-                          border: Border.all(
-                            color: active
-                                ? lime
-                                : Colors.white.withValues(alpha: .14),
-                          ),
-                        ),
-                        child: Icon(
-                          Icons.play_arrow_rounded,
-                          color: active ? Colors.black : Colors.white,
-                          size: 23,
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 14,
-                      right: 14,
-                      bottom: 12,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            episode.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          if (cleanOverview?.trim().isNotEmpty == true) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              cleanOverview!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xFFC4CBC6),
-                                fontSize: 11.2,
-                              ),
-                            ),
-                          ],
-                          if (episode.rating != null) ...[
-                            const SizedBox(height: 5),
-                            Text(
-                              '★ ${episode.rating!.toStringAsFixed(1)}',
-                              style: const TextStyle(
-                                color: Color(0xFFD8DED9),
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ],
+                  const SizedBox(height: 12),
+                  Text(
+                    title.isEmpty ? episode.label : title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: DesktopText.label,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      episode.label,
+                      if (episode.rating != null)
+                        '★ ${episode.rating!.toStringAsFixed(1)}',
+                    ].join(' · '),
+                    maxLines: 1,
+                    style: DesktopText.caption,
+                  ),
+                  if (overview.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      overview,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: DesktopText.caption.copyWith(
+                        height: 1.4,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ],
-                ),
+                ],
               ),
             ),
+            // Beside the card's own ink rather than in it, so focusing this
+            // button does not light the card up as well.
+            if (widget.onSources != null)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: IconButton(
+                  tooltip: 'Sources',
+                  onPressed: widget.onSources,
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xCC000000),
+                    foregroundColor: DesktopColors.text,
+                    fixedSize: const Size(34, 34),
+                    minimumSize: const Size(34, 34),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  icon: const Icon(Icons.travel_explore_rounded, size: 18),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _still() {
+    final still = widget.episode.thumbnail?.trim() ?? '';
+    final image = still.isNotEmpty ? still : widget.fallbackImage?.trim() ?? '';
+    final active = _hovered || _focused;
+    return AnimatedScale(
+      scale: active ? 1.025 : 1,
+      duration: DesktopMetrics.hoverDuration,
+      curve: Curves.easeOutCubic,
+      child: DesktopFocusRing(
+        focused: _focused,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(DesktopMetrics.radius),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const ColoredBox(color: DesktopColors.placeholder),
+              if (image.isNotEmpty)
+                CachedNetworkImage(
+                  imageUrl: image,
+                  fit: BoxFit.cover,
+                  memCacheWidth: 720,
+                  fadeInDuration: Duration.zero,
+                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              AnimatedOpacity(
+                opacity: active ? 1 : 0,
+                duration: DesktopMetrics.hoverDuration,
+                child: const ColoredBox(
+                  color: Color(0x73000000),
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    size: 52,
+                    color: DesktopColors.text,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+/// Cast portraits in a row that scrolls like the other desktop shelves.
+class _DesktopCastRail extends StatelessWidget {
+  const _DesktopCastRail({required this.members, this.horizontalPadding = 0});
+
+  final List<CastMember> members;
+  final double horizontalPadding;
+
+  static const _portrait = 96.0;
+
+  @override
+  Widget build(BuildContext context) {
+    const blank = ColoredBox(
+      color: DesktopColors.control,
+      child: Icon(Icons.person_outline_rounded, color: DesktopColors.textDim),
+    );
+    return HorizontalScrollRail(
+      height: _portrait + 38 + MediaQuery.textScalerOf(context).scale(48),
+      padding: EdgeInsets.symmetric(
+        horizontal: horizontalPadding,
+        vertical: 14,
+      ),
+      separatorWidth: 22,
+      scrollStep: 590,
+      artworkHeight: _portrait,
+      trackpad: true,
+      itemCount: members.length,
+      itemBuilder: (context, index) {
+        final member = members[index];
+        final photo = member.photo?.trim() ?? '';
+        final role = member.character?.trim() ?? '';
+        return SizedBox(
+          width: _portrait,
+          child: Column(
+            children: [
+              ClipOval(
+                child: SizedBox.square(
+                  dimension: _portrait,
+                  child: photo.isEmpty
+                      ? blank
+                      : CachedNetworkImage(
+                          imageUrl: photo,
+                          fit: BoxFit.cover,
+                          memCacheWidth: 220,
+                          fadeInDuration: Duration.zero,
+                          placeholder: (_, __) => const ColoredBox(
+                            color: DesktopColors.control,
+                          ),
+                          errorWidget: (_, __, ___) => blank,
+                        ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              // Name and role share three lines, so a long name wraps
+              // instead of being cut.
+              Text.rich(
+                TextSpan(
+                  text: member.name,
+                  style: DesktopText.label.copyWith(fontSize: 13),
+                  children: [
+                    if (role.isNotEmpty)
+                      TextSpan(
+                        text: '\n$role',
+                        style: DesktopText.caption.copyWith(
+                          fontSize: 12,
+                          height: 1.3,
+                        ),
+                      ),
+                  ],
+                ),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The resolution of a source, at the start of its row.
+class _DesktopQualityBadge extends StatelessWidget {
+  const _DesktopQualityBadge(this.quality);
+
+  final String? quality;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 52,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: DesktopStyle.badge,
+        child: Text(
+          quality?.replaceAll('P', '') ?? '—',
+          maxLines: 1,
+          style: DesktopText.caption.copyWith(
+            color: DesktopColors.text,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
 }
 
 class _MetaPill extends StatelessWidget {
@@ -5662,15 +5937,24 @@ class _MetaPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: .42),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: .14)),
+      padding: desktopOr(
+        const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      ),
+      decoration: desktopOr(
+        DesktopStyle.badge,
+        BoxDecoration(
+          color: Colors.black.withValues(alpha: .42),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: Colors.white.withValues(alpha: .14)),
+        ),
       ),
       child: Text(
         text,
-        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+        style: TextStyle(
+          fontWeight: desktopOr(FontWeight.w600, FontWeight.w700),
+          fontSize: 12,
+        ),
       ),
     );
   }
