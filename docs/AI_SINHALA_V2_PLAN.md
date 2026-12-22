@@ -283,9 +283,12 @@ from D8.
     fallback, which V2 allows with AI Sinhala on), and skips the legacy
     blocking Windows preflight while V2 is on.
   Not in Phase 5: the D3 startup gate in either player (the controller's
-  `startGate()` exists but no player waits on it yet), the cloud library's
-  own player routing (`library_screen.dart` still forces MPV with AI
-  Sinhala), sibling subtitle URLs from the title screen, settings UI.
+  `startGate()` exists but no player waits on it yet), sibling subtitle URLs
+  from the title screen, settings UI.
+  Later additions: the cloud library follows the same routing. In the
+  ExoPlayer screen the player's own subtitles stay until V2 has a transcript.
+  Its subtitle menu shows what V2 is doing, can start it or try again, and
+  can hand it an online English subtitle to translate for this film.
 - [ ] **Phase 6: Orvix Managed v2, key provisioning and settings** (D1, D2,
   D7; scope final). Restore point `c5938de`. The kill switch stays off:
   - Edge Function: additive `v: 2` path (signed-in users only, per-user

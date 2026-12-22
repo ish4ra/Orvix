@@ -13,10 +13,10 @@ moving Android Mobile to ExoPlayer.
 | Android Mobile | MPV (temporary) | ExoPlayer, MPV |
 | Windows, macOS, iOS | MPV (unchanged) | — |
 
-- With AI Sinhala on, Free P2P playback uses MPV whatever the choice (the
-  progressive native-cue pipeline lives in the MPV player). AI Sinhala does
-  not run on cloud/debrid sources played from a title page, so those follow
-  the normal engine choice (ExoPlayer under TV Auto).
+- With AI Sinhala on and its V2 engine off, playback uses MPV whatever the
+  choice (the legacy engine lives in the MPV player). With the V2 engine on,
+  AI Sinhala draws over either player, so the normal engine choice applies
+  (ExoPlayer under TV Auto), in the cloud library too.
 - Android TV and Android Mobile store their choices separately
   (`orvix_player_engine_android_tv_v2`, `orvix_player_engine_android_mobile_v2`).
   A choice saved by v0.7.9 or earlier (`orvix_player_engine_v1`) is still
@@ -58,6 +58,8 @@ source → URL (Free P2P: http://127.0.0.1:11470/<hash>/<file>;
        → DefaultHttpDataSource (+ TransferListener) → DefaultMediaSourceFactory
        → ExoPlayer (MediaCodec decoders, decoder fallback on)
        → Flutter SurfaceProducer texture → Texture widget
+         or, with Direct video output (Android TV), a native SurfaceView
+         (platform view "orvix/exo_surface", ExoDirectSurface in Dart)
 ```
 
 The Android project is generated in CI; `tools/configure_android_build.py`
@@ -75,6 +77,17 @@ screen on while playing.
 - Remote streams: there is **no fixed startup deadline**. Media3's
   connect/read timeouts and retry policy decide when a source is dead. After
   20 s the loading text says the source is slow; the user can wait or go Back.
+- Remote streams that were already playing: Media3 first retries the read
+  itself, up to ten times over about half a minute, while the buffer plays on
+  (`StreamLoadErrorPolicy`; three tries for a 4xx answer other than
+  408/429). If that fails, the screen reopens the stream at the same
+  position (`ExoStreamRecovery`): four times for a lost connection, three for
+  a 5xx answer, once for a decoder or audio output that failed mid-film, and
+  never for an expired link, an unreadable file or protected content. Speed,
+  audio track, subtitles, timing and pause survive. One minute of healthy
+  playback resets the count.
+- The read-ahead buffer is 30–90 s and at most 144 MB, and never more than
+  half of the app's Java heap.
 - Stages shown while loading: connecting (no bytes yet) → loading video
   (bytes arriving) → starting playback (decoder ready) → playing.
 - Errors are classified as network, source (HTTP status), format, decoder,
@@ -102,7 +115,14 @@ Neither contains URLs, request headers, info hashes, magnets or tokens.
 | TTML, CEA-608/708 | Yes | Text |
 | PGS, VobSub (DVD), DVB | Yes | Shown as images at the file's position; text style does not apply |
 | External SRT, WebVTT, ASS/SSA files, OpenSubtitles | Yes | Parsed and timed in Dart; ASS as text |
-| AI Sinhala | MPV only | Free P2P with AI Sinhala on is routed to MPV |
+| AI Sinhala (V2 engine) | Yes | Drawn in the user's subtitle style; needs the V2 switch in Settings |
+| AI Sinhala (legacy engine) | MPV only | Playback is routed to MPV |
+
+AI Sinhala V2 in this player: until it has an English transcript the film's
+own subtitles stay on screen, then its layer replaces them, so there is never
+a gap and never two sets. The subtitle menu starts it, shows what it is
+doing, tries again after a failure, and can translate an English OpenSubtitles
+file instead of the one it found.
 
 Style settings (all applied to the rendered subtitles, saved between
 sessions): size, font (Default, Sans serif, Serif, Monospace, Condensed,
@@ -121,6 +141,33 @@ Fit (whole picture), Fill (covers the screen and crops, never stretches),
 Zoom (Fit enlarged by an adjustable 105–200 %). The decoded size includes the
 pixel aspect ratio, so anamorphic video keeps its shape; rotation metadata is
 applied. The mode and zoom level are saved.
+
+## Video output (Android TV)
+
+- **Standard** (default): frames go through a Flutter texture. It works on
+  every device, but the picture is SDR.
+- **Direct**: the decoder draws into a native surface under the Flutter
+  controls, which the TV can show as HDR10, HLG or Dolby Vision when the
+  device supports it. It is chosen in Player settings and reopens the film at
+  the same position. The first HDR film played in Standard points to it once.
+
+Direct output is exercised by contract and widget tests only; whether a given
+TV switches to HDR has to be checked on that TV.
+
+## Android TV remote
+
+- The controls hide five seconds after the last key press, also while a
+  button has focus. OK, Up or Down bring them back; Left and Right seek at
+  once. Seeks on TV land on a keyframe when one is within two seconds, so
+  playback resumes sooner.
+- Skip Intro/Recap/Outro and, for the last 40 s or the closing credits, Next
+  episode appear over the film with focus: OK acts, Back dismisses, the other
+  keys keep working on the film.
+- After the end an episode counts down eight seconds to the next one; Back
+  stops it. Without a next episode, Play starts the film again.
+- Back closes one thing at a time: menu, countdown, controls, prompt, player.
+- Remotes with CC, audio-track, info, next and stop keys: they open the
+  matching menu or act directly.
 
 ## Known limitations
 

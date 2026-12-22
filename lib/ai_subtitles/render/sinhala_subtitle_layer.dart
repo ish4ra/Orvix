@@ -53,6 +53,8 @@ class SinhalaSubtitleStyle {
     bool? background,
     double? backgroundOpacity,
     double? bottomPadding,
+    double? topPadding,
+    double? horizontalPadding,
   }) =>
       SinhalaSubtitleStyle(
         fontFamily: fontFamily,
@@ -63,8 +65,8 @@ class SinhalaSubtitleStyle {
         background: background ?? this.background,
         backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
         bottomPadding: bottomPadding ?? this.bottomPadding,
-        topPadding: topPadding,
-        horizontalPadding: horizontalPadding,
+        topPadding: topPadding ?? this.topPadding,
+        horizontalPadding: horizontalPadding ?? this.horizontalPadding,
         fallbackOpacity: fallbackOpacity,
         dualScale: dualScale,
         dualOpacity: dualOpacity,
@@ -128,6 +130,14 @@ String? aiSubtitleHudText(AiSubtitleSessionSnapshot snapshot,
   }
 }
 
+/// Draws one subtitle line block in the player's own style. [scale] is 1 for
+/// the main line and smaller for the English line of dual subtitles.
+typedef SubtitleTextBuilder = Widget Function(
+  BuildContext context,
+  String text,
+  double scale,
+);
+
 /// Engine-agnostic Sinhala subtitle overlay, driven by an
 /// [AiSubtitleController] and its [PlaybackClock].
 ///
@@ -142,6 +152,10 @@ class SinhalaSubtitleLayer extends StatefulWidget {
     this.style = const SinhalaSubtitleStyle(),
     this.showHud = true,
     this.hudAutoHide = const Duration(seconds: 5),
+    this.hudPadding = const EdgeInsets.only(top: 16, right: 16),
+    this.hudFontSize = 12,
+    this.textBuilder,
+    this.alignment = Alignment.center,
   });
 
   final AiSubtitleController controller;
@@ -150,6 +164,15 @@ class SinhalaSubtitleLayer extends StatefulWidget {
 
   /// The chip hides after its text has not changed for this long.
   final Duration hudAutoHide;
+  final EdgeInsets hudPadding;
+  final double hudFontSize;
+
+  /// Replaces the layer's own text look, so subtitles keep the style the
+  /// user set in the player. Null uses [style].
+  final SubtitleTextBuilder? textBuilder;
+
+  /// Horizontal placement of the lines.
+  final Alignment alignment;
 
   @override
   State<SinhalaSubtitleLayer> createState() => _SinhalaSubtitleLayerState();
@@ -292,6 +315,31 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
     final italic = cue.source.flags.italicAll;
     final english = sinhala == null;
     final opacity = english && _frame.dimFallback ? style.fallbackOpacity : 1.0;
+    final builder = widget.textBuilder;
+    if (builder != null) {
+      Widget styled(String key, NormalizedCue text, double scale, double alpha) {
+        Widget child = DefaultTextStyle.merge(
+          style: TextStyle(
+            fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+          ),
+          child: Builder(
+            builder: (context) => builder(context, _displayText(text), scale),
+          ),
+        );
+        if (alpha < 1) child = Opacity(opacity: alpha, child: child);
+        return KeyedSubtree(key: ValueKey<String>(key), child: child);
+      }
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          styled(english ? 'ai-sub-en' : 'ai-sub-si', shown, 1, opacity),
+          if (!english && widget.controller.dualSubtitles)
+            styled('ai-sub-dual-en', cue.source, style.dualScale,
+                style.dualOpacity),
+        ],
+      );
+    }
     final children = <Widget>[
       Text(
         _displayText(shown),
@@ -325,12 +373,11 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
   static String _displayText(NormalizedCue cue) =>
       cue.lines.map((line) => line.display).join('\n');
 
-  Widget _stack(List<AiDisplayCue> cues, Alignment alignment) {
+  Widget _stack(List<AiDisplayCue> cues, {required bool top}) {
     if (cues.isEmpty) return const SizedBox.shrink();
     final style = widget.style;
-    final top = alignment == Alignment.topCenter;
     return Align(
-      alignment: alignment,
+      alignment: Alignment(widget.alignment.x, top ? -1 : 1),
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           style.horizontalPadding,
@@ -349,7 +396,7 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
   Widget _hud(String text) => Align(
         alignment: Alignment.topRight,
         child: Padding(
-          padding: const EdgeInsets.only(top: 16, right: 16),
+          padding: widget.hudPadding,
           child: DecoratedBox(
             key: const ValueKey<String>('ai-sub-hud'),
             decoration: BoxDecoration(
@@ -362,7 +409,7 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
                 text,
                 style: TextStyle(
                   fontFamily: widget.style.fontFamily,
-                  fontSize: 12,
+                  fontSize: widget.hudFontSize,
                   color: _white.withValues(alpha: 0.9),
                 ),
               ),
@@ -389,8 +436,8 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
           child: Stack(
             fit: StackFit.expand,
             children: <Widget>[
-              _stack(bottom, Alignment.bottomCenter),
-              _stack(top, Alignment.topCenter),
+              _stack(bottom, top: false),
+              _stack(top, top: true),
               if (hud != null) _hud(hud),
             ],
           ),

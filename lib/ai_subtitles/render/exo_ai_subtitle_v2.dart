@@ -160,12 +160,30 @@ class ExoAiSubtitleV2 {
 
   /// The overlay for the player's stack. It never takes focus or touches
   /// (see [SinhalaSubtitleLayer]), so the TV remote keeps the controls.
-  Widget buildLayer({double bottomPadding = 48, double? fontSize}) =>
+  ///
+  /// [textBuilder] draws the lines in the player's subtitle style, so size,
+  /// color, outline and background apply to AI Sinhala as well.
+  Widget buildLayer({
+    double bottomPadding = 48,
+    double? topPadding,
+    double? horizontalPadding,
+    double? fontSize,
+    SubtitleTextBuilder? textBuilder,
+    Alignment alignment = Alignment.center,
+    EdgeInsets hudPadding = const EdgeInsets.only(top: 16, right: 16),
+    double hudFontSize = 12,
+  }) =>
       SinhalaSubtitleLayer(
         key: const ValueKey<String>('orvix-ai-sub-v2-exo-layer'),
         controller: controller,
+        textBuilder: textBuilder,
+        alignment: alignment,
+        hudPadding: hudPadding,
+        hudFontSize: hudFontSize,
         style: const SinhalaSubtitleStyle().copyWith(
           bottomPadding: bottomPadding,
+          topPadding: topPadding,
+          horizontalPadding: horizontalPadding,
           fontSize: fontSize,
         ),
       );

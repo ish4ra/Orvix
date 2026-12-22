@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../ai_subtitles/render/exo_ai_subtitle_v2.dart';
+import '../ai_subtitles/render/sinhala_subtitle_layer.dart';
+import '../ai_subtitles/schedule/session_state.dart';
+import '../ai_subtitles/v2_engine_preferences.dart';
 import '../models/media_item.dart';
 import '../services/ai_sinhala_preferences_service.dart';
 import '../services/exo_playback_diagnostics.dart';
@@ -25,6 +30,7 @@ import '../services/subtitle_preferences_service.dart';
 import '../services/watch_party/watch_party_player_adapter.dart';
 import '../services/watch_party/watch_party_service.dart';
 import '../services/watch_party/watch_party_session.dart';
+import '../widgets/exo_direct_surface.dart';
 import '../widgets/exo_subtitle_view.dart';
 import '../widgets/player_loading_overlay.dart';
 import '../widgets/watch_party_player_overlay.dart';
@@ -113,11 +119,17 @@ enum _ExoPanel {
   subtitles,
   onlineSubtitles,
   subtitleStyle,
+
+  /// Pick an English online subtitle for AI Sinhala V2 to translate.
+  translateOnline,
   audio,
   speed,
   settings,
   info,
 }
+
+/// The one button offered over the picture on its own.
+enum _ExoPrompt { none, skipSegment, nextEpisode }
 
 class AndroidExoPlayerScreen extends StatefulWidget {
   const AndroidExoPlayerScreen({
@@ -159,6 +171,22 @@ class AndroidExoPlayerScreen extends StatefulWidget {
   static Future<String> Function(OnlineSubtitleResult result)
       debugDownloadSubtitle = _downloadSubtitle;
 
+  /// Loads intro, recap and credits times. Tests replace it.
+  @visibleForTesting
+  static Future<List<SkipSegment>> Function({
+    required String imdbId,
+    int? season,
+    int? episode,
+  }) debugSkipSegments = _introDbSegments;
+
+  static Future<List<SkipSegment>> _introDbSegments({
+    required String imdbId,
+    int? season,
+    int? episode,
+  }) =>
+      IntroDbService()
+          .segments(imdbId: imdbId, season: season, episode: episode);
+
   /// Replaces SystemChrome orientation/system-UI calls in tests.
   @visibleForTesting
   static PlayerOrientationController Function(bool isTv)?
@@ -179,6 +207,11 @@ class AndroidExoPlayerScreen extends StatefulWidget {
   /// the wording of the loading screen.
   static const slowRemoteNoticeAfter = Duration(seconds: 20);
   static const slowBufferNoticeAfter = Duration(seconds: 8);
+
+  /// Android TV offers the next episode this long before the end, and after
+  /// the end counts this down before opening it.
+  static const nextEpisodeLead = Duration(seconds: 40);
+  static const nextEpisodeCountdown = 8;
 
   final String url;
   final String title;
@@ -236,6 +269,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   final FocusNode _switchFocus = FocusNode(debugLabel: 'exo-switch');
   final FocusNode _panelFocus = FocusNode(debugLabel: 'exo-panel-first');
   final FocusNode _errorFocus = FocusNode(debugLabel: 'exo-error-primary');
+  final FocusNode _promptFocus = FocusNode(debugLabel: 'exo-prompt');
   final FocusScopeNode _panelScope = FocusScopeNode(debugLabel: 'exo-panel');
 
   OrvixExoController? _controller;
@@ -266,6 +300,30 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   // exactly as it is for solo playback.
   WatchPartyPlayerBinding? _watchParty;
   bool _reopening = false;
+
+  // A cloud or HTTP stream that failed mid-film is reopened at the same
+  // position. While that happens this says so over the picture.
+  final ExoStreamRecovery _recovery = ExoStreamRecovery();
+  String? _recovering;
+
+  /// What the user picked, put back on a reopened stream.
+  double _speed = 1.0;
+  OrvixExoTrack? _chosenAudio;
+  OrvixExoTrack? _chosenText;
+  bool _restoreTracks = false;
+
+  /// Android TV: draw into a native surface that can show HDR.
+  bool _directOutput = false;
+  bool _audioChecked = false;
+  bool _hdrChecked = false;
+  Duration? _resumedFrom;
+
+  // Near the end of an episode on TV.
+  bool _endHandled = false;
+  bool _nextDismissed = false;
+  int _nextCountdown = 0;
+  Timer? _nextTimer;
+  _ExoPrompt _lastPrompt = _ExoPrompt.none;
   bool _slowStartNotice = false;
   String? _error;
   ExoErrorDiagnosis? _errorDiagnosis;
@@ -301,6 +359,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   List<SkipSegment> _skipSegments = const [];
   SkipSegment? _activeSkipSegment;
+  SkipSegment? _skippedSegment;
   bool _skipDismissed = false;
 
   // AI Sinhala V2, behind the kill switch orvix_ai_sub_engine_v2_v1
@@ -308,9 +367,20 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   // Sinhala are all on; while null the player is exactly as before.
   ExoAiSubtitleV2? _aiV2;
   int _aiV2Gen = 0;
+
+  /// Counts subtitle choices, so a slow download never undoes a later one.
+  int _subtitleAction = 0;
   // V2 attached once in this session, so the subtitle menu offers it again
   // after the user picked another track.
   bool _aiV2Offered = false;
+
+  /// The V2 kill switch, for offering AI Sinhala in the subtitle menu.
+  bool _aiV2Switch = false;
+
+  /// V2 is drawing the subtitles. Until it has a transcript the player's own
+  /// subtitles stay on screen.
+  bool _aiV2Owns = false;
+  String? _aiV2Status;
 
   bool get _tv => PlatformProfile.isAndroidTv;
   Duration get _seekStep => Duration(seconds: _seekStepSeconds);
@@ -357,6 +427,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       if (_started && (_value.playing || _value.playWhenReady)) {
         unawaited(_controller?.pause());
       }
+      if (_nextCountdown > 0) _dismissNextEpisode();
     }
   }
 
@@ -377,6 +448,9 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       final subtitleLanguage =
           await ExoPlayerPreferencesService.subtitleLanguage();
       final audioLanguage = await ExoPlayerPreferencesService.audioLanguage();
+      final directOutput =
+          _tv && await ExoPlayerPreferencesService.directOutput();
+      final aiV2Switch = await V2EnginePreferences().isV2EngineEnabled();
       if (!mounted) return;
       setState(() {
         _style = style;
@@ -387,6 +461,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         _subtitlesOff = !enabled;
         _savedSubtitleLanguage = subtitleLanguage;
         _savedAudioLanguage = audioLanguage;
+        _directOutput = directOutput;
+        _aiV2Switch = aiV2Switch;
       });
     } catch (_) {
       // Defaults stay in place; playback and subtitles still work.
@@ -409,6 +485,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     final start = resumeAt ?? await _resumePosition();
     if (!mounted || _closing) return;
     _attempts++;
+    if (!_started && start > Duration.zero) _resumedFrom = start;
     final controller = OrvixExoController(
       url: widget.url,
       headers: widget.httpHeaders ?? const <String, String>{},
@@ -416,6 +493,9 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       preferredTextLanguage: _savedSubtitleLanguage ?? _preferredLanguage,
       preferredAudioLanguage: _savedAudioLanguage ?? 'en',
       textDisabled: _subtitlesOff,
+      directOutput: _directOutput,
+      // A Watch Party keeps players in step, so it needs exact seeks.
+      fastSeek: _tv && WatchPartyService.instance.current == null,
       startPosition: start,
     );
     controller.onDiagnostic = (event) {
@@ -456,6 +536,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     if (_subtitlesOff || _external != null) {
       unawaited(controller.selectTextTrack(null));
     }
+    if (_speed != 1.0) unawaited(controller.setSpeed(_speed));
     if (_started) return;
     if (_localP2p) {
       _p2pStartup ??= LocalP2pStartupMonitor(
@@ -513,6 +594,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       _scheduleAutoSubtitle();
       // On TV the remote lands on Play/Pause; touch keeps the surface.
       _showControls(focusPlay: _tv);
+      final resumed = _resumedFrom;
+      if (resumed != null) _showNotice('Resuming from ${_format(resumed)}');
       // The screen replaces its controller when it retries a stream, so the
       // adapter looks it up each time.
       _watchParty ??= WatchPartyService.instance.attachPlayer(
@@ -521,6 +604,10 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         episode: widget.episode,
       );
     }
+
+    if (_recovering != null && value.started) _recovering = null;
+    if (value.started && value.playing) _recovery.playing();
+    if (value.tracks.isNotEmpty) _onTracks(controller, value);
 
     if (_started && value.buffering) {
       if (!_bufferingFor.isRunning) {
@@ -545,6 +632,228 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       _sinceState.reset();
     }
     setState(() => _value = value);
+    _onEndedChanged(value.state == OrvixExoState.ended);
+    if (!_nextEpisodeDue) _nextDismissed = false;
+    _syncPrompt();
+  }
+
+  /// Once per stream: put the user's tracks back after a reopen, and say
+  /// what this device cannot do instead of staying silent.
+  void _onTracks(OrvixExoController controller, OrvixExoValue value) {
+    if (_restoreTracks) {
+      _restoreTracks = false;
+      OrvixExoTrack? same(OrvixExoTrack? wanted) => wanted == null
+          ? null
+          : value.tracks
+              .where((t) =>
+                  t.type == wanted.type &&
+                  t.group == wanted.group &&
+                  t.track == wanted.track &&
+                  t.mimeType == wanted.mimeType)
+              .firstOrNull;
+      final audio = same(_chosenAudio);
+      if (audio != null) unawaited(controller.selectAudioTrack(audio));
+      final text = same(_chosenText);
+      if (text != null && !_subtitlesOff && _external == null) {
+        unawaited(controller.selectTextTrack(text));
+      }
+    }
+    if (!_started) return;
+    if (!_audioChecked) {
+      _audioChecked = true;
+      final audio = value.audioTracks;
+      if (audio.isNotEmpty && audio.every((t) => !t.supported)) {
+        _log.add('audioUnsupported', {'mime': audio.first.mimeType});
+        _showNotice(
+          'No sound: this device cannot play '
+          '${audio.first.codecName ?? 'this audio format'}. '
+          'Switch to MPV to hear it.',
+          lasting: const Duration(seconds: 10),
+        );
+        return;
+      }
+    }
+    if (_tv && !_hdrChecked && !_directOutput) {
+      final hdr = _selectedVideo(value)?.hdr;
+      if (hdr != null) {
+        _hdrChecked = true;
+        unawaited(_offerDirectOutput(hdr));
+      }
+    }
+  }
+
+  static OrvixExoTrack? _selectedVideo(OrvixExoValue value) =>
+      value.videoTracks.where((t) => t.selected).firstOrNull;
+
+  /// Tells the user once, on their first HDR film, where HDR output is.
+  Future<void> _offerDirectOutput(String hdr) async {
+    try {
+      if (await ExoPlayerPreferencesService.hdrHintShown()) return;
+      await ExoPlayerPreferencesService.setHdrHintShown();
+    } catch (_) {
+      return;
+    }
+    if (!mounted || _closing) return;
+    _showNotice(
+      '$hdr film: for real HDR, set Video output to Direct in Player settings',
+      lasting: const Duration(seconds: 10),
+    );
+  }
+
+  /// Opens the same stream again at the last position and keeps everything
+  /// the user set: paused or playing, speed, audio, subtitles and timing.
+  Future<void> _reopen({
+    required String message,
+    Duration wait = Duration.zero,
+  }) async {
+    if (_reopening) return;
+    _reopening = true;
+    final old = _controller;
+    final paused = !_value.playWhenReady;
+    final at = _value.state == OrvixExoState.ended
+        ? _value.position
+        : _lastPosition;
+    _controller = null;
+    _scrubTimer?.cancel();
+    _scrubTarget = null;
+    setState(() {
+      _recovering = message;
+      _value = OrvixExoValue(
+        state: OrvixExoState.buffering,
+        position: at,
+        duration: _value.duration,
+        playWhenReady: !paused,
+        speed: _speed,
+        tracks: _value.tracks,
+      );
+    });
+    try {
+      if (old != null) {
+        old.removeListener(_onValue);
+        await old.close();
+      }
+      if (wait > Duration.zero) await Future<void>.delayed(wait);
+      if (!mounted || _closing) return;
+      _restoreTracks = true;
+      await _open(resumeAt: at);
+      if (paused) await _controller?.pause();
+    } finally {
+      _reopening = false;
+    }
+  }
+
+  // ------------------------------------------------------------ next episode
+
+  bool get _nextEpisodeDue {
+    if (!_tv || widget.nextEpisodeLabel == null || !_started) return false;
+    final value = _value;
+    if (value.state == OrvixExoState.ended) return true;
+    final duration = value.duration;
+    if (duration < const Duration(minutes: 5)) return false;
+    if (duration - value.position <= AndroidExoPlayerScreen.nextEpisodeLead) {
+      return true;
+    }
+    // Closing credits that run to the end of the file.
+    final segment = _activeSkipSegment;
+    return segment?.type == SkipSegmentType.outro &&
+        duration - segment!.end <= const Duration(minutes: 2);
+  }
+
+  void _onEndedChanged(bool ended) {
+    if (ended == _endHandled) return;
+    _endHandled = ended;
+    if (!ended) {
+      _cancelNextCountdown();
+      return;
+    }
+    _log.add('ended');
+    unawaited(_persistProgress());
+    if (_tv &&
+        widget.nextEpisodeLabel != null &&
+        !_nextDismissed &&
+        _panel == _ExoPanel.none) {
+      _hideTimer?.cancel();
+      setState(() => _nextCountdown = AndroidExoPlayerScreen.nextEpisodeCountdown);
+      _nextTimer?.cancel();
+      _nextTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted || _closing) {
+          timer.cancel();
+          return;
+        }
+        if (_nextCountdown <= 1) {
+          timer.cancel();
+          unawaited(_close(playNext: true));
+        } else {
+          setState(() => _nextCountdown--);
+        }
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _nextCountdown > 0) _promptFocus.requestFocus();
+      });
+    } else {
+      _showControls(focusPlay: _tv && _panel == _ExoPanel.none);
+    }
+  }
+
+  void _cancelNextCountdown() {
+    _nextTimer?.cancel();
+    _nextTimer = null;
+    if (_nextCountdown != 0 && mounted) setState(() => _nextCountdown = 0);
+  }
+
+  void _dismissNextEpisode() {
+    _cancelNextCountdown();
+    setState(() => _nextDismissed = true);
+    if (_value.state == OrvixExoState.ended) {
+      _showControls(focusPlay: _tv);
+    } else {
+      _focusIdle();
+    }
+    _syncPrompt();
+  }
+
+  _ExoPrompt get _prompt {
+    if (!_started || _error != null || _panel != _ExoPanel.none) {
+      return _ExoPrompt.none;
+    }
+    if (_nextEpisodeDue && !_nextDismissed) return _ExoPrompt.nextEpisode;
+    if (_activeSkipSegment != null && !_skipDismissed) {
+      return _ExoPrompt.skipSegment;
+    }
+    return _ExoPrompt.none;
+  }
+
+  /// On TV a prompt that appears while the controls are hidden takes the
+  /// remote, so one press of OK skips or plays the next episode. It never
+  /// takes focus away from the controls.
+  void _syncPrompt() {
+    final prompt = _prompt;
+    if (prompt == _lastPrompt) return;
+    final hadFocus = _promptFocus.hasFocus;
+    _lastPrompt = prompt;
+    if (!_tv || _panel != _ExoPanel.none || _error != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _panel != _ExoPanel.none || _error != null) return;
+      if (prompt != _ExoPrompt.none) {
+        if (!_controlsVisible) _promptFocus.requestFocus();
+      } else if (hadFocus) {
+        (_controlsVisible ? _playFocus : _surfaceFocus).requestFocus();
+      }
+    });
+  }
+
+  /// Focus while the controls are hidden: the prompt if there is one, else
+  /// the picture.
+  void _focusIdle() {
+    if (_tv && _prompt != _ExoPrompt.none) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_controlsVisible && _prompt != _ExoPrompt.none) {
+          _promptFocus.requestFocus();
+        }
+      });
+      return;
+    }
+    _surfaceFocus.requestFocus();
   }
 
   Future<void> _handleError(
@@ -570,7 +879,21 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         ? value.errorMessage!
         : 'ExoPlayer reported a playback error.';
     if (!_localP2p) {
-      await _fail(diagnosis.message, diagnosis: diagnosis);
+      // The film was playing: a dropped connection or a decoder the TV took
+      // away is worth reopening. A stream that never started is not.
+      final wait = _started
+          ? _recovery.next(diagnosis, httpStatus: error.httpStatus)
+          : null;
+      if (wait == null) {
+        await _fail(diagnosis.message, diagnosis: diagnosis);
+        return;
+      }
+      _log.add('recover', {
+        'category': diagnosis.category.name,
+        'count': _recovery.attempts,
+        'atS': _lastPosition.inSeconds,
+      });
+      await _reopen(message: 'Reconnecting…', wait: wait);
       return;
     }
     // Local torrent: errors a slow swarm causes reopen the same stream at the
@@ -633,6 +956,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     setState(() {
       _error = message;
       _errorDiagnosis = diagnosis;
+      _recovering = null;
       _slowStartNotice = false;
       _panel = _ExoPanel.none;
     });
@@ -661,6 +985,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     _log.add('retry', {'byUser': true});
     _p2pStartup = null;
     _slowTimer = null;
+    _recovery.reset();
+    _restoreTracks = true;
     setState(() {
       _error = null;
       _errorDiagnosis = null;
@@ -680,7 +1006,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
           IntroDbService.imdbIdFrom(widget.episode?.id ?? '');
       if (imdb == null) return;
       final episode = widget.episode;
-      final segments = await IntroDbService().segments(
+      final segments = await AndroidExoPlayerScreen.debugSkipSegments(
         imdbId: imdb,
         season: episode?.season,
         episode: episode?.episode,
@@ -692,8 +1018,12 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   void _updateSkipSegment(Duration position) {
     if (_skipSegments.isEmpty) return;
+    // A skip may land just before the end of the segment (see fastSeek).
+    bool justSkipped(SkipSegment segment) =>
+        identical(segment, _skippedSegment) &&
+        segment.end - position < const Duration(seconds: 5);
     final current = _skipSegments.cast<SkipSegment?>().firstWhere(
-          (segment) => segment!.contains(position),
+          (segment) => segment!.contains(position) && !justSkipped(segment),
           orElse: () => null,
         );
     if (identical(current, _activeSkipSegment)) return;
@@ -712,10 +1042,13 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     await _controller?.seekTo(target);
     if (!mounted) return;
     setState(() {
+      _skippedSegment = segment;
       _activeSkipSegment = null;
       _skipDismissed = true;
     });
-    _showControls();
+    // On TV the film simply carries on after a skip.
+    if (!_tv) _showControls();
+    _syncPrompt();
   }
 
   // ---------------------------------------------------------------- subtitles
@@ -733,7 +1066,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   /// subtitles off keeps them off.
   Future<void> _autoSelectSubtitle() async {
     if (!mounted || _closing || _userChoseSubtitle || _subtitlesOff) return;
-    if (_external != null || _aiV2 != null) return;
+    if (_external != null || _aiV2Owns) return;
     final text = _value.textTracks;
     if (text.any((track) => track.selected)) return;
     final wanted = OnlineSubtitleService.normalizeLanguage(
@@ -757,7 +1090,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         return;
       }
       final match = results.where((r) => r.language == wanted).toList();
-      if (match.isEmpty) return;
+      if (match.isEmpty || _aiV2Owns) return;
       await _loadOnline(match.first, userChoice: false);
     } catch (_) {
       // Automatic subtitles are best effort; the panel still offers them.
@@ -796,6 +1129,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       _userChoseSubtitle = true;
       _rememberSubtitleChoice(enabled: true, language: track.language);
     }
+    _chosenText = track;
     setState(() {
       _external = null;
       _subtitlesOff = false;
@@ -906,12 +1240,15 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   /// Creates AI Sinhala V2 over this player when the kill switch and AI
   /// Sinhala are both on (see [ExoAiSubtitleV2.attachIfEnabled]).
-  Future<void> _attachAiV2IfEnabled() async {
-    if (!widget.allowAiSinhalaV2 || _closing || _aiV2 != null) return;
+  /// [asked]: the user chose AI Sinhala in the subtitle menu.
+  Future<void> _attachAiV2IfEnabled({bool asked = false}) async {
+    if (!widget.allowAiSinhalaV2 && !asked) return;
+    if (_closing || _aiV2 != null) return;
     final gen = ++_aiV2Gen;
     final v2 = await ExoAiSubtitleV2.attachIfEnabled(
       player: _controller,
-      aiSinhalaEnabled: AiSinhalaPreferencesService.isEnabled,
+      aiSinhalaEnabled:
+          asked ? () async => true : AiSinhalaPreferencesService.isEnabled,
       title: widget.title,
       item: widget.item,
       episode: widget.episode,
@@ -936,35 +1273,151 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     v2.bindPlayer(_controller);
     v2.setOffset(_subtitleOffset);
     _log.add('aiV2', {'state': 'attached'});
+    v2.controller.addListener(_onAiV2Changed);
     setState(() {
       _aiV2 = v2;
       _aiV2Offered = true;
     });
+    _onAiV2Changed();
+  }
+
+  /// Hands the subtitles over once V2 has a transcript, and back if it
+  /// loses it, so there is always exactly one set of subtitles.
+  void _onAiV2Changed() {
+    final v2 = _aiV2;
+    if (v2 == null || !mounted || _closing) return;
+    final owns = v2.controller.ownsSubtitles;
+    final status = aiSubtitleHudText(v2.controller.snapshot);
+    if (owns == _aiV2Owns &&
+        (status == _aiV2Status || _panel != _ExoPanel.subtitles)) {
+      return;
+    }
+    void apply() {
+      _aiV2Owns = owns;
+      _aiV2Status = status;
+    }
+
+    // The controller may report from inside a build.
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      apply();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_closing) setState(() {});
+      });
+    } else {
+      setState(apply);
+    }
   }
 
   /// Removes AI Sinhala V2; the player's own subtitles show again.
   void _detachAiV2() {
     _aiV2Gen++;
+    _subtitleAction++;
     final v2 = _aiV2;
     if (v2 == null) return;
+    v2.controller.removeListener(_onAiV2Changed);
     _aiV2 = null;
+    _aiV2Owns = false;
+    _aiV2Status = null;
     if (mounted && !_closing) setState(() {});
     unawaited(v2.dispose());
   }
 
-  /// The subtitle menu's "AI Sinhala" choice, after another track was
-  /// picked in this session.
+  /// V2 stopped for a reason a new start can fix (a key was added, the
+  /// connection is back, a transcript appeared).
+  bool get _aiV2CanRetry {
+    final snapshot = _aiV2?.controller.snapshot;
+    return snapshot != null &&
+        (snapshot.phase == AiSubtitleSessionPhase.degraded ||
+            snapshot.acquisitionExhausted);
+  }
+
+  /// The subtitle menu's "AI Sinhala" choice. It also turns AI Sinhala on
+  /// for the next films, as picking a subtitle language does.
   Future<void> _selectAiV2() async {
+    final retry = _aiV2CanRetry;
     _closePanel();
-    if (_aiV2 != null) return;
+    if (_aiV2 != null && !retry) return;
+    _detachAiV2();
+    await _startAiV2(remember: true);
+    if (!mounted || _closing) return;
+    _showNotice(_aiV2 != null
+        ? 'AI Sinhala is starting. Subtitles change when it is ready.'
+        : 'AI Sinhala could not start.');
+  }
+
+  /// [remember]: AI Sinhala also stays on for the next films.
+  Future<void> _startAiV2({bool remember = false}) async {
     _userChoseSubtitle = true;
     setState(() {
       _external = null;
       _subtitlesOff = false;
     });
     _syncExternalSubtitleTimer();
-    await _attachAiV2IfEnabled();
-    if (mounted && _aiV2 != null) _showNotice('Subtitles: AI Sinhala');
+    if (remember) {
+      _rememberSubtitleChoice(enabled: true);
+      try {
+        await AiSinhalaPreferencesService.setEnabled(true);
+      } catch (_) {}
+    }
+    await _attachAiV2IfEnabled(asked: true);
+    if (!mounted || _closing) return;
+    // The film's own subtitles bridge the wait.
+    if (!_aiV2Owns && !_value.textTracks.any((track) => track.selected)) {
+      final text = _value.textTracks
+          .where((t) => t.supported && !t.isBitmapSubtitle)
+          .toList();
+      final bridge = text
+              .where((t) =>
+                  OnlineSubtitleService.normalizeLanguage(t.language ?? '') ==
+                  'eng')
+              .firstOrNull ??
+          text.firstOrNull;
+      if (bridge != null) {
+        unawaited(_controller?.selectTextTrack(bridge));
+      }
+    }
+  }
+
+  /// Translates an online English subtitle the user picked, for films whose
+  /// own subtitles are missing, pictures, or out of step.
+  Future<void> _translateOnline(OnlineSubtitleResult result) async {
+    if (_loadingSubtitle) return;
+    final action = _subtitleAction;
+    setState(() => _loadingSubtitle = true);
+    try {
+      final text = await AndroidExoPlayerScreen.debugDownloadSubtitle(result);
+      // Another subtitle, or none, was chosen while this one downloaded.
+      if (!mounted || _closing || action != _subtitleAction) return;
+      final alreadyRunning = _aiV2 != null;
+      if (!alreadyRunning) await _startAiV2();
+      final v2 = _aiV2;
+      if (!mounted || _closing) return;
+      if (v2 == null) {
+        _showNotice('AI Sinhala could not start.');
+        return;
+      }
+      final started = await v2.controller.useChosenTranscript(
+        utf8.encode(text),
+        locator: result.id,
+        label: result.label,
+      );
+      if (!mounted || _closing || !identical(v2, _aiV2)) return;
+      if (!started) {
+        if (!alreadyRunning) _detachAiV2();
+        _showNotice('That subtitle has no text to translate. Try another one.');
+        return;
+      }
+      _userChoseSubtitle = true;
+      _showNotice('Translating this subtitle to Sinhala');
+      _closePanel();
+    } catch (_) {
+      if (mounted) {
+        _showNotice('Could not download that subtitle. Try another one.');
+      }
+    } finally {
+      if (mounted) setState(() => _loadingSubtitle = false);
+    }
   }
 
   Future<void> _updateStyle(ExoSubtitleStyle next) async {
@@ -1020,10 +1473,13 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   // ------------------------------------------------------------------ actions
 
-  void _showNotice(String message) {
+  void _showNotice(
+    String message, {
+    Duration lasting = const Duration(seconds: 3),
+  }) {
     _noticeTimer?.cancel();
     setState(() => _notice = message);
-    _noticeTimer = Timer(const Duration(seconds: 3), () {
+    _noticeTimer = Timer(lasting, () {
       if (mounted) setState(() => _notice = null);
     });
   }
@@ -1046,20 +1502,25 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       if (!mounted || _error != null || _panel != _ExoPanel.none) return;
       if (!(_value.playing)) return;
       setState(() => _controlsVisible = false);
-      _surfaceFocus.requestFocus();
+      _focusIdle();
     });
   }
 
   void _hideControls() {
     _hideTimer?.cancel();
     setState(() => _controlsVisible = false);
-    _surfaceFocus.requestFocus();
+    _focusIdle();
   }
 
   Future<void> _togglePlay() async {
     final controller = _controller;
     if (controller == null) return;
-    if (_value.playing || _value.playWhenReady) {
+    if (_value.state == OrvixExoState.ended) {
+      // Play after the end starts the film again.
+      _cancelNextCountdown();
+      await controller.seekTo(Duration.zero);
+      await controller.play();
+    } else if (_value.playing || _value.playWhenReady) {
       await controller.pause();
     } else {
       await controller.play();
@@ -1115,6 +1576,10 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   void _openPanel(_ExoPanel panel, {FocusNode? opener}) {
     _hideTimer?.cancel();
+    if (_nextCountdown > 0) {
+      _nextDismissed = true;
+      _cancelNextCountdown();
+    }
     if (_panel == _ExoPanel.none) {
       _panelOpener = opener ?? FocusManager.instance.primaryFocus;
     }
@@ -1205,6 +1670,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   }
 
   Future<void> _selectAudio(OrvixExoTrack? track) async {
+    _chosenAudio = track;
     await _controller?.selectAudioTrack(track);
     _savedAudioLanguage = track?.language;
     try {
@@ -1214,6 +1680,30 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     if (mounted) {
       _showNotice(track == null ? 'Audio: Automatic' : 'Audio: ${track.displayName}');
     }
+  }
+
+  Future<void> _setSpeed(double speed) async {
+    _speed = speed;
+    await _controller?.setSpeed(speed);
+  }
+
+  /// Switches between the Flutter texture and a native surface. The film
+  /// reopens at the same position; the menu stays open.
+  Future<void> _toggleDirectOutput() async {
+    if (_reopening || !_started) return;
+    setState(() => _directOutput = !_directOutput);
+    _log.add('output', {'direct': _directOutput});
+    try {
+      await ExoPlayerPreferencesService.setDirectOutput(_directOutput);
+    } catch (_) {}
+    if (!mounted || _closing) return;
+    await _reopen(message: 'Switching video output…');
+  }
+
+  Future<void> _startOver() async {
+    _closePanel();
+    await _controller?.seekTo(Duration.zero);
+    if (mounted) _showNotice('Playing from the beginning');
   }
 
   Future<void> _copyReport() async {
@@ -1234,6 +1724,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   void _onBack() {
     if (_panel == _ExoPanel.onlineSubtitles ||
+        _panel == _ExoPanel.translateOnline ||
         _panel == _ExoPanel.subtitleStyle) {
       _switchPanel(_ExoPanel.subtitles);
       return;
@@ -1251,9 +1742,29 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       _closePanel();
       return;
     }
-    if (_tv && _controlsVisible && _started && _error == null) {
-      _hideControls();
-      return;
+    if (_tv && _started && _error == null) {
+      // Back answers what is on screen first: the countdown, the controls,
+      // a prompt. Only then does it leave the film.
+      if (_nextCountdown > 0) {
+        _dismissNextEpisode();
+        return;
+      }
+      if (_controlsVisible && _value.state != OrvixExoState.ended) {
+        _hideControls();
+        return;
+      }
+      switch (_controlsVisible ? _ExoPrompt.none : _prompt) {
+        case _ExoPrompt.nextEpisode:
+          _dismissNextEpisode();
+          return;
+        case _ExoPrompt.skipSegment:
+          setState(() => _skipDismissed = true);
+          _syncPrompt();
+          _surfaceFocus.requestFocus();
+          return;
+        case _ExoPrompt.none:
+          break;
+      }
     }
     unawaited(_close(failed: _error != null, error: _error));
   }
@@ -1283,8 +1794,12 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       }
       if (key == LogicalKeyboardKey.mediaPlay) {
         if (event is KeyDownEvent) {
-          unawaited(_controller?.play());
-          _showControls();
+          if (_value.state == OrvixExoState.ended) {
+            unawaited(_togglePlay());
+          } else {
+            unawaited(_controller?.play());
+            _showControls();
+          }
         }
         return KeyEventResult.handled;
       }
@@ -1307,6 +1822,12 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         }
         return KeyEventResult.handled;
       }
+      if (_tv && _started && _onTvShortcut(event)) {
+        return KeyEventResult.handled;
+      }
+    }
+    if (_promptFocus.hasPrimaryFocus && !_controlsVisible) {
+      return _onPromptKey(event);
     }
     // A real control owns focus: let Flutter's focus traversal and
     // ActivateAction handle DPAD and OK.
@@ -1334,6 +1855,48 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  /// OK belongs to the prompt itself. Every other key acts on the film, as
+  /// if the prompt were not there.
+  KeyEventResult _onPromptKey(KeyEvent event) {
+    final key = event.logicalKey;
+    final sideways = key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight;
+    final upDown =
+        key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown;
+    if (!sideways && !upDown) return KeyEventResult.ignored;
+    if (_value.state == OrvixExoState.ended) {
+      if (event is KeyDownEvent) _dismissNextEpisode();
+    } else if (sideways) {
+      _surfaceFocus.requestFocus();
+      return _seekKey(event, forward: key == LogicalKeyboardKey.arrowRight);
+    } else {
+      _showControls(focusPlay: true);
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// Dedicated keys some TV remotes have. Returns whether [event] was one.
+  bool _onTvShortcut(KeyEvent event) {
+    final key = event.logicalKey;
+    final VoidCallback action;
+    if (key == LogicalKeyboardKey.closedCaptionToggle) {
+      action = () => _openPanel(_ExoPanel.subtitles, opener: _subtitlesFocus);
+    } else if (key == LogicalKeyboardKey.mediaAudioTrack) {
+      action = () => _openPanel(_ExoPanel.audio, opener: _audioFocus);
+    } else if (key == LogicalKeyboardKey.info) {
+      action = () => _openPanel(_ExoPanel.info, opener: _settingsFocus);
+    } else if (key == LogicalKeyboardKey.mediaTrackNext &&
+        widget.nextEpisodeLabel != null) {
+      action = () => unawaited(_close(playNext: true));
+    } else if (key == LogicalKeyboardKey.mediaStop) {
+      action = () => unawaited(_close());
+    } else {
+      return false;
+    }
+    if (event is KeyDownEvent) action();
+    return true;
   }
 
   KeyEventResult _onTimelineKey(FocusNode node, KeyEvent event) {
@@ -1399,6 +1962,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     _externalSubtitleTimer?.cancel();
     _attemptTimer?.cancel();
     _scrubTimer?.cancel();
+    _nextTimer?.cancel();
     _p2pStartup?.stop();
     _log.add('close', {
       'started': _started,
@@ -1460,6 +2024,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     _externalSubtitleTimer?.cancel();
     _attemptTimer?.cancel();
     _scrubTimer?.cancel();
+    _nextTimer?.cancel();
     _p2pStartup?.stop();
     final controller = _controller;
     _controller = null;
@@ -1482,6 +2047,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       _switchFocus,
       _panelFocus,
       _errorFocus,
+      _promptFocus,
       _panelScope,
     ]) {
       node.dispose();
@@ -1542,7 +2108,11 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   Widget build(BuildContext context) {
     final value = _value;
     final showLoading = !_started && _error == null;
-    final buffering = _started && value.buffering && _error == null;
+    final recovering = _recovering;
+    final buffering = _started &&
+        (value.buffering || recovering != null) &&
+        _error == null;
+    final prompt = _prompt;
     final slowBuffer = buffering &&
         _bufferingFor.elapsed >= AndroidExoPlayerScreen.slowBufferNoticeAfter;
     return PopScope(
@@ -1579,20 +2149,12 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
               children: [
                 const ColoredBox(color: Colors.black),
                 if (value.textureId != null) _video(value),
-                // With AI Sinhala V2 on, its layer replaces the player's own
-                // subtitles so English and Sinhala never overlap; dual
+                // Never two sets of subtitles: once AI Sinhala V2 has a
+                // transcript its layer replaces the player's own. Until then
+                // that layer only shows its small status chip. Dual
                 // subtitles are drawn by the V2 layer itself.
-                if (_aiV2 == null)
-                  _subtitleLayer(value)
-                else if (_error == null)
-                  _aiV2!.buildLayer(
-                    bottomPadding: _style.bottomOffset +
-                        (_controlsVisible && _started &&
-                                _panel == _ExoPanel.none
-                            ? (_tv ? 210.0 : 132.0)
-                            : 0.0),
-                    fontSize: _style.fontSize * (_tv ? 1.0 : .82),
-                  ),
+                if (!_aiV2Owns) _subtitleLayer(value),
+                if (_aiV2 != null && _error == null) _aiV2Layer(),
                 if (showLoading)
                   PlayerLoadingOverlay(
                     item: widget.item,
@@ -1604,13 +2166,22 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                 // rebuffer never flashes a spinner over the picture.
                 if (buffering &&
                     _tv &&
-                    _bufferingFor.elapsed >= const Duration(milliseconds: 400))
+                    (recovering != null ||
+                        _bufferingFor.elapsed >=
+                            const Duration(milliseconds: 400)))
                   _TvBufferingIndicator(
-                    status: exoBufferingStatus(
-                      localP2p: _localP2p,
-                      bufferingFor: _bufferingFor.elapsed,
-                      bytesSinceStart: value.bytesLoaded - _bufferStartBytes,
-                    ),
+                    status: recovering != null
+                        ? ExoBufferingStatus(
+                            ExoBufferPhase.slowSource,
+                            title: recovering,
+                            detail: 'The film continues where it stopped.',
+                          )
+                        : exoBufferingStatus(
+                            localP2p: _localP2p,
+                            bufferingFor: _bufferingFor.elapsed,
+                            bytesSinceStart:
+                                value.bytesLoaded - _bufferStartBytes,
+                          ),
                     lifted: _controlsVisible,
                   )
                 else if (buffering && !_tv)
@@ -1626,10 +2197,12 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                             strokeWidth: 3,
                           ),
                         ),
-                        if (slowBuffer) ...[
+                        if (slowBuffer || recovering != null) ...[
                           const SizedBox(height: 12),
                           _NoticeChip(
-                            text: _localP2p
+                            text: recovering != null
+                                ? recovering
+                                : _localP2p
                                 ? 'Waiting for peers…'
                                 : 'Buffering…',
                           ),
@@ -1643,11 +2216,12 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                     child: _tv ? _tvControls(value) : _controls(value),
                   ),
                 if (showLoading) _loadingBackButton(),
-                if (_activeSkipSegment != null && !_skipDismissed &&
-                    _error == null && _panel == _ExoPanel.none)
+                if (_tv && prompt != _ExoPrompt.none)
+                  _tvPrompt(prompt)
+                else if (prompt == _ExoPrompt.skipSegment)
                   Positioned(
-                    left: _tv ? 56 : 28,
-                    bottom: _controlsVisible ? (_tv ? 236 : 150) : 40,
+                    left: 28,
+                    bottom: _controlsVisible ? 150 : 40,
                     child: _ExoButton(
                       icon: Icons.skip_next_rounded,
                       label: _activeSkipSegment!.label,
@@ -1686,12 +2260,107 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       if (!_controlsVisible && mounted) {
         setState(() => _controlsVisible = true);
       }
+      // A remote always has something focused: resting on a button must not
+      // keep the controls over the film. Every move starts the wait again.
+      if (_tv) _scheduleHide();
     } else {
       _scheduleHide();
     }
   }
 
+  /// Width of the side menu; subtitles move out from under it on TV, so
+  /// size, style and timing changes are visible while they are made.
+  double _panelWidth(Size screen) => screen.width < 640
+      ? screen.width
+      : math.min(_tv ? 500.0 : 440.0, screen.width * (_tv ? .4 : .42));
+
+  double get _subtitleRightInset => _tv && _panel != _ExoPanel.none
+      ? _panelWidth(MediaQuery.sizeOf(context))
+      : 0;
+
+  double get _subtitleLift =>
+      _controlsVisible && _started && _panel == _ExoPanel.none
+          ? (_tv ? 210.0 : 132.0)
+          : 0.0;
+
+  /// AI Sinhala V2 in the user's own subtitle style.
+  Widget _aiV2Layer() => Positioned.fill(
+        right: _subtitleRightInset,
+        child: _aiV2!.buildLayer(
+          bottomPadding: _style.bottomOffset + _subtitleLift,
+          topPadding: _style.bottomOffset + (_tv ? 24 : 12),
+          horizontalPadding: _tv ? 64 : 24,
+          alignment: switch (_style.alignment) {
+            SubtitleAlignment.left => Alignment.centerLeft,
+            SubtitleAlignment.center => Alignment.center,
+            SubtitleAlignment.right => Alignment.centerRight,
+          },
+          textBuilder: (context, text, scale) => ExoSubtitleText(
+            text: text,
+            style: _style,
+            scale: (_tv ? 1.0 : .82) * scale,
+          ),
+          // On TV the status sits below the clock while controls show.
+          hudPadding: _tv
+              ? EdgeInsets.only(
+                  top: _controlsVisible && _panel == _ExoPanel.none ? 96 : 28,
+                  right: 48,
+                )
+              : const EdgeInsets.only(top: 16, right: 16),
+          hudFontSize: _tv ? 15 : 12,
+        ),
+      );
+
+  Widget _tvPrompt(_ExoPrompt prompt) {
+    final next = prompt == _ExoPrompt.nextEpisode;
+    return Positioned(
+      right: 48,
+      bottom: _controlsVisible ? 236 : 48,
+      child: _TvPrompt(
+        focusNode: _promptFocus,
+        icon: Icons.skip_next_rounded,
+        label: !next
+            ? _activeSkipSegment!.label
+            : _nextCountdown > 0
+                ? 'Next episode in $_nextCountdown'
+                : 'Next episode',
+        detail: next ? widget.nextEpisodeLabel : null,
+        progress: _nextCountdown > 0
+            ? 1 - _nextCountdown / AndroidExoPlayerScreen.nextEpisodeCountdown
+            : null,
+        onPressed: next
+            ? () => unawaited(_close(playNext: true))
+            : () => unawaited(_skipActiveSegment()),
+      ),
+    );
+  }
+
   Widget _video(OrvixExoValue value) {
+    final playerId = value.playerId;
+    if (value.directOutput && playerId != null) {
+      // The native surface is sized to the picture itself: it cannot be
+      // scaled or rotated by Flutter the way a texture is.
+      return LayoutBuilder(
+        builder: (context, constraints) => ClipRect(
+          child: Stack(
+            children: [
+              Positioned.fromRect(
+                rect: exoVideoRect(
+                  constraints.biggest,
+                  _videoAspect,
+                  _aspect,
+                  zoom: _zoom,
+                ),
+                child: ExoDirectSurface(
+                  key: ValueKey<int>(playerId),
+                  playerId: playerId,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     Widget texture = Texture(textureId: value.textureId!);
     final quarterTurns = (value.rotation ~/ 90) % 4;
     if (quarterTurns != 0) {
@@ -1732,9 +2401,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         ? const <OrvixExoBitmapCue>[]
         : value.bitmapCues;
     if (lines.isEmpty && bitmaps.isEmpty) return const SizedBox.shrink();
-    final lift = _controlsVisible && _started && _panel == _ExoPanel.none
-        ? (_tv ? 210.0 : 132.0)
-        : 0.0;
+    final lift = _subtitleLift;
     final atTop = _external == null && value.cuesAtTop;
     final alignment = switch (_style.alignment) {
       SubtitleAlignment.left => Alignment.centerLeft,
@@ -1771,7 +2438,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                 if (lines.isNotEmpty)
                   Positioned(
                     left: side,
-                    right: side,
+                    right: side + _subtitleRightInset,
                     top: atTop ? _style.bottomOffset + (_tv ? 24 : 12) : null,
                     bottom: atTop ? null : _style.bottomOffset + lift,
                     child: Align(
@@ -2083,7 +2750,9 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
             .toDouble();
     final remaining = duration > position ? duration - position : Duration.zero;
     final step = _seekStepSeconds;
-    final playing = value.playing || value.playWhenReady;
+    final ended = value.state == OrvixExoState.ended;
+    final playing = !ended && (value.playing || value.playWhenReady);
+    final speed = value.speed <= 0 ? 1.0 : value.speed;
     const timeStyle = TextStyle(
       color: ExoPlayerColors.text,
       fontSize: 15,
@@ -2166,13 +2835,24 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _ExoTvButton(
-                  focusNode: _backFocus,
-                  kind: _ExoTvButtonKind.transport,
-                  icon: Icons.arrow_back_rounded,
-                  semanticLabel: 'Back',
-                  onPressed: () => unawaited(_close()),
-                  onFocusChange: _onControlFocus,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _ExoTvButton(
+                      focusNode: _backFocus,
+                      kind: _ExoTvButtonKind.transport,
+                      icon: Icons.arrow_back_rounded,
+                      semanticLabel: 'Back',
+                      onPressed: () => unawaited(_close()),
+                      onFocusChange: _onControlFocus,
+                    ),
+                    const Spacer(),
+                    _TvClock(
+                      remaining: duration > Duration.zero && !ended
+                          ? remaining * (1 / speed)
+                          : null,
+                    ),
+                  ],
                 ),
                 const Spacer(),
                 Text(
@@ -2181,25 +2861,17 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: ExoPlayerColors.text,
-                    fontSize: 22,
+                    fontSize: 26,
                     height: 1.2,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: -.2,
+                    letterSpacing: -.3,
                   ),
                 ),
-                if (widget.nextEpisodeLabel != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    'Next: ${widget.nextEpisodeLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: ExoPlayerColors.muted,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+                // The scrub time bubble needs this space.
+                Opacity(
+                  opacity: _scrubTarget == null ? 1 : .15,
+                  child: _tvMetadata(value),
+                ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -2217,6 +2889,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                         focusNode: _timelineFocus,
                         played: played,
                         buffered: buffered,
+                        bubble:
+                            _scrubTarget == null ? null : _format(position),
                         onKeyEvent: _onTimelineKey,
                         onFocusChange: _onControlFocus,
                         onSeekFraction: duration > Duration.zero
@@ -2262,10 +2936,16 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                       focusNode: _playFocus,
                       autofocus: true,
                       kind: _ExoTvButtonKind.primary,
-                      icon: playing
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      semanticLabel: playing ? 'Pause' : 'Play',
+                      icon: ended
+                          ? Icons.replay_rounded
+                          : playing
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                      semanticLabel: ended
+                          ? 'Play again'
+                          : playing
+                              ? 'Pause'
+                              : 'Play',
                       onPressed: () => unawaited(_togglePlay()),
                       onFocusChange: _onControlFocus,
                     ),
@@ -2328,6 +3008,42 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     );
   }
 
+  /// What the stream is, as the player reports it, then the episode and what
+  /// comes next.
+  Widget _tvMetadata(OrvixExoValue value) {
+    final badges = exoStreamBadges(value);
+    final episode = widget.episode?.title.trim() ?? '';
+    final line = <String>[
+      if (episode.isNotEmpty && !widget.title.contains(episode)) episode,
+      if (widget.nextEpisodeLabel != null) 'Next: ${widget.nextEpisodeLabel}',
+    ].join('  •  ');
+    if (badges.isEmpty && line.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 7),
+      child: Row(
+        children: [
+          for (final badge in badges) ...[
+            _TvBadge(badge),
+            const SizedBox(width: 6),
+          ],
+          if (badges.isNotEmpty && line.isNotEmpty) const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              line,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFFC3CBC4),
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   static IconData _seekIcon(int seconds, {required bool forward}) =>
       switch ((seconds, forward)) {
         (5, false) => Icons.replay_5_rounded,
@@ -2348,12 +3064,14 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   Widget _panelView() {
     final size = MediaQuery.sizeOf(context);
     final narrow = size.width < 640;
-    final width = narrow
-        ? size.width
-        : math.min(_tv ? 500.0 : 440.0, size.width * (_tv ? .4 : .42));
+    final width = _panelWidth(size);
     final (title, items) = switch (_panel) {
       _ExoPanel.subtitles => ('Subtitles', _subtitleItems()),
       _ExoPanel.onlineSubtitles => ('OpenSubtitles', _onlineItems()),
+      _ExoPanel.translateOnline => (
+          'Translate to Sinhala',
+          _onlineItems(translate: true),
+        ),
       _ExoPanel.subtitleStyle => ('Subtitle style', _styleItems()),
       _ExoPanel.audio => ('Audio', _audioItems()),
       _ExoPanel.speed => ('Playback speed', _speedItems()),
@@ -2431,7 +3149,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         behavior: HitTestBehavior.opaque,
         onTap: _onBack,
         child: ColoredBox(
-          color: Colors.black.withValues(alpha: .35),
+          // Lighter on TV, so subtitle changes can be judged on the film.
+          color: Colors.black.withValues(alpha: _tv ? .18 : .35),
           child: Align(
             alignment:
                 narrow ? Alignment.bottomCenter : Alignment.centerRight,
@@ -2465,8 +3184,41 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         ),
       );
 
-  List<Widget> _subtitleItems() {
+  bool _allSubtitleTracks = false;
+  static const _tvTrackLimit = 6;
+
+  /// Files can carry dozens of subtitle tracks. On TV the useful ones come
+  /// first and the rest wait behind one row, so timing and style stay a few
+  /// presses away.
+  List<OrvixExoTrack> _sortedTextTracks() {
     final tracks = _value.textTracks;
+    if (!_tv || tracks.length <= _tvTrackLimit) return tracks;
+    final wanted = OnlineSubtitleService.normalizeLanguage(
+      _savedSubtitleLanguage ?? _preferredLanguage,
+    );
+    int rank(OrvixExoTrack track) {
+      final language =
+          OnlineSubtitleService.normalizeLanguage(track.language ?? '');
+      if (track.selected) return 0;
+      if (!track.supported) return 5;
+      if (language == wanted) return 1;
+      if (language == 'sin') return 2;
+      if (language == 'eng') return 3;
+      return 4;
+    }
+
+    final sorted = [
+      for (var i = 0; i < tracks.length; i++) (rank(tracks[i]), i, tracks[i]),
+    ]..sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2 - b.$2);
+    return [for (final entry in sorted) entry.$3];
+  }
+
+  List<Widget> _subtitleItems() {
+    final allTracks = _sortedTextTracks();
+    final hidden = _tv && !_allSubtitleTracks
+        ? math.max(0, allTracks.length - _tvTrackLimit)
+        : 0;
+    final tracks = allTracks.take(allTracks.length - hidden).toList();
     final embeddedSelected =
         !_subtitlesOff && _external == null && _aiV2 == null;
     final imageSelected = embeddedSelected &&
@@ -2475,17 +3227,32 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       _PanelTile(
         focusNode: _panelFocus,
         title: 'Off',
-        selected: _subtitlesOff,
+        selected: _subtitlesOff && _aiV2 == null,
         onPressed: () => unawaited(_subtitlesOffNow()),
       ),
-      if (_aiV2Offered)
+      if (_aiV2Offered || _aiV2Switch) ...[
         _PanelTile(
           icon: Icons.translate_rounded,
           title: 'AI Sinhala',
-          subtitle: 'Translated live from English',
+          subtitle: _aiV2 == null
+              ? 'Translated live from English'
+              : [
+                  aiSubtitleHudText(_aiV2!.controller.snapshot) ?? 'On',
+                  if (_aiV2CanRetry) 'OK to try again',
+                ].join(' • '),
           selected: _aiV2 != null,
           onPressed: () => unawaited(_selectAiV2()),
         ),
+        _PanelTile(
+          icon: Icons.playlist_add_check_rounded,
+          title: 'AI Sinhala from another subtitle',
+          subtitle: widget.item == null
+              ? 'Needs title metadata'
+              : 'Choose the English subtitle to translate',
+          enabled: widget.item != null,
+          onPressed: () => _switchPanel(_ExoPanel.translateOnline),
+        ),
+      ],
       if (tracks.isNotEmpty) const _PanelHeader('In this video'),
       for (final track in tracks)
         _PanelTile(
@@ -2498,6 +3265,12 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
           selected: embeddedSelected && track.selected,
           enabled: track.supported,
           onPressed: () => unawaited(_selectEmbedded(track)),
+        ),
+      if (hidden > 0)
+        _PanelTile(
+          icon: Icons.expand_more_rounded,
+          title: 'Show $hidden more',
+          onPressed: () => setState(() => _allSubtitleTracks = true),
         ),
       if (_external != null) ...[
         const _PanelHeader('Loaded'),
@@ -2747,8 +3520,14 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     ];
   }
 
-  List<Widget> _onlineItems() {
+  /// OpenSubtitles results. With [translate], English ones for AI Sinhala.
+  List<Widget> _onlineItems({bool translate = false}) {
     return [
+      if (translate)
+        const _PanelNote(
+          'Pick the English subtitle that matches your release. Orvix '
+          'translates it while you watch.',
+        ),
       FutureBuilder<List<OnlineSubtitleResult>>(
         future: _searchOnline(),
         builder: (context, snapshot) {
@@ -2760,7 +3539,13 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
               ),
             );
           }
-          final results = [...?snapshot.data];
+          final results = [
+            for (final result in snapshot.data ?? const <OnlineSubtitleResult>[])
+              if (!translate ||
+                  OnlineSubtitleService.normalizeLanguage(result.language) ==
+                      'eng')
+                result,
+          ];
           final preferred =
               OnlineSubtitleService.normalizeLanguage(_preferredLanguage);
           results.sort((a, b) {
@@ -2773,7 +3558,9 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
           if (results.isEmpty) {
             return _PanelTile(
               focusNode: _panelFocus,
-              title: 'No online subtitles found',
+              title: translate
+                  ? 'No English subtitles found'
+                  : 'No online subtitles found',
               subtitle: 'Try another source or load a file.',
               onPressed: () => _switchPanel(_ExoPanel.subtitles),
             );
@@ -2786,7 +3573,11 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                   title: results[i].languageLabel,
                   subtitle: results[i].label,
                   enabled: !_loadingSubtitle,
-                  onPressed: () => unawaited(_loadOnline(results[i])),
+                  onPressed: () => unawaited(
+                    translate
+                        ? _translateOnline(results[i])
+                        : _loadOnline(results[i]),
+                  ),
                 ),
             ],
           );
@@ -2833,6 +3624,17 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
             _closePanel();
           },
         ),
+      if (tracks.any((track) => !track.supported)) ...[
+        const _PanelNote(
+          'Some tracks use a format this device cannot play. MPV decodes '
+          'them itself.',
+        ),
+        _PanelTile(
+          icon: Icons.swap_horiz_rounded,
+          title: 'Play with MPV',
+          onPressed: () => unawaited(_close(switchToMpv: true)),
+        ),
+      ],
     ];
   }
 
@@ -2847,7 +3649,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
           title: speeds[i] == 1.0 ? 'Normal' : '${_speedLabel(speeds[i])}x',
           selected: i == current,
           onPressed: () {
-            unawaited(_controller?.setSpeed(speeds[i]));
+            unawaited(_setSpeed(speeds[i]));
             _closePanel();
           },
         ),
@@ -2882,7 +3684,35 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         onDecrease: () => unawaited(_cycleSeekStep(-1)),
         onIncrease: () => unawaited(_cycleSeekStep(1)),
       ),
+      _AdjustTile(
+        label: 'Subtitle timing',
+        value: _offsetLabel(_subtitleOffset),
+        hint: 'Later is +, earlier is −',
+        onDecrease: () => unawaited(
+          _changeSubtitleOffset(const Duration(milliseconds: -250)),
+        ),
+        onIncrease: () => unawaited(
+          _changeSubtitleOffset(const Duration(milliseconds: 250)),
+        ),
+      ),
+      if (_tv) ...[
+        const _PanelHeader('Video output'),
+        _PanelTile(
+          icon: Icons.hdr_on_rounded,
+          title: _directOutput ? 'Direct' : 'Standard',
+          subtitle: _directOutput
+              ? 'HDR and Dolby Vision reach the TV. OK for Standard.'
+              : 'Works everywhere, without HDR. OK for Direct.',
+          onPressed: () => unawaited(_toggleDirectOutput()),
+        ),
+      ],
       const _PanelHeader('More'),
+      if (_value.position > const Duration(seconds: 30))
+        _PanelTile(
+          icon: Icons.first_page_rounded,
+          title: 'Start from the beginning',
+          onPressed: () => unawaited(_startOver()),
+        ),
       _PanelTile(
         icon: Icons.format_color_text_rounded,
         title: 'Subtitle style',
@@ -2922,15 +3752,19 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
             video.codecName ?? video.mimeType ?? '-',
             if (video.frameRate != null)
               '${video.frameRate!.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '')} fps',
+            if (video.hdr != null && video.hdr != video.codecName) video.hdr!,
             if (video.support != null && video.support != 'handled')
               video.support!,
           ].join(' • ')
         ),
+      if (_tv) ('Video output', value.directOutput ? 'Direct' : 'Standard'),
       if (value.videoDecoder != null) ('Video decoder', value.videoDecoder!),
       if (audio != null)
         ('Audio', audio.displayName + (audio.codecName == null ? '' : ' • ${audio.codecName}')),
       if (value.audioDecoder != null) ('Audio decoder', value.audioDecoder!),
-      ('Subtitles', _subtitlesOff
+      ('Subtitles', _aiV2Owns
+          ? 'AI Sinhala'
+          : _subtitlesOff
           ? 'Off'
           : _external?.label ?? text?.displayName ?? 'None'),
       ('Subtitle tracks', exoSubtitleTrackSummary(value)),
@@ -3139,9 +3973,13 @@ class _Timeline extends StatefulWidget {
     required this.onKeyEvent,
     required this.onFocusChange,
     required this.onSeekFraction,
+    this.bubble,
   });
 
   final FocusNode focusNode;
+
+  /// The target time shown above the knob while scrubbing.
+  final String? bubble;
   final double played;
   final double buffered;
   final FocusOnKeyEventCallback onKeyEvent;
@@ -3212,6 +4050,41 @@ class _TimelineState extends State<_Timeline> {
                         ),
                       ),
                     ),
+                    if (widget.bubble != null)
+                      Positioned(
+                        key: const ValueKey('exo-scrub-bubble'),
+                        left: 0,
+                        right: 0,
+                        bottom: 18,
+                        child: IgnorePointer(
+                          child: Align(
+                            alignment: Alignment(widget.played * 2 - 1, 0),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: ExcludeSemantics(
+                                child: Text(
+                                  widget.bubble!,
+                                  style: const TextStyle(
+                                    color: ExoPlayerColors.background,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     Positioned.fill(
                       child: Align(
                         alignment: Alignment(widget.played * 2 - 1, 0),
@@ -3870,6 +4743,228 @@ class _ExoTvButtonState extends State<_ExoTvButton> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Short facts about the stream for the TV controls, from the tracks that
+/// are really selected: "4K", "HDR10", "HEVC", "Atmos", "5.1".
+List<String> exoStreamBadges(OrvixExoValue value) {
+  final video = value.videoTracks.where((t) => t.selected).firstOrNull;
+  final audio = value.audioTracks.where((t) => t.selected).firstOrNull;
+  final width = video?.width ?? value.videoWidth;
+  final height = video?.height ?? value.videoHeight;
+  final codec = video?.codecName;
+  return <String>[
+    // Widescreen films are cropped in height, so either side decides.
+    if (width >= 3000 || height >= 1700)
+      '4K'
+    else if (width >= 2200 || height >= 1300)
+      '1440p'
+    else if (width >= 1700 || height >= 900)
+      '1080p'
+    else if (width >= 1100 || height >= 650)
+      '720p'
+    else if (width > 0 && height > 0)
+      'SD',
+    if (video?.hdr != null) video!.hdr!,
+    if (codec != null && codec != video?.hdr) codec,
+    if (audio?.mimeType == 'audio/eac3-joc')
+      'Atmos'
+    else if ((audio?.channels ?? 0) >= 8)
+      '7.1'
+    else if ((audio?.channels ?? 0) >= 6)
+      '5.1'
+    else if (audio?.channels == 2)
+      'Stereo',
+  ];
+}
+
+class _TvBadge extends StatelessWidget {
+  const _TvBadge(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(color: Colors.white.withValues(alpha: .38)),
+        ),
+        child: Text(
+          text,
+          maxLines: 1,
+          style: const TextStyle(
+            color: ExoPlayerColors.text,
+            fontSize: 12,
+            height: 1.25,
+            fontWeight: FontWeight.w700,
+            letterSpacing: .2,
+          ),
+        ),
+      );
+}
+
+/// Wall clock and when the film ends at the current speed. The controls
+/// rebuild with every player report, so it needs no timer of its own.
+class _TvClock extends StatelessWidget {
+  const _TvClock({required this.remaining});
+
+  final Duration? remaining;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    String time(DateTime at) =>
+        MaterialLocalizations.of(context).formatTimeOfDay(
+          TimeOfDay.fromDateTime(at),
+          alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          time(now),
+          style: const TextStyle(
+            color: ExoPlayerColors.text,
+            fontSize: 22,
+            height: 1.2,
+            fontWeight: FontWeight.w700,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+        if (remaining != null)
+          Text(
+            'Ends at ${time(now.add(remaining!))}',
+            style: const TextStyle(
+              color: Color(0xFFC3CBC4),
+              fontSize: 14,
+              height: 1.35,
+              fontWeight: FontWeight.w600,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Skip Intro and Next episode over the film on TV. One OK press acts on
+/// it; the countdown fills the button from the left.
+class _TvPrompt extends StatefulWidget {
+  const _TvPrompt({
+    required this.focusNode,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.detail,
+    this.progress,
+  });
+
+  final FocusNode focusNode;
+  final IconData icon;
+  final String label;
+  final String? detail;
+  final double? progress;
+  final VoidCallback onPressed;
+
+  @override
+  State<_TvPrompt> createState() => _TvPromptState();
+}
+
+class _TvPromptState extends State<_TvPrompt> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground =
+        _focused ? ExoPlayerColors.background : ExoPlayerColors.text;
+    final radius = BorderRadius.circular(14);
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: AnimatedScale(
+        scale: _focused ? 1.04 : 1,
+        duration: const Duration(milliseconds: 120),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: ColoredBox(
+            color: _focused
+                ? Colors.white
+                : ExoPlayerColors.card.withValues(alpha: .92),
+            child: Stack(
+              children: [
+                if (widget.progress != null)
+                  Positioned.fill(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: AnimatedFractionallySizedBox(
+                        duration: const Duration(seconds: 1),
+                        widthFactor: widget.progress!.clamp(0.0, 1.0),
+                        heightFactor: 1,
+                        child: const ColoredBox(color: ExoPlayerColors.lime),
+                      ),
+                    ),
+                  ),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    focusNode: widget.focusNode,
+                    focusColor: Colors.transparent,
+                    borderRadius: radius,
+                    onFocusChange: (value) => setState(() => _focused = value),
+                    onTap: widget.onPressed,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 12, 24, 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(widget.icon, color: foreground, size: 26),
+                          const SizedBox(width: 12),
+                          ExcludeSemantics(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.label,
+                                  style: TextStyle(
+                                    color: foreground,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                if (widget.detail != null)
+                                  ConstrainedBox(
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 340),
+                                    child: Text(
+                                      widget.detail!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: _focused
+                                            ? const Color(0xFF39423B)
+                                            : ExoPlayerColors.muted,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

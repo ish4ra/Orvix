@@ -16,9 +16,11 @@ import 'package:orvix/ai_subtitles/render/sinhala_subtitle_layer.dart';
 import 'package:orvix/ai_subtitles/translate/provider_registry.dart';
 import 'package:orvix/ai_subtitles/v2_engine_preferences.dart';
 import 'package:orvix/screens/android_exo_player_screen.dart';
+import 'package:orvix/services/ai_sinhala_preferences_service.dart';
 import 'package:orvix/services/online_subtitle_service.dart';
 import 'package:orvix/services/orvix_exo_player.dart';
 import 'package:orvix/services/platform_profile.dart';
+import 'package:orvix/widgets/exo_subtitle_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_exo_backend.dart';
@@ -196,6 +198,30 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets(
+      'with the V2 switch on, AI Sinhala can be started from the player even '
+      'if it was off, and stays on', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      V2EnginePreferences.engineEnabledKey: true,
+    });
+    await AiSinhalaPreferencesService.setEnabled(false);
+    await _openExo(tester, allowAiSinhalaV2: false);
+    final id = await playing(tester, positionMs: 1500, play: false);
+    backend.tracks(id, _tracks);
+    backend.cues(id, ['Say my name.']);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(rig.created, isEmpty, reason: 'nothing runs until it is chosen');
+
+    await _tapLabel(tester, 'Subtitles');
+    await _tapInPanel(tester, find.text('AI Sinhala'));
+    await _settle(tester);
+    expect(rig.created, hasLength(1));
+    expect(await AiSinhalaPreferencesService.isEnabled(), isTrue);
+    expect(find.text('Say my name.'), findsOneWidget);
+    await feed(tester, [_cue(1000, 4000, 'V2 English line')]);
+    expect(find.text('Say my name.'), findsNothing);
+  });
+
   group('kill switch off (the default)', () {
     testWidgets('nothing from V2 is created and native subtitles are unchanged',
         (tester) async {
@@ -352,7 +378,11 @@ void main() {
       backend.cues(id, ['Say my name.']);
       await tester.pump(const Duration(milliseconds: 300));
       final first = rig.current;
-      expect(find.text('Say my name.'), findsNothing);
+      expect(find.text('Say my name.'), findsOneWidget,
+          reason: 'the film keeps its own subtitles until V2 has a transcript');
+      await feed(tester, [_cue(1000, 4000, 'V2 English line')]);
+      expect(find.text('Say my name.'), findsNothing,
+          reason: 'then only AI Sinhala draws');
 
       await _tapLabel(tester, 'Subtitles');
       expect(find.text('AI Sinhala'), findsOneWidget);
@@ -369,6 +399,8 @@ void main() {
       expect(rig.created, hasLength(2));
       expect(rig.current.isDisposed, isFalse);
       expect(_layer, findsOneWidget);
+      expect(find.text('Say my name.'), findsOneWidget);
+      await feed(tester, [_cue(1000, 4000, 'V2 English line')]);
       expect(find.text('Say my name.'), findsNothing);
 
       await _tapLabel(tester, 'Subtitles');
@@ -377,6 +409,78 @@ void main() {
       expect(_layer, findsNothing);
       expect(backend.calls('selectTrack').last,
           {'type': 'text', 'group': -1, 'track': -1});
+    });
+
+    testWidgets('AI Sinhala keeps the subtitle style the user set',
+        (tester) async {
+      await _openExo(tester);
+      await playing(tester, positionMs: 1500, play: false);
+      await feed(tester, [_cue(1000, 4000, 'V2 English line')]);
+      final styled = find.descendant(
+        of: _layer,
+        matching: find.byType(ExoSubtitleText),
+      );
+      expect(styled, findsOneWidget);
+      final before = tester.widget<ExoSubtitleText>(styled).style.fontSize;
+      await _tapLabel(tester, 'Subtitles');
+      await tester.scrollUntilVisible(_labelled('Size up'), 120,
+          scrollable: find.byType(Scrollable).last);
+      await _tapLabel(tester, 'Size up');
+      expect(tester.widget<ExoSubtitleText>(styled).style.fontSize,
+          greaterThan(before));
+    });
+
+    testWidgets('an online English subtitle can be translated instead',
+        (tester) async {
+      AndroidExoPlayerScreen.debugSearchSubtitles = ({
+        required item,
+        episode,
+        releaseHint,
+        videoSize,
+        videoHash,
+        preferredLanguage = 'eng',
+      }) async =>
+          const <OnlineSubtitleResult>[
+            OnlineSubtitleResult(
+              id: 'en-1',
+              url: 'https://subs.example.org/en-1.srt',
+              language: 'eng',
+              languageLabel: 'English',
+              provider: 'OpenSubtitles',
+              score: 10,
+              label: 'Breaking.Bad.S01E01.WEB',
+            ),
+            OnlineSubtitleResult(
+              id: 'fr-1',
+              url: 'https://subs.example.org/fr-1.srt',
+              language: 'fre',
+              languageLabel: 'French',
+              provider: 'OpenSubtitles',
+              score: 10,
+              label: 'Breaking.Bad.S01E01.FRENCH',
+            ),
+          ];
+      final download = AndroidExoPlayerScreen.debugDownloadSubtitle;
+      AndroidExoPlayerScreen.debugDownloadSubtitle = (_) async =>
+          '1\n00:00:01,000 --> 00:00:04,000\nSay my name.\n';
+      addTearDown(
+          () => AndroidExoPlayerScreen.debugDownloadSubtitle = download);
+      await _openExo(tester);
+      final id = await playing(tester, positionMs: 1500, play: false);
+      backend.cues(id, ['Native line']);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(rig.current.ownsSubtitles, isFalse);
+
+      await _tapLabel(tester, 'Subtitles');
+      await _tapInPanel(tester, find.text('AI Sinhala from another subtitle'));
+      expect(find.text('Breaking.Bad.S01E01.WEB'), findsOneWidget);
+      expect(find.text('Breaking.Bad.S01E01.FRENCH'), findsNothing,
+          reason: 'only English subtitles can be translated');
+      await _tapInPanel(tester, find.text('Breaking.Bad.S01E01.WEB'));
+      await _settle(tester);
+      expect(rig.created, hasLength(1), reason: 'the running engine is used');
+      expect(rig.current.ownsSubtitles, isTrue);
+      expect(find.text('Native line'), findsNothing);
     });
 
     testWidgets('closing the player disposes V2 deterministically',

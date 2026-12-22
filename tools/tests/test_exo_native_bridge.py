@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 KOTLIN = (ROOT / "tools" / "android" / "OrvixExoPlayer.kt").read_text()
 CONFIGURE = (ROOT / "tools" / "configure_android_build.py").read_text()
 DART = (ROOT / "lib" / "services" / "orvix_exo_player.dart").read_text()
+SURFACE = (ROOT / "lib" / "widgets" / "exo_direct_surface.dart").read_text()
 
 
 def _session_class(source: str) -> str:
@@ -107,7 +108,7 @@ class ExoNativeBridgeContractTest(unittest.TestCase):
         self.assertIn('implementation("androidx.media3:media3-exoplayer:1.9.2")', CONFIGURE)
 
     def test_patient_policy_and_subtitle_offset_are_kept(self):
-        self.assertIn("PatientLoadErrorPolicy() else DefaultLoadErrorHandlingPolicy()", KOTLIN)
+        self.assertIn("PatientLoadErrorPolicy() else StreamLoadErrorPolicy(transfer)", KOTLIN)
         self.assertIn("SubtitleOffsetRenderer(out[index], offset)", KOTLIN)
         self.assertIn("setEnableDecoderFallback(true)", KOTLIN)
 
@@ -115,7 +116,33 @@ class ExoNativeBridgeContractTest(unittest.TestCase):
         session = _session_class(KOTLIN)
         self.assertIn("override fun onSurfaceAvailable()", session)
         self.assertIn("override fun onSurfaceCleanup()", session)
-        self.assertIn("producer.release()", session)
+        self.assertIn("producer?.release()", session)
+
+    def test_direct_output_uses_the_registered_surface_view(self):
+        self.assertIn('"orvix/exo_surface"', CONFIGURE)
+        self.assertIn("registerViewFactory(", CONFIGURE)
+        self.assertIn("player.surfaceFactory", CONFIGURE)
+        self.assertIn("'orvix/exo_surface'", SURFACE)
+        # Both sides name the player the same way.
+        self.assertIn('get("playerId")', KOTLIN)
+        self.assertIn("'playerId'", SURFACE)
+        # The surface is attached and released by its own session.
+        self.assertIn("session?.attachSurfaceView(surface)", KOTLIN)
+        self.assertIn("session?.detachSurfaceView(surface)", KOTLIN)
+        # Without Direct output the Flutter texture path is unchanged.
+        self.assertIn('call.argument<Boolean>("directOutput") == true', KOTLIN)
+        self.assertIn("textures.createSurfaceProducer()", KOTLIN)
+
+    def test_the_buffer_fits_the_device_heap(self):
+        self.assertIn("Runtime.getRuntime().maxMemory() / 2L", KOTLIN)
+        self.assertIn(".setTargetBufferBytes(bufferBytes)", KOTLIN)
+
+    def test_a_started_remote_stream_gets_more_retries_than_a_dead_one(self):
+        policy = KOTLIN[KOTLIN.index("private class StreamLoadErrorPolicy("):]
+        policy = policy[: policy.index("\n}\n")]
+        self.assertIn("transfer.bytes.get() > 0L) 10 else super", policy)
+        self.assertIn("in 400..499", policy)
+        self.assertIn("return C.TIME_UNSET", policy)
 
 
 if __name__ == "__main__":
