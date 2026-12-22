@@ -80,7 +80,7 @@ screen on while playing.
 - Remote streams that were already playing: Media3 first retries the read
   itself, up to ten times over about half a minute, while the buffer plays on
   (`StreamLoadErrorPolicy`; three tries for a 4xx answer other than
-  408/425/429). If that fails, the screen reopens the stream at the same
+  408/429). If that fails, the screen reopens the stream at the same
   position (`ExoStreamRecovery`): four times for a lost connection, three for
   a 5xx answer, once for a decoder or audio output that failed mid-film, and
   never for an expired link, an unreadable file or protected content. Speed,

@@ -7,6 +7,7 @@ import 'package:orvix/services/exo_player_preferences_service.dart';
 import 'package:orvix/services/online_subtitle_service.dart';
 import 'package:orvix/services/orvix_exo_player.dart';
 import 'package:orvix/services/platform_profile.dart';
+import 'package:orvix/services/skip_segment_service.dart';
 import 'package:orvix/widgets/exo_direct_surface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -346,6 +347,60 @@ void main() {
       expect(line.center.dx, lessThan(before));
       expect(line.right,
           lessThan(tester.getTopLeft(find.text('IN THIS VIDEO')).dx));
+    });
+  });
+
+  group('skip intro', () {
+    setUp(() {
+      final original = AndroidExoPlayerScreen.debugSkipSegments;
+      AndroidExoPlayerScreen.debugSkipSegments = ({
+        required imdbId,
+        season,
+        episode,
+      }) async =>
+          const [
+            SkipSegment(
+              type: SkipSegmentType.intro,
+              start: Duration(seconds: 120),
+              end: Duration(seconds: 180),
+            ),
+          ];
+      addTearDown(() => AndroidExoPlayerScreen.debugSkipSegments = original);
+    });
+
+    testWidgets('takes one OK and does not come back', (tester) async {
+      await film(tester);
+      await back(tester);
+      expect(labelled('Skip Intro'), findsNothing);
+      backend.state(backend.lastId, positionMs: 121000, durationMs: _length);
+      await settle(tester);
+      expect(focusedLabel(), 'Skip Intro');
+      expect(labelled('Subtitles'), findsNothing);
+      await captureTv(tester, 'exp-skip-intro');
+      await press(tester, LogicalKeyboardKey.select);
+      expect(backend.calls('seekTo').last, {'positionMs': 180000});
+      // The seek landed on the keyframe before the end of the intro.
+      backend.state(backend.lastId, positionMs: 178500, durationMs: _length);
+      await settle(tester);
+      expect(labelled('Skip Intro'), findsNothing);
+      // The remote is back on the film.
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focusedLabel(), 'Pause');
+    });
+
+    testWidgets('Back dismisses it; other keys reach the film',
+        (tester) async {
+      await film(tester);
+      await back(tester);
+      backend.state(backend.lastId, positionMs: 121000, durationMs: _length);
+      await settle(tester);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expect(focusedLabel(), 'Pause');
+      await back(tester);
+      expect(focusedLabel(), 'Skip Intro');
+      await back(tester);
+      expect(labelled('Skip Intro'), findsNothing);
+      expect(find.byType(AndroidExoPlayerScreen), findsOneWidget);
     });
   });
 

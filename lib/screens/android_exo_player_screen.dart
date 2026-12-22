@@ -27,7 +27,6 @@ import '../services/player_orientation_controller.dart';
 import '../services/skip_segment_service.dart';
 import '../services/subtitle_file_picker.dart';
 import '../services/subtitle_preferences_service.dart';
-import '../services/watch_party/watch_party_feature.dart';
 import '../services/watch_party/watch_party_player_adapter.dart';
 import '../services/watch_party/watch_party_service.dart';
 import '../services/watch_party/watch_party_session.dart';
@@ -171,6 +170,22 @@ class AndroidExoPlayerScreen extends StatefulWidget {
   @visibleForTesting
   static Future<String> Function(OnlineSubtitleResult result)
       debugDownloadSubtitle = _downloadSubtitle;
+
+  /// Loads intro, recap and credits times. Tests replace it.
+  @visibleForTesting
+  static Future<List<SkipSegment>> Function({
+    required String imdbId,
+    int? season,
+    int? episode,
+  }) debugSkipSegments = _introDbSegments;
+
+  static Future<List<SkipSegment>> _introDbSegments({
+    required String imdbId,
+    int? season,
+    int? episode,
+  }) =>
+      IntroDbService()
+          .segments(imdbId: imdbId, season: season, episode: episode);
 
   /// Replaces SystemChrome orientation/system-UI calls in tests.
   @visibleForTesting
@@ -344,6 +359,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   List<SkipSegment> _skipSegments = const [];
   SkipSegment? _activeSkipSegment;
+  SkipSegment? _skippedSegment;
   bool _skipDismissed = false;
 
   // AI Sinhala V2, behind the kill switch orvix_ai_sub_engine_v2_v1
@@ -479,7 +495,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       textDisabled: _subtitlesOff,
       directOutput: _directOutput,
       // A Watch Party keeps players in step, so it needs exact seeks.
-      fastSeek: _tv && !WatchPartyFeature.enabled,
+      fastSeek: _tv && WatchPartyService.instance.current == null,
       startPosition: start,
     );
     controller.onDiagnostic = (event) {
@@ -990,7 +1006,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
           IntroDbService.imdbIdFrom(widget.episode?.id ?? '');
       if (imdb == null) return;
       final episode = widget.episode;
-      final segments = await IntroDbService().segments(
+      final segments = await AndroidExoPlayerScreen.debugSkipSegments(
         imdbId: imdb,
         season: episode?.season,
         episode: episode?.episode,
@@ -1002,8 +1018,12 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   void _updateSkipSegment(Duration position) {
     if (_skipSegments.isEmpty) return;
+    // A skip may land just before the end of the segment (see fastSeek).
+    bool justSkipped(SkipSegment segment) =>
+        identical(segment, _skippedSegment) &&
+        segment.end - position < const Duration(seconds: 5);
     final current = _skipSegments.cast<SkipSegment?>().firstWhere(
-          (segment) => segment!.contains(position),
+          (segment) => segment!.contains(position) && !justSkipped(segment),
           orElse: () => null,
         );
     if (identical(current, _activeSkipSegment)) return;
@@ -1022,6 +1042,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     await _controller?.seekTo(target);
     if (!mounted) return;
     setState(() {
+      _skippedSegment = segment;
       _activeSkipSegment = null;
       _skipDismissed = true;
     });
@@ -1226,7 +1247,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     final gen = ++_aiV2Gen;
     final v2 = await ExoAiSubtitleV2.attachIfEnabled(
       player: _controller,
-      aiSinhalaEnabled: AiSinhalaPreferencesService.isEnabled,
+      aiSinhalaEnabled:
+          asked ? () async => true : AiSinhalaPreferencesService.isEnabled,
       title: widget.title,
       item: widget.item,
       episode: widget.episode,
@@ -1317,26 +1339,27 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     _closePanel();
     if (_aiV2 != null && !retry) return;
     _detachAiV2();
-    await _startAiV2();
+    await _startAiV2(remember: true);
     if (!mounted || _closing) return;
     _showNotice(_aiV2 != null
         ? 'AI Sinhala is starting. Subtitles change when it is ready.'
         : 'AI Sinhala could not start.');
   }
 
-  Future<void> _startAiV2() async {
+  /// [remember]: AI Sinhala also stays on for the next films.
+  Future<void> _startAiV2({bool remember = false}) async {
     _userChoseSubtitle = true;
     setState(() {
       _external = null;
       _subtitlesOff = false;
     });
     _syncExternalSubtitleTimer();
-    _rememberSubtitleChoice(enabled: true);
-    try {
-      if (!await AiSinhalaPreferencesService.isEnabled()) {
+    if (remember) {
+      _rememberSubtitleChoice(enabled: true);
+      try {
         await AiSinhalaPreferencesService.setEnabled(true);
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     await _attachAiV2IfEnabled(asked: true);
     if (!mounted || _closing) return;
     // The film's own subtitles bridge the wait.
@@ -3204,7 +3227,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       _PanelTile(
         focusNode: _panelFocus,
         title: 'Off',
-        selected: _subtitlesOff,
+        selected: _subtitlesOff && _aiV2 == null,
         onPressed: () => unawaited(_subtitlesOffNow()),
       ),
       if (_aiV2Offered || _aiV2Switch) ...[
@@ -3214,7 +3237,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
           subtitle: _aiV2 == null
               ? 'Translated live from English'
               : [
-                  _aiV2Status ?? 'On',
+                  aiSubtitleHudText(_aiV2!.controller.snapshot) ?? 'On',
                   if (_aiV2CanRetry) 'OK to try again',
                 ].join(' • '),
           selected: _aiV2 != null,
