@@ -11,9 +11,6 @@ import 'package:flutter/material.dart';
 abstract final class TvColors {
   static const primary = Color(0xFFB9FF45);
 
-  /// The same lime under its old name, until every screen uses [primary].
-  static const lime = primary;
-
   /// Text and icons on a lime fill.
   static const onPrimary = Color(0xFF000000);
 
