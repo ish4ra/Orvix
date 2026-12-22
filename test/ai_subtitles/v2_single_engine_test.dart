@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:orvix/ai_subtitles/acquire/media_context.dart';
+import 'package:orvix/ai_subtitles/acquire/sources/transcript_source.dart';
 import 'package:orvix/ai_subtitles/ai_subtitle_controller.dart';
 import 'package:orvix/ai_subtitles/core/source_identity.dart';
 import 'package:orvix/ai_subtitles/core/subtitle_timeline.dart';
@@ -103,6 +105,53 @@ void main() {
         expect(own.calls, isEmpty, reason: 'one provider per line');
       });
     }
+
+    test('a call that Orvix answered is not translated a second time',
+        () async {
+      final orvix = ScriptedProvider(kind: ProviderKind.orvixManaged);
+      final own = _answers((call) => call.replyAll());
+      var switched = 0;
+      final provider = KeyFallbackProvider(
+          primary: orvix, fallback: own, onFallback: () => switched++);
+      final a = provider.translate(_request()).toList();
+      final b = provider.translate(_request()).toList();
+      await Future<void>.delayed(Duration.zero);
+      expect(orvix.calls, hasLength(2));
+      orvix.calls[0].fail(ErrorClass.dailyQuota);
+      await a;
+      orvix.calls[1].replyAll();
+      expect((await b).whereType<ItemOk>(), hasLength(2));
+      expect(own.calls, hasLength(1), reason: 'only the call that failed');
+      expect(switched, 1);
+    });
+
+    test('both providers share one time limit', () async {
+      final orvix = ScriptedProvider(kind: ProviderKind.orvixManaged);
+      final own = _answers((call) => call.replyAll());
+      final provider = KeyFallbackProvider(primary: orvix, fallback: own);
+      final request = TranslationRequest(
+        prompt: _request().prompt,
+        timeout: const Duration(seconds: 30),
+      );
+      final done = provider.translate(request).toList();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      orvix.calls.single.fail(ErrorClass.dailyQuota);
+      await done;
+      expect(own.calls.single.request.timeout,
+          lessThanOrEqualTo(const Duration(milliseconds: 29950)));
+
+      final late = KeyFallbackProvider(primary: orvix, fallback: own);
+      final expired = late
+          .translate(TranslationRequest(
+            prompt: _request().prompt,
+            timeout: const Duration(milliseconds: 20),
+          ))
+          .toList();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      orvix.calls.last.fail(ErrorClass.dailyQuota);
+      expect(((await expired).single as BatchFailed).error.message, 'timeout');
+      expect(own.calls, hasLength(1));
+    });
 
     test('a server without the V2 path counts as out of reach', () {
       for (final code in <String>['quota_unavailable', 'ai_not_configured']) {
@@ -223,6 +272,32 @@ void main() {
       c.dispose();
     });
 
+    test('a longer transcript does not ask Orvix again', () async {
+      final c = controller(legacyKey: _geminiKey, session: 'user-session');
+      await run(c);
+      await c.setTranscript(SubtitleTimeline(dialogueCues(2)),
+          source: _embedded);
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(requests.where((r) => r.url.host == 'orvix.example'),
+          hasLength(1));
+      c.dispose();
+    });
+
+    test('daily limit without a key: the chip points to an own key', () async {
+      final c = controller(
+        legacyKey: null,
+        session: 'user-session',
+        orvixStatus: 429,
+        orvixBody: '{"error":"daily_quota_exceeded"}',
+      );
+      await run(c);
+      expect(c.snapshot.degradedReason, ErrorClass.dailyQuota);
+      expect(aiSubtitleHudText(c.snapshot), contains('add your own AI key'));
+      c.dispose();
+    });
+
     test('no session and no key: English stays and the chip says what to do',
         () async {
       final c = controller(legacyKey: null, session: null);
@@ -255,16 +330,25 @@ void main() {
       provider = ScriptedProvider();
     });
 
-    AiSubtitleController controller({bool broken = false}) =>
+    AiSubtitleController controller({
+      bool broken = false,
+      Future<void>? Function()? setup,
+      Future<Directory?> Function()? storeRoot,
+      TranscriptSourcesFactory? sources,
+    }) =>
         AiSubtitleController(
           preferences: V2EnginePreferences(),
-          providerResolver: (_) async => broken
+          transcriptSources: sources,
+          providerResolver: (_) async {
+            await setup?.call();
+            return broken
               ? throw const TranslationFailure(ClassifiedError(ErrorClass.auth))
               : ResolvedProvider(
                   provider: provider,
                   config: ProviderRegistry.gemini,
-                ),
-          storeRoot: () async => null,
+                );
+          },
+          storeRoot: storeRoot ?? () async => null,
           timerFactory: manualTimers(time),
           monotonicNow: () => time.now,
         )..attachClock(FakePlaybackClock(time: time));
@@ -305,6 +389,61 @@ void main() {
       expect(c.ownsSubtitles, isTrue);
       expect(c.displayAt(const Duration(seconds: 2)).single.source.text,
           'Say my name out loud.');
+      c.dispose();
+    });
+
+    test('an updated transcript never blanks the subtitles', () async {
+      Completer<void>? hold;
+      final c = controller(setup: () => hold?.future);
+      await c.startSession(mediaIdentity: 'tt1');
+      hold = Completer<void>();
+      final first = c.setTranscript(SubtitleTimeline(dialogueCues(3)),
+          source: _embedded);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.ownsSubtitles, isFalse, reason: 'nothing to draw yet');
+      hold.complete();
+      await first;
+      expect(c.ownsSubtitles, isTrue);
+
+      hold = Completer<void>();
+      final second = c.setTranscript(SubtitleTimeline(dialogueCues(6)),
+          source: _embedded);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.ownsSubtitles, isTrue);
+      expect(c.displayAt(const Duration(seconds: 1)), isNotEmpty,
+          reason: 'the previous lines stay until the new ones are ready');
+      hold.complete();
+      await second;
+      expect(c.ownsSubtitles, isTrue);
+      await c.stop();
+      expect(c.ownsSubtitles, isFalse);
+      c.dispose();
+    });
+
+    test('a chosen file stops a search that was only just starting', () async {
+      final root = Completer<Directory?>();
+      var searches = 0;
+      final c = controller(
+        storeRoot: () => root.isCompleted ? Future.value() : root.future,
+        sources: (_) {
+          searches++;
+          return const <TranscriptSource>[];
+        },
+      );
+      await c.startSession(
+        mediaIdentity: 'tt1',
+        media: MediaContext(mediaUrl: 'https://cdn.example.org/a.mkv'),
+      );
+      final chosen = c.useChosenTranscript(
+        utf8.encode('1\n00:00:01,000 --> 00:00:03,000\nSay my name now.\n'),
+        locator: 'os-1',
+      );
+      await Future<void>.delayed(Duration.zero);
+      root.complete(null);
+      expect(await chosen, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(searches, 0);
+      expect(c.sourceResolver, isNull);
       c.dispose();
     });
 
@@ -360,14 +499,26 @@ void main() {
 
     test('a chosen online subtitle goes to one engine', () {
       final chosen = method('Future<void> _activateAiSinhalaFromOnlineSubtitle(');
-      expect(
-        chosen.indexOf('_translateOnlineSubtitleWithAiV2(subtitle);\n'
-            '      return;'),
-        lessThan(chosen.indexOf('prepareGeneratedSinhalaFromOnlineSubtitle')),
-      );
+      final v2Call = chosen.indexOf(
+          '_translateOnlineSubtitleWithAiV2(subtitle);\n      return;');
+      final legacyCall =
+          chosen.indexOf('prepareGeneratedSinhalaFromOnlineSubtitle');
+      expect(v2Call, isNonNegative);
+      expect(legacyCall, isNonNegative);
+      expect(v2Call, lessThan(legacyCall));
       final v2 = method('Future<void> _translateOnlineSubtitleWithAiV2(');
       expect(v2, isNot(contains('AiSinhalaSubtitleService')));
       expect(v2, isNot(contains('.pause()')));
+    });
+
+    test('a slow subtitle download never undoes a later choice', () {
+      final v2 = method('Future<void> _translateOnlineSubtitleWithAiV2(');
+      expect(v2.indexOf('final action = _subtitleAction;'),
+          inInclusiveRange(0, v2.indexOf('.materialize(')));
+      expect(v2, contains('action != _subtitleAction) return;'));
+      expect(method('void _detachAiV2()'), contains('_subtitleAction++;'));
+      expect(method('Future<void> _attachAiV2IfEnabled('),
+          contains('v2.setOffset(_subtitleDelay);'));
     });
 
     test('player subtitles hide only while V2 draws', () {
