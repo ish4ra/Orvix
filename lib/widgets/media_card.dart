@@ -1,7 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../desktop/desktop_style.dart';
+import '../desktop/desktop_widgets.dart';
 import '../models/media_item.dart';
+import '../services/platform_profile.dart';
 
 class MediaCard extends StatefulWidget {
   const MediaCard({
@@ -27,12 +30,18 @@ class MediaCard extends StatefulWidget {
   final ValueChanged<bool>? onFocusChanged;
   final VoidCallback? onPreview;
 
+  /// Height of the desktop card at [width] with two title lines, in the
+  /// user's text size.
+  static double desktopHeight(BuildContext context, double width) =>
+      width / .675 + 14 + MediaQuery.textScalerOf(context).scale(50);
+
   @override
   State<MediaCard> createState() => _MediaCardState();
 }
 
 class _MediaCardState extends State<MediaCard> {
   bool _focused = false;
+  bool _hovered = false;
 
   void _onFocusChanged(bool focused) {
     if (_focused != focused && mounted) {
@@ -55,6 +64,7 @@ class _MediaCardState extends State<MediaCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (PlatformProfile.isDesktop) return _buildDesktop(context);
     final poster = widget.item.poster;
     final focusColor = Theme.of(context).colorScheme.primary;
 
@@ -206,6 +216,130 @@ class _MediaCardState extends State<MediaCard> {
           },
         ),
       ),
+      ),
+    );
+  }
+
+  /// The Windows and macOS card. The pointer lifts the poster a little, and
+  /// keyboard focus adds a lime ring. The text below stays where it is.
+  Widget _buildDesktop(BuildContext context) {
+    final item = widget.item;
+    final poster = item.poster?.trim() ?? '';
+    return MouseRegion(
+      onEnter: (_) {
+        setState(() => _hovered = true);
+        widget.onPreview?.call();
+      },
+      onExit: (_) => setState(() => _hovered = false),
+      child: SizedBox(
+        width: widget.width,
+        child: InkWell(
+          focusNode: widget.focusNode,
+          autofocus: widget.autofocus,
+          hoverColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          onFocusChange: _onFocusChanged,
+          onTap: widget.onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AspectRatio(
+                aspectRatio: .675,
+                child: AnimatedScale(
+                  scale: _hovered || _focused ? widget.focusScale : 1,
+                  duration: DesktopMetrics.hoverDuration,
+                  curve: Curves.easeOutCubic,
+                  child: DesktopFocusRing(
+                    focused: _focused,
+                    child: ClipRRect(
+                      borderRadius:
+                          BorderRadius.circular(DesktopMetrics.radius),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          const ColoredBox(color: DesktopColors.placeholder),
+                          if (poster.isEmpty)
+                            const Icon(
+                              Icons.movie_outlined,
+                              size: 34,
+                              color: DesktopColors.textDim,
+                            )
+                          else
+                            LayoutBuilder(
+                              builder: (context, constraints) =>
+                                  CachedNetworkImage(
+                                imageUrl: poster,
+                                fit: BoxFit.cover,
+                                alignment: Alignment.topCenter,
+                                fadeInDuration: Duration.zero,
+                                fadeOutDuration: Duration.zero,
+                                useOldImageOnUrlChange: true,
+                                memCacheWidth: (constraints.maxWidth *
+                                        MediaQuery.devicePixelRatioOf(context))
+                                    .round()
+                                    .clamp(180, 720)
+                                    .toInt(),
+                                errorWidget: (_, __, ___) => const Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 32,
+                                  color: DesktopColors.textDim,
+                                ),
+                              ),
+                            ),
+                          if (item.isUpcoming)
+                            Positioned(
+                              top: 8,
+                              left: 8,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xE6000000),
+                                  borderRadius: BorderRadius.circular(
+                                    DesktopMetrics.badgeRadius,
+                                  ),
+                                ),
+                                child: Text(
+                                  'UPCOMING',
+                                  style: DesktopText.caption.copyWith(
+                                    color: DesktopColors.primary,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: .4,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 11),
+              Text(
+                item.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: DesktopText.label.copyWith(fontSize: 13.5),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                [
+                  item.typeLabel,
+                  if (item.year != null) item.year!,
+                  if (item.isUpcoming) 'Not released',
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: DesktopText.caption.copyWith(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../desktop/desktop_style.dart';
+import '../services/platform_profile.dart';
+
 /// Lets a plain horizontal list be dragged with a mouse on Windows.
 ///
 /// Flutter's default scroll behavior only drags with touch, stylus and
@@ -42,6 +45,8 @@ class HorizontalScrollRail extends StatefulWidget {
     this.separatorWidth = 14,
     this.scrollStep = 620,
     this.showArrows = true,
+    this.artworkHeight,
+    this.trackpad = false,
   });
 
   final double height;
@@ -51,6 +56,13 @@ class HorizontalScrollRail extends StatefulWidget {
   final double separatorWidth;
   final double scrollStep;
   final bool showArrows;
+
+  /// Height of the artwork at the top of every item. The arrows are centred on
+  /// it when it is given, and on the whole rail otherwise.
+  final double? artworkHeight;
+
+  /// Lets a two-finger swipe scroll the rail. Always on for macOS.
+  final bool trackpad;
 
   @override
   State<HorizontalScrollRail> createState() => _HorizontalScrollRailState();
@@ -114,11 +126,13 @@ class _HorizontalScrollRailState extends State<HorizontalScrollRail> {
     final rail = ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(
         scrollbars: false,
-        dragDevices: const <PointerDeviceKind>{
+        dragDevices: <PointerDeviceKind>{
           PointerDeviceKind.touch,
           PointerDeviceKind.mouse,
           PointerDeviceKind.stylus,
           PointerDeviceKind.invertedStylus,
+          if (widget.trackpad || PlatformProfile.isMacDesktop)
+            PointerDeviceKind.trackpad,
         },
       ),
       child: ListView.separated(
@@ -126,8 +140,12 @@ class _HorizontalScrollRailState extends State<HorizontalScrollRail> {
         primary: false,
         scrollDirection: Axis.horizontal,
         // Mouse-wheel/trackpad scrolling is intentionally disabled for media
-        // rails. Users move horizontally by dragging or with the two arrows.
+        // rails unless [trackpad] is set. Users move horizontally by dragging
+        // or with the two arrows.
         physics: const ClampingScrollPhysics(),
+        // Desktop pages clip their shelves themselves, so a raised or focused
+        // card is never cut at the shelf's own edge.
+        clipBehavior: desktopOr(Clip.none, Clip.hardEdge),
         padding: widget.padding,
         itemCount: widget.itemCount,
         separatorBuilder: (_, __) => SizedBox(width: widget.separatorWidth),
@@ -139,6 +157,10 @@ class _HorizontalScrollRailState extends State<HorizontalScrollRail> {
       return SizedBox(height: widget.height, child: rail);
     }
 
+    final artwork = widget.artworkHeight;
+    final arrowTop = artwork == null ? 0.0 : widget.padding.top;
+    final arrowBottom =
+        artwork == null ? 0.0 : widget.height - arrowTop - artwork;
     return SizedBox(
       height: widget.height,
       child: Stack(
@@ -146,8 +168,8 @@ class _HorizontalScrollRailState extends State<HorizontalScrollRail> {
           Positioned.fill(child: rail),
           Positioned(
             left: 8,
-            top: 0,
-            bottom: 0,
+            top: arrowTop,
+            bottom: arrowBottom,
             child: Center(
               child: _RailArrow(
                 icon: Icons.chevron_left_rounded,
@@ -158,8 +180,8 @@ class _HorizontalScrollRailState extends State<HorizontalScrollRail> {
           ),
           Positioned(
             right: 8,
-            top: 0,
-            bottom: 0,
+            top: arrowTop,
+            bottom: arrowBottom,
             child: Center(
               child: _RailArrow(
                 icon: Icons.chevron_right_rounded,
@@ -187,25 +209,35 @@ class _RailArrow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ShapeBorder shape = desktopOr(
+      RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(DesktopMetrics.controlRadius),
+      ),
+      const CircleBorder(),
+    );
+    final double size = desktopOr(38, 42);
     return IgnorePointer(
       ignoring: !enabled,
       child: AnimatedOpacity(
         opacity: enabled ? 1 : 0,
         duration: const Duration(milliseconds: 130),
         child: Material(
-          color: const Color(0xE6171C18),
-          elevation: 7,
-          shape: const CircleBorder(),
+          color: desktopOr(const Color(0xF21C1C1C), const Color(0xE6171C18)),
+          elevation: desktopOr(0, 7),
+          shape: shape,
           child: InkWell(
-            customBorder: const CircleBorder(),
+            customBorder: shape,
+            // Keyboard focus moves from card to card and scrolls the shelf
+            // along, so on desktop it skips the arrows, hidden ones included.
+            canRequestFocus: !PlatformProfile.isDesktop,
             onTap: onPressed,
             child: SizedBox(
-              width: 42,
-              height: 42,
+              width: size,
+              height: size,
               child: Icon(
                 icon,
                 color: Colors.white,
-                size: 28,
+                size: desktopOr(24, 28),
               ),
             ),
           ),
