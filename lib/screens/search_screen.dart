@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../desktop/desktop_style.dart';
+import '../desktop/desktop_widgets.dart';
 import '../models/media_item.dart';
 import '../services/catalog_service.dart';
 import '../services/platform_profile.dart';
@@ -233,15 +235,18 @@ class _SearchScreenState extends State<SearchScreen> {
                 child: Text(
                   'Search',
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w900,
+                        fontWeight: headingWeight,
                       ),
                 ),
               ),
               Text(
                 'Movies + TV',
                 style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.w800,
+                  color: desktopOr(
+                    DesktopColors.textMuted,
+                    Theme.of(context).colorScheme.primary,
+                  ),
+                  fontWeight: labelWeight,
                 ),
               ),
             ],
@@ -565,16 +570,20 @@ class _SearchScreenState extends State<SearchScreen> {
         // physical 1080p/4K framebuffer. Treat TV as a compact poster surface
         // explicitly so a 1920x1080 television does not end up with tablet-size
         // cards after device-pixel-ratio scaling.
-        final compactGrid =
-            tv || MediaQuery.sizeOf(context).shortestSide < 600;
+        final desktop = PlatformProfile.isDesktop;
+        final compactGrid = tv ||
+            (!desktop && MediaQuery.sizeOf(context).shortestSide < 600);
         final crossSpacing = tv ? 12.0 : compactGrid ? 10.0 : 16.0;
         final cardWidth =
             (width - crossSpacing * (columns - 1)) / columns.toDouble();
-        final cardHeight = cardWidth / .675 + (compactGrid ? 44 : 64);
+        final cardHeight = desktop
+            ? MediaCard.desktopHeight(context, cardWidth)
+            : cardWidth / .675 + (compactGrid ? 44 : 64);
 
-        return GridView.builder(
+        final grid = GridView.builder(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsets.zero,
+          clipBehavior: desktop ? Clip.none : Clip.hardEdge,
+          padding: desktop ? DesktopGridClip.padding : EdgeInsets.zero,
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: crossSpacing,
@@ -598,6 +607,7 @@ class _SearchScreenState extends State<SearchScreen> {
             );
           },
         );
+        return desktop ? DesktopGridClip(child: grid) : grid;
       },
     );
   }
@@ -663,10 +673,13 @@ class _SearchHint extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(maxWidth: 620),
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0B100D),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF232837)),
+      decoration: desktopOr(
+        DesktopStyle.panel,
+        BoxDecoration(
+          color: const Color(0xFF0B100D),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFF232837)),
+        ),
       ),
       child: const Row(
         children: [

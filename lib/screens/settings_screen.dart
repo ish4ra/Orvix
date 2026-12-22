@@ -6,6 +6,8 @@ import '../ai_subtitles/ui/desktop/ai_subtitle_v2_desktop_settings.dart';
 import '../ai_subtitles/ui/phone/ai_subtitle_v2_phone_settings.dart';
 import '../ai_subtitles/ui/shared/ai_subtitle_v2_surface.dart';
 import '../ai_subtitles/ui/tv/ai_subtitle_v2_tv_settings.dart';
+import '../desktop/desktop_style.dart';
+import '../desktop/desktop_widgets.dart';
 import '../services/ai_sinhala_preferences_service.dart';
 import '../services/ai_sinhala_subtitle_service.dart';
 import '../services/ai_translation_credentials_service.dart';
@@ -468,7 +470,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Text(
                 'Settings',
                 style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w900,
+                      fontWeight: headingWeight,
                     ),
               ),
               const SizedBox(height: 8),
@@ -490,25 +492,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
               Container(
                 padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D120E),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF263827)),
-                ),
+                decoration: _sectionBox,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Row(
                       children: [
-                        Icon(Icons.play_circle_outline_rounded),
-                        SizedBox(width: 10),
-                        Text(
-                          'Player engine',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 16,
-                          ),
-                        ),
+                        const Icon(Icons.play_circle_outline_rounded),
+                        const SizedBox(width: 10),
+                        Text('Player engine', style: _sectionTitle),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -560,10 +552,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    const Text(
+                    Text(
                       'Auto: MPV on Android phones and tablets for now, and ExoPlayer on Android TV. Choose ExoPlayer to try it on this device; its error screen offers MPV if a stream will not play. With AI Sinhala on, Free P2P plays in MPV.',
                       style: TextStyle(
-                        color: Color(0xFF9CA99E),
+                        color: _noteColor,
                         fontSize: 12.5,
                         height: 1.5,
                       ),
@@ -575,26 +567,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Container(
                 key: const ValueKey('settings-source-start'),
                 padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D120E),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF263827)),
-                ),
+                decoration: _sectionBox,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Row(
                       children: [
-                        Icon(Icons.play_arrow_rounded),
-                        SizedBox(width: 10),
+                        const Icon(Icons.play_arrow_rounded),
+                        const SizedBox(width: 10),
                         Flexible(
-                          child: Text(
-                            'When you press Play',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 16,
-                            ),
-                          ),
+                          child:
+                              Text('When you press Play', style: _sectionTitle),
                         ),
                       ],
                     ),
@@ -638,8 +621,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(height: 12),
                     Text(
                       _sourceStartHelp(),
-                      style: const TextStyle(
-                        color: Color(0xFF9CA99E),
+                      style: TextStyle(
+                        color: _noteColor,
                         fontSize: 12.5,
                         height: 1.5,
                       ),
@@ -648,59 +631,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 22),
-              Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D120E),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF263827)),
-                ),
-                child: SwitchListTile.adaptive(
-                  value: _skipSegments ?? true,
-                  onChanged: _skipSegments == null ? null : _setSkipSegments,
-                  secondary: const Icon(Icons.fast_forward_rounded),
-                  title: const Text(
-                    'Skip intro, recap and outro',
-                    style: TextStyle(fontWeight: FontWeight.w900),
-                  ),
-                  subtitle: const Padding(
-                    padding: EdgeInsets.only(top: 6),
-                    child: Text(
-                      'Use community timestamps from IntroDB to show skip actions during playback. Enabled by default and falls back to normal playback when no timestamp is available.',
-                      style: TextStyle(height: 1.45),
+              DesktopRow(
+                radius: DesktopMetrics.panelRadius,
+                builder: (focusNode) => Container(
+                  decoration: _sectionBox,
+                  child: SwitchListTile.adaptive(
+                    focusNode: focusNode,
+                    value: _skipSegments ?? true,
+                    onChanged: _skipSegments == null ? null : _setSkipSegments,
+                    secondary: const Icon(Icons.fast_forward_rounded),
+                    title: Text(
+                      'Skip intro, recap and outro',
+                      style: TextStyle(fontWeight: headingWeight),
+                    ),
+                    subtitle: const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Use community timestamps from IntroDB to show skip actions during playback. Enabled by default and falls back to normal playback when no timestamp is available.',
+                        style: TextStyle(height: 1.45),
+                      ),
                     ),
                   ),
                 ),
               ),
               const SizedBox(height: 22),
-              Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D120E),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF263827)),
-                ),
-                child: SwitchListTile.adaptive(
-                  value: enabled ?? false,
-                  onChanged: enabled == null ? null : _setAiSinhala,
-                  secondary: const Icon(Icons.translate_rounded),
-                  title: const Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        'AI Sinhala subtitles',
-                        style: TextStyle(fontWeight: FontWeight.w900),
+              DesktopRow(
+                radius: DesktopMetrics.panelRadius,
+                builder: (focusNode) => Container(
+                  decoration: _sectionBox,
+                  child: SwitchListTile.adaptive(
+                    focusNode: focusNode,
+                    value: enabled ?? false,
+                    onChanged: enabled == null ? null : _setAiSinhala,
+                    secondary: const Icon(Icons.translate_rounded),
+                    title: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'AI Sinhala subtitles',
+                          style: TextStyle(fontWeight: headingWeight),
+                        ),
+                        const _BetaBadge(),
+                      ],
+                    ),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        AiSinhalaSubtitleService.canTranslate
+                            ? 'BETA • Translates English subtitles to Sinhala while a title plays in MPV. Needs a Gemini API key on this device.'
+                            : 'BETA • Sign in to your Orvix account first.',
+                        style: const TextStyle(height: 1.45),
                       ),
-                      _BetaBadge(),
-                    ],
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      AiSinhalaSubtitleService.canTranslate
-                          ? 'BETA • Translates English subtitles to Sinhala while a title plays in MPV. Needs a Gemini API key on this device.'
-                          : 'BETA • Sign in to your Orvix account first.',
-                      style: const TextStyle(height: 1.45),
                     ),
                   ),
                 ),
@@ -708,10 +691,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0B0F0C),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFF263827)),
+                decoration: desktopOr(
+                  DesktopStyle.panel,
+                  BoxDecoration(
+                    color: const Color(0xFF0B0F0C),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFF263827)),
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -719,19 +705,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'Gemini translation key',
-                            style: TextStyle(fontWeight: FontWeight.w800),
+                            style: TextStyle(fontWeight: labelWeight),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             _hasGeminiKey
                                 ? 'Configured on this device'
                                 : 'Required for AI Sinhala. Sent with each translation request.',
-                            style: const TextStyle(
-                              color: Color(0xFF9CA99E),
-                              fontSize: 12.5,
-                            ),
+                            style: TextStyle(color: _noteColor, fontSize: 12.5),
                           ),
                         ],
                       ),
@@ -750,10 +733,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Automatic mode does not trust provider timestamps and does not require users to configure subtitle API keys. OpenSubtitles and the server-side SubDL fallback are built into the AI Sinhala transcript pipeline. Each Sinhala line follows the timing of the video’s own English subtitle track, and that English line stays on screen until its Sinhala is ready. If no safe transcript can be verified, Orvix keeps normal/native subtitles instead of guessing. Engine V2 below is a separate beta: it stays off unless you turn it on, and runs only while AI Sinhala is on.',
                 style: TextStyle(
-                    fontSize: 12.5, height: 1.5, color: Color(0xFF9CA99E)),
+                    fontSize: 12.5, height: 1.5, color: _noteColor),
               ),
               const SizedBox(height: 12),
               AiSubtitleV2Surface.current == AiSubtitleV2Surface.phone
@@ -762,25 +745,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 22),
               Container(
                 padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D120E),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF263827)),
-                ),
+                decoration: _sectionBox,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Row(
                       children: [
-                        Icon(Icons.closed_caption_rounded),
-                        SizedBox(width: 10),
+                        const Icon(Icons.closed_caption_rounded),
+                        const SizedBox(width: 10),
                         Flexible(
                           child: Text(
                             'Online subtitle language',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 16,
-                            ),
+                            style: _sectionTitle,
                           ),
                         ),
                       ],
@@ -823,21 +799,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 22),
               Container(
                 padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D120E),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF263827)),
-                ),
+                decoration: _sectionBox,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Built-in addon stack',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 16,
-                      ),
-                    ),
+                    Text('Built-in addon stack', style: _sectionTitle),
                     const SizedBox(height: 12),
                     const _AddonLine(
                       icon: Icons.local_movies_outlined,
@@ -863,34 +829,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(height: 22),
               Container(
                 padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0D120E),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF263827)),
-                ),
-                child: const Row(
+                decoration: _sectionBox,
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.shield_outlined),
-                    SizedBox(width: 10),
+                    const Icon(Icons.shield_outlined),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'Diagnostics',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 16,
-                            ),
-                          ),
-                          SizedBox(height: 6),
+                          Text('Diagnostics', style: _sectionTitle),
+                          const SizedBox(height: 6),
                           Text(
                             'Orvix uses limited technical diagnostics to improve reliability, performance, and compatibility across devices. Orvix does not store raw IP addresses, precise location, or unique hardware identifiers.',
-                            style: TextStyle(
-                              color: Color(0xFF9CA99E),
-                              height: 1.45,
-                            ),
+                            style: TextStyle(color: _noteColor, height: 1.45),
                           ),
                         ],
                       ),
@@ -905,6 +858,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 }
+
+/// The frame, title and secondary text colour of a Settings section.
+BoxDecoration get _sectionBox => desktopOr(
+      DesktopStyle.panel,
+      BoxDecoration(
+        color: const Color(0xFF0D120E),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF263827)),
+      ),
+    );
+
+TextStyle get _sectionTitle =>
+    TextStyle(fontWeight: headingWeight, fontSize: 16);
+
+Color get _noteColor =>
+    desktopOr(DesktopColors.textMuted, const Color(0xFF9CA99E));
 
 class _EngineChoice extends StatefulWidget {
   const _EngineChoice({
@@ -931,6 +900,7 @@ class _EngineChoiceState extends State<_EngineChoice> {
 
   @override
   Widget build(BuildContext context) {
+    if (PlatformProfile.isDesktop) return _buildDesktop();
     final primary = Theme.of(context).colorScheme.primary;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 90),
@@ -992,6 +962,57 @@ class _EngineChoiceState extends State<_EngineChoice> {
       ),
     );
   }
+
+  /// Filled without an outline: lime with black content when chosen.
+  Widget _buildDesktop() {
+    final chosen = widget.selected && widget.enabled;
+    final content = !widget.enabled
+        ? DesktopColors.textDim
+        : chosen
+            ? DesktopColors.onPrimary
+            : DesktopColors.text;
+    const radius =
+        BorderRadius.all(Radius.circular(DesktopMetrics.controlRadius));
+    return DesktopFocusRing(
+      focused: _focused,
+      radius: DesktopMetrics.controlRadius,
+      child: Material(
+        color: !widget.enabled
+            ? DesktopColors.card
+            : chosen
+                ? DesktopColors.primary
+                : DesktopColors.control,
+        borderRadius: radius,
+        child: InkWell(
+          canRequestFocus: widget.enabled,
+          focusColor: Colors.transparent,
+          borderRadius: radius,
+          onFocusChange: (value) => setState(() => _focused = value),
+          onTap: widget.enabled ? widget.onPressed : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  widget.selected ? Icons.check_rounded : widget.icon,
+                  size: 18,
+                  color: content,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    widget.label,
+                    style: DesktopText.label.copyWith(color: content),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _AddonLine extends StatelessWidget {
@@ -1020,7 +1041,7 @@ class _AddonLine extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                  style: TextStyle(fontWeight: labelWeight),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -1048,10 +1069,13 @@ class _BetaBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: const Color(0xFFB9FF45).withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: const Color(0xFFB9FF45).withValues(alpha: 0.45)),
+      decoration: desktopOr(
+        DesktopStyle.badge,
+        BoxDecoration(
+          color: const Color(0xFFB9FF45).withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: const Color(0xFFB9FF45).withValues(alpha: 0.45)),
+        ),
       ),
       child: const Text(
         'BETA',

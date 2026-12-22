@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../desktop/desktop_style.dart';
 import '../services/app_update_service.dart';
 import '../services/platform_profile.dart';
 import '../services/update_prompt_policy.dart';
@@ -612,8 +613,8 @@ class OrvixUpdateGateState extends State<OrvixUpdateGate> {
       children: [
         if (visible)
           Material(
-            color: const Color(0xFF151813),
-            elevation: 8,
+            color: desktopOr(DesktopColors.card, const Color(0xFF151813)),
+            elevation: desktopOr(0, 8),
             child: SafeArea(
               bottom: false,
               child: Padding(
@@ -645,8 +646,8 @@ class OrvixUpdateGateState extends State<OrvixUpdateGate> {
                                         : 'Orvix ${update.version} is available',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w900,
+                                style: TextStyle(
+                                  fontWeight: headingWeight,
                                   fontSize: 14,
                                 ),
                               ),
@@ -658,8 +659,11 @@ class OrvixUpdateGateState extends State<OrvixUpdateGate> {
                                       : '${(_progress * 100).round()}% downloaded',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Color(0xFFAEB7B0),
+                                  style: TextStyle(
+                                    color: desktopOr(
+                                      DesktopColors.textMuted,
+                                      const Color(0xFFAEB7B0),
+                                    ),
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -675,8 +679,11 @@ class OrvixUpdateGateState extends State<OrvixUpdateGate> {
                                           : 'Installed: $version • View what changed',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Color(0xFFAEB7B0),
+                                      style: TextStyle(
+                                        color: desktopOr(
+                                          DesktopColors.textMuted,
+                                          const Color(0xFFAEB7B0),
+                                        ),
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w600,
                                       ),
@@ -697,7 +704,10 @@ class OrvixUpdateGateState extends State<OrvixUpdateGate> {
                               ? null
                               : (_progress > 0 ? _progress : null),
                           minHeight: 5,
-                          backgroundColor: const Color(0xFF293029),
+                          backgroundColor: desktopOr(
+                            const Color(0xFF2E2E2E),
+                            const Color(0xFF293029),
+                          ),
                           valueColor: const AlwaysStoppedAnimation<Color>(
                             Color(0xFFB9FF45),
                           ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:simple_icons/simple_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../desktop/desktop_style.dart';
+import '../desktop/desktop_widgets.dart';
 import '../services/platform_profile.dart';
 import '../services/supporters_service.dart';
 import '../tv/tv_focus.dart';
@@ -211,11 +213,11 @@ class _SupportersScreenState extends State<SupportersScreen>
             children: [
               Text('Support Orvix',
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w900, color: const Color(0xFFEAF0EA))),
+                      fontWeight: headingWeight, color: desktopOr(DesktopColors.text, const Color(0xFFEAF0EA)))),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Orvix is free and open source. Support development, meet the earliest supporters, and see the contributors building the project.',
-                style: TextStyle(color: Color(0xFF9CA99E), height: 1.45),
+                style: TextStyle(color: _muted, height: 1.45),
               ),
               const SizedBox(height: 20),
               const Wrap(spacing: 10, runSpacing: 10, children: [
@@ -226,20 +228,23 @@ class _SupportersScreenState extends State<SupportersScreen>
               ]),
               const SizedBox(height: 30),
               Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0B0F0C),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF263827)),
+                decoration: desktopOr(
+                  DesktopStyle.panel,
+                  BoxDecoration(
+                    color: const Color(0xFF0B0F0C),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: const Color(0xFF263827)),
+                  ),
                 ),
                 child: Column(children: [
                   TabBar(
                     controller: _tabs,
                     isScrollable: compact,
-                    dividerColor: const Color(0xFF263827),
+                    dividerColor: desktopOr(DesktopColors.border, const Color(0xFF263827)),
                     indicatorColor: const Color(0xFFB9FF45),
-                    labelColor: const Color(0xFFCBFF75),
-                    unselectedLabelColor: const Color(0xFF9CA99E),
-                    labelStyle: const TextStyle(fontWeight: FontWeight.w900),
+                    labelColor: desktopOr(DesktopColors.text, const Color(0xFFCBFF75)),
+                    unselectedLabelColor: _muted,
+                    labelStyle: TextStyle(fontWeight: headingWeight),
                     tabs: const [Tab(text: 'Supporters'), Tab(text: 'Contributors')],
                   ),
                   SizedBox(
@@ -259,6 +264,9 @@ class _SupportersScreenState extends State<SupportersScreen>
   }
 }
 
+/// Secondary text on this page.
+Color get _muted => desktopOr(DesktopColors.textMuted, const Color(0xFF9CA99E));
+
 class _SupportersList extends StatelessWidget {
   const _SupportersList({required this.future, required this.reload, required this.open});
   final Future<List<OrvixSupporter>> future;
@@ -275,16 +283,20 @@ class _SupportersList extends StatelessWidget {
       return ListView.separated(
         padding: const EdgeInsets.all(14),
         itemCount: items.length,
-        separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFF1B2A1C)),
+        separatorBuilder: (_, __) => Divider(height: 1, color: desktopOr(DesktopColors.border, const Color(0xFF1B2A1C))),
         itemBuilder: (context, i) {
           final s = items[i];
-          return ListTile(
-            onTap: s.profileUrl == null ? null : () => open(s.profileUrl),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            leading: _Avatar(url: s.avatarUrl, fallback: s.name),
-            title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.w900)),
-            subtitle: Text([s.providerLabel, s.supportType, if (s.tier?.isNotEmpty == true) s.tier!].join(' • '), style: const TextStyle(color: Color(0xFF9CA99E))),
-            trailing: i < 3 ? _EarlyBadge(number: i + 1) : null,
+          return DesktopRow(
+            hover: s.profileUrl != null,
+            builder: (focusNode) => ListTile(
+              focusNode: focusNode,
+              onTap: s.profileUrl == null ? null : () => open(s.profileUrl),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              leading: _Avatar(url: s.avatarUrl, fallback: s.name),
+              title: Text(s.name, style: TextStyle(fontWeight: headingWeight)),
+              subtitle: Text([s.providerLabel, s.supportType, if (s.tier?.isNotEmpty == true) s.tier!].join(' • '), style: TextStyle(color: _muted)),
+              trailing: i < 3 ? _EarlyBadge(number: i + 1) : null,
+            ),
           );
         },
       );
@@ -308,16 +320,19 @@ class _ContributorsList extends StatelessWidget {
       return ListView.separated(
         padding: const EdgeInsets.all(14),
         itemCount: items.length,
-        separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFF1B2A1C)),
+        separatorBuilder: (_, __) => Divider(height: 1, color: desktopOr(DesktopColors.border, const Color(0xFF1B2A1C))),
         itemBuilder: (context, i) {
           final c = items[i];
-          return ListTile(
-            onTap: () => open(c.profileUrl),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            leading: _Avatar(url: c.avatarUrl, fallback: c.login),
-            title: Text(c.login, style: const TextStyle(fontWeight: FontWeight.w900)),
-            subtitle: Text('${c.contributions} contribution${c.contributions == 1 ? '' : 's'}', style: const TextStyle(color: Color(0xFF9CA99E))),
-            trailing: const Icon(Icons.open_in_new_rounded, size: 18, color: Color(0xFF6E7A70)),
+          return DesktopRow(
+            builder: (focusNode) => ListTile(
+              focusNode: focusNode,
+              onTap: () => open(c.profileUrl),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              leading: _Avatar(url: c.avatarUrl, fallback: c.login),
+              title: Text(c.login, style: TextStyle(fontWeight: headingWeight)),
+              subtitle: Text('${c.contributions} contribution${c.contributions == 1 ? '' : 's'}', style: TextStyle(color: _muted)),
+              trailing: Icon(Icons.open_in_new_rounded, size: 18, color: desktopOr(DesktopColors.textDim, const Color(0xFF6E7A70))),
+            ),
           );
         },
       );
@@ -334,9 +349,9 @@ class _Avatar extends StatelessWidget {
     final letter = fallback.trim().isEmpty ? '?' : fallback.trim().substring(0, 1).toUpperCase();
     return CircleAvatar(
       radius: 22,
-      backgroundColor: const Color(0xFF263B18),
+      backgroundColor: desktopOr(DesktopColors.control, const Color(0xFF263B18)),
       foregroundImage: url?.isNotEmpty == true ? NetworkImage(url!) : null,
-      child: Text(letter, style: const TextStyle(color: Color(0xFFCBFF75), fontWeight: FontWeight.w900)),
+      child: Text(letter, style: TextStyle(color: desktopOr(DesktopColors.primary, const Color(0xFFCBFF75)), fontWeight: headingWeight)),
     );
   }
 }
@@ -347,8 +362,11 @@ class _EarlyBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-    decoration: BoxDecoration(color: const Color(0xFF263B18), borderRadius: BorderRadius.circular(999), border: Border.all(color: const Color(0xFF426B2E))),
-    child: Text('#$number', style: const TextStyle(color: Color(0xFFCBFF75), fontWeight: FontWeight.w900, fontSize: 12)),
+    decoration: desktopOr(
+      DesktopStyle.badge,
+      BoxDecoration(color: const Color(0xFF263B18), borderRadius: BorderRadius.circular(999), border: Border.all(color: const Color(0xFF426B2E))),
+    ),
+    child: Text('#$number', style: TextStyle(color: desktopOr(DesktopColors.primary, const Color(0xFFCBFF75)), fontWeight: headingWeight, fontSize: 12)),
   );
 }
 
@@ -359,11 +377,11 @@ class _EmptyMessage extends StatelessWidget {
   Widget build(BuildContext context) => Center(child: Padding(
     padding: const EdgeInsets.all(28),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Icon(icon, size: 40, color: const Color(0xFF426B2E)),
+      Icon(icon, size: 40, color: desktopOr(DesktopColors.textDim, const Color(0xFF426B2E))),
       const SizedBox(height: 12),
-      Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+      Text(title, style: TextStyle(fontWeight: headingWeight, fontSize: 17)),
       const SizedBox(height: 6),
-      Text(detail, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF9CA99E))),
+      Text(detail, textAlign: TextAlign.center, style: TextStyle(color: _muted)),
     ]),
   ));
 }
@@ -373,7 +391,7 @@ class _StateMessage extends StatelessWidget {
   final String message; final VoidCallback reload;
   @override
   Widget build(BuildContext context) => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-    Text(message, style: const TextStyle(color: Color(0xFF9CA99E))),
+    Text(message, style: TextStyle(color: _muted)),
     const SizedBox(height: 12),
     OutlinedButton.icon(onPressed: reload, icon: const Icon(Icons.refresh_rounded), label: const Text('Retry')),
   ]));

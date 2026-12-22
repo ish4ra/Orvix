@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../desktop/desktop_style.dart';
+import '../desktop/desktop_widgets.dart';
 import '../models/media_item.dart';
 import '../services/media_state_service.dart';
 import '../services/platform_profile.dart';
@@ -204,7 +206,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                       'Library',
                       style:
                           Theme.of(context).textTheme.headlineMedium?.copyWith(
-                                fontWeight: FontWeight.w900,
+                                fontWeight: headingWeight,
                                 letterSpacing: -.5,
                               ),
                     ),
@@ -258,7 +260,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                               : (constraints.maxWidth / 190)
                                   .floor()
                                   .clamp(2, 8);
-                          return GridView.builder(
+                          final desktop = PlatformProfile.isDesktop;
+                          final grid = GridView.builder(
+                            clipBehavior: desktop ? Clip.none : Clip.hardEdge,
+                            padding: desktop ? DesktopGridClip.padding : null,
                             itemCount: visible.length,
                             gridDelegate:
                                 SliverGridDelegateWithFixedCrossAxisCount(
@@ -266,6 +271,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                               crossAxisSpacing: mobile ? 12 : 18,
                               mainAxisSpacing: mobile ? 16 : 22,
                               childAspectRatio: mobile ? .56 : .50,
+                              mainAxisExtent: desktop
+                                  ? MediaCard.desktopHeight(
+                                      context,
+                                      (constraints.maxWidth -
+                                              18 * (count - 1)) /
+                                          count,
+                                    )
+                                  : null,
                             ),
                             itemBuilder: (context, index) {
                               final item = visible[index];
@@ -291,7 +304,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                                               maximumSize: const Size(30, 30),
                                               padding: EdgeInsets.zero,
                                             )
-                                          : null,
+                                          : desktop
+                                              ? IconButton.styleFrom(
+                                                  backgroundColor:
+                                                      const Color(0xB3000000),
+                                                  fixedSize:
+                                                      const Size(34, 34),
+                                                )
+                                              : null,
                                       icon: Icon(
                                         Icons.bookmark_remove_outlined,
                                         size: mobile ? 16 : 19,
@@ -302,6 +322,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                               );
                             },
                           );
+                          return desktop ? DesktopGridClip(child: grid) : grid;
                         },
                       ),
           ),
@@ -334,7 +355,7 @@ class _EmptyLibrary extends StatelessWidget {
             style: Theme.of(context)
                 .textTheme
                 .titleLarge
-                ?.copyWith(fontWeight: FontWeight.w900),
+                ?.copyWith(fontWeight: headingWeight),
           ),
           const SizedBox(height: 7),
           Text(
