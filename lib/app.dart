@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:simple_icons/simple_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'desktop/desktop_style.dart';
 import 'models/media_item.dart';
 import 'screens/account_screen.dart';
 import 'screens/details_screen.dart';
@@ -208,6 +209,9 @@ class _OrvixAppState extends State<OrvixApp>
           ),
         ),
       ),
+      builder: PlatformProfile.isDesktop
+          ? (_, child) => Theme(data: orvixDesktopTheme(), child: child!)
+          : null,
       home: OrvixUpdateGate(
         child: _OrvixShell(
           catalog: _catalog,
@@ -222,6 +226,379 @@ class _OrvixAppState extends State<OrvixApp>
       ),
     );
   }
+}
+
+/// The Material theme of the Windows and macOS apps.
+///
+/// Every surface role is set by hand. Roles derived from a lime seed colour
+/// are green-tinted greys, and Material 3 mixes a surface tint into raised
+/// surfaces; both lift black to a faded grey-green. Buttons, chips and tabs
+/// are filled shapes with low corners and no outline. The pointer lightens
+/// them, and keyboard focus draws one lime ring around them.
+ThemeData orvixDesktopTheme() {
+  const scheme = ColorScheme(
+    brightness: Brightness.dark,
+    primary: DesktopColors.primary,
+    onPrimary: DesktopColors.onPrimary,
+    primaryContainer: DesktopColors.control,
+    onPrimaryContainer: DesktopColors.primary,
+    secondary: DesktopColors.primary,
+    onSecondary: DesktopColors.onPrimary,
+    secondaryContainer: DesktopColors.control,
+    onSecondaryContainer: DesktopColors.text,
+    tertiary: DesktopColors.text,
+    onTertiary: DesktopColors.onPrimary,
+    tertiaryContainer: DesktopColors.control,
+    onTertiaryContainer: DesktopColors.text,
+    error: DesktopColors.danger,
+    onError: DesktopColors.onPrimary,
+    errorContainer: DesktopColors.control,
+    onErrorContainer: DesktopColors.danger,
+    surface: DesktopColors.background,
+    onSurface: DesktopColors.text,
+    onSurfaceVariant: DesktopColors.textMuted,
+    surfaceDim: DesktopColors.background,
+    surfaceBright: DesktopColors.control,
+    surfaceContainerLowest: DesktopColors.background,
+    surfaceContainerLow: DesktopColors.surface,
+    surfaceContainer: DesktopColors.card,
+    surfaceContainerHigh: DesktopColors.card,
+    surfaceContainerHighest: DesktopColors.control,
+    surfaceTint: Colors.transparent,
+    outline: Color(0xFF3A3A3A),
+    outlineVariant: DesktopColors.border,
+    shadow: Colors.black,
+    scrim: Colors.black,
+    inverseSurface: DesktopColors.text,
+    onInverseSurface: DesktopColors.onPrimary,
+    inversePrimary: DesktopColors.onPrimary,
+  );
+  final controlShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(DesktopMetrics.controlRadius),
+  );
+  final panelShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(DesktopMetrics.panelRadius),
+    side: const BorderSide(color: DesktopColors.controlHover),
+  );
+  // Material swaps in a component's text style whole instead of merging it, so
+  // each one starts from the theme's own style to keep the system font.
+  final face = ThemeData(colorScheme: scheme).textTheme.bodyMedium!;
+
+  final focusBorder = WidgetStateProperty.resolveWith<BorderSide?>((states) =>
+      states.contains(WidgetState.focused)
+          ? DesktopStyle.focusSide
+          : BorderSide.none);
+
+  WidgetStateProperty<Color?> byState(
+    Color? rest, {
+    required Color? hover,
+    required Color? disabled,
+  }) =>
+      WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return disabled;
+        return states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.pressed)
+            ? hover
+            : rest;
+      });
+
+  ButtonStyle button({
+    required Color rest,
+    required Color hover,
+    required Color content,
+    required EdgeInsets padding,
+    FontWeight weight = FontWeight.w600,
+  }) {
+    final foreground = WidgetStateProperty.resolveWith<Color?>((states) =>
+        states.contains(WidgetState.disabled) ? DesktopColors.textDim : content);
+    return ButtonStyle(
+      backgroundColor: byState(
+        rest,
+        hover: hover,
+        disabled: rest == Colors.transparent ? rest : DesktopColors.card,
+      ),
+      foregroundColor: foreground,
+      iconColor: foreground,
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      shadowColor: const WidgetStatePropertyAll(Colors.transparent),
+      elevation: const WidgetStatePropertyAll(0),
+      side: focusBorder,
+      shape: WidgetStatePropertyAll(controlShape),
+      padding: WidgetStatePropertyAll(padding),
+      textStyle: WidgetStatePropertyAll(
+        face.copyWith(fontSize: 14, fontWeight: weight, letterSpacing: -.05),
+      ),
+    );
+  }
+
+  final chipLabel = face.merge(DesktopText.caption).copyWith(
+        color: WidgetStateColor.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? DesktopColors.onPrimary
+                : DesktopColors.text),
+      );
+
+  OutlineInputBorder field(Color color, [double width = 1]) =>
+      OutlineInputBorder(
+        borderRadius: BorderRadius.circular(DesktopMetrics.controlRadius),
+        borderSide: BorderSide(color: color, width: width),
+      );
+
+  return ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: DesktopColors.background,
+    // The fill of dropdown menus and of a row being dragged.
+    canvasColor: DesktopColors.control,
+    dividerColor: DesktopColors.border,
+    focusColor: const Color(0x1FFFFFFF),
+    hoverColor: const Color(0x0FFFFFFF),
+    highlightColor: const Color(0x14FFFFFF),
+    splashColor: Colors.transparent,
+    splashFactory: NoSplash.splashFactory,
+    adaptations: const [_DesktopSwitchAdaptation()],
+    textTheme: const TextTheme(
+      headlineMedium: TextStyle(letterSpacing: -.6),
+      headlineSmall: TextStyle(letterSpacing: -.4),
+      titleLarge: TextStyle(letterSpacing: -.3),
+    ),
+    dividerTheme: const DividerThemeData(color: DesktopColors.border),
+    cardTheme: CardThemeData(
+      color: DesktopColors.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(DesktopMetrics.panelRadius),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: DesktopColors.card,
+      surfaceTintColor: Colors.transparent,
+      barrierColor: const Color(0xB8000000),
+      elevation: 0,
+      shape: panelShape,
+      titleTextStyle: face.merge(DesktopText.section),
+      contentTextStyle: face.merge(DesktopText.body).copyWith(fontSize: 14),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: DesktopColors.card,
+      modalBackgroundColor: DesktopColors.card,
+      surfaceTintColor: Colors.transparent,
+      modalBarrierColor: Color(0xB8000000),
+      elevation: 0,
+      modalElevation: 0,
+      dragHandleColor: Color(0xFF3A3A3A),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(DesktopMetrics.panelRadius),
+        ),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: DesktopColors.card,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.black,
+      elevation: 0,
+      shape: panelShape,
+      textStyle: face.merge(DesktopText.label),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: DesktopColors.control,
+      contentTextStyle: face.copyWith(fontSize: 14, color: DesktopColors.text),
+      actionTextColor: DesktopColors.primary,
+      behavior: SnackBarBehavior.floating,
+      elevation: 0,
+      shape: controlShape,
+    ),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(
+        color: DesktopColors.controlHover,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      textStyle: face.merge(DesktopText.caption).copyWith(
+            color: DesktopColors.text,
+          ),
+      waitDuration: const Duration(milliseconds: 350),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: button(
+        rest: DesktopColors.primary,
+        hover: DesktopColors.primaryHover,
+        content: DesktopColors.onPrimary,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+        weight: FontWeight.w700,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: button(
+        rest: DesktopColors.control,
+        hover: DesktopColors.controlHover,
+        content: DesktopColors.text,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: button(
+        rest: DesktopColors.control,
+        hover: DesktopColors.controlHover,
+        content: DesktopColors.text,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: button(
+        rest: Colors.transparent,
+        hover: DesktopColors.control,
+        content: DesktopColors.text,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        overlayColor: const WidgetStatePropertyAll(Color(0x14FFFFFF)),
+        side: focusBorder,
+        shape: WidgetStatePropertyAll(controlShape),
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? DesktopColors.primary
+                : DesktopColors.control),
+        foregroundColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected)
+                ? DesktopColors.onPrimary
+                : DesktopColors.text),
+        overlayColor: WidgetStateProperty.resolveWith((states) {
+          final onLime = states.contains(WidgetState.selected);
+          if (states.contains(WidgetState.focused)) {
+            return onLime ? const Color(0x47FFFFFF) : const Color(0x33B9FF45);
+          }
+          return onLime ? Colors.transparent : const Color(0x14FFFFFF);
+        }),
+        side: const WidgetStatePropertyAll(BorderSide.none),
+        shape: WidgetStatePropertyAll(controlShape),
+        textStyle: WidgetStatePropertyAll(
+          face.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600),
+        ),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: DesktopColors.control,
+      selectedColor: DesktopColors.primary,
+      disabledColor: DesktopColors.card,
+      surfaceTintColor: Colors.transparent,
+      side: WidgetStateBorderSide.resolveWith(focusBorder.resolve),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      labelStyle: chipLabel,
+      secondaryLabelStyle: chipLabel,
+      checkmarkColor: DesktopColors.onPrimary,
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: DesktopColors.textMuted,
+      selectedColor: DesktopColors.primary,
+      shape: controlShape,
+    ),
+    expansionTileTheme: const ExpansionTileThemeData(
+      iconColor: DesktopColors.primary,
+      collapsedIconColor: DesktopColors.textMuted,
+      textColor: DesktopColors.text,
+      collapsedTextColor: DesktopColors.text,
+      shape: Border(),
+      collapsedShape: Border(),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected)
+              ? DesktopColors.onPrimary
+              : DesktopColors.textMuted),
+      trackColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected)
+              ? DesktopColors.primary
+              : const Color(0xFF2E2E2E)),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+    ),
+    sliderTheme: const SliderThemeData(
+      inactiveTrackColor: Color(0x3DFFFFFF),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: DesktopColors.primary,
+      linearTrackColor: Color(0xFF2E2E2E),
+      circularTrackColor: Colors.transparent,
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      thickness: const WidgetStatePropertyAll(8),
+      radius: const Radius.circular(4),
+      crossAxisMargin: 3,
+      thumbColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.hovered) ||
+                  states.contains(WidgetState.dragged)
+              ? const Color(0xFF6A6A6A)
+              : const Color(0xFF3A3A3A)),
+    ),
+    tabBarTheme: TabBarThemeData(
+      indicatorColor: DesktopColors.primary,
+      dividerColor: DesktopColors.border,
+      labelColor: DesktopColors.text,
+      unselectedLabelColor: DesktopColors.textMuted,
+      labelStyle: face.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
+      unselectedLabelStyle:
+          face.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: DesktopColors.background,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      indicatorColor: DesktopColors.control,
+      indicatorShape: controlShape,
+      iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+            size: 23,
+            color: states.contains(WidgetState.selected)
+                ? DesktopColors.primary
+                : DesktopColors.textMuted,
+          )),
+      labelTextStyle: WidgetStateProperty.resolveWith((states) =>
+          face.merge(DesktopText.caption).copyWith(
+                color: states.contains(WidgetState.selected)
+                    ? DesktopColors.text
+                    : DesktopColors.textMuted,
+              )),
+    ),
+    textSelectionTheme: const TextSelectionThemeData(
+      cursorColor: DesktopColors.primary,
+      selectionColor: Color(0xFF4A4A4A),
+      selectionHandleColor: DesktopColors.primary,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: DesktopColors.card,
+      hoverColor: const Color(0x0AFFFFFF),
+      hintStyle: const TextStyle(color: DesktopColors.textDim),
+      labelStyle: const TextStyle(color: DesktopColors.textMuted),
+      floatingLabelStyle: const TextStyle(color: DesktopColors.textMuted),
+      prefixIconColor: DesktopColors.textMuted,
+      suffixIconColor: DesktopColors.textMuted,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      border: field(const Color(0xFF262626)),
+      enabledBorder: field(const Color(0xFF262626)),
+      disabledBorder: field(DesktopColors.border),
+      focusedBorder: field(DesktopColors.primary, 1.5),
+    ),
+  );
+}
+
+/// Keeps the theme's lime switches on macOS, where Material would otherwise
+/// fall back to the system green.
+class _DesktopSwitchAdaptation extends Adaptation<SwitchThemeData> {
+  const _DesktopSwitchAdaptation();
+
+  @override
+  SwitchThemeData adapt(ThemeData theme, SwitchThemeData defaultValue) =>
+      defaultValue;
 }
 
 /// Builds the app shell with injected services, for widget tests.
