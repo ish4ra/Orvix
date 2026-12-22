@@ -2,6 +2,18 @@
 
 This file tracks user-visible changes to Orvix. Entries from v0.5.8 onward were reconciled with the tagged source and the published GitHub Release notes. Dates are GitHub Release publication dates (UTC). Versions with an `-alpha` or `-beta` suffix are **prereleases**. v0.7.8 was also published as a prerelease; every other version without a suffix is a stable release. Prerelease lines are summarized as one entry; each prerelease's own notes are on its GitHub Release.
 
+## v0.7.10-beta.6 — public beta (prerelease), 2026-12-22
+
+**Prerelease.** v0.7.9 remains the current stable release.
+
+- **Android TV playback (ExoPlayer):** a cloud stream that drops mid-film reconnects at the same position and keeps speed, audio, subtitles, timing and pause. The read-ahead buffer is larger and limited to half of the app's memory. Skipping with the remote resumes sooner.
+- **Android TV controls:** Skip Intro and Next Episode take one press of OK, with a countdown to the next episode that Back dismisses. The player shows the clock and end time, quality, HDR and audio badges, and a time bubble while scrubbing. It adds subtitle timing and start from the beginning, and supports the CC, audio, info, next and stop keys.
+- **Video output setting (Android TV, default Standard):** *Direct* can show HDR10 and Dolby Vision on TVs that support them.
+- **Audio the device cannot decode:** the player says so and offers MPV, where before the film played without sound.
+- **AI Sinhala Engine V2 (opt-in Beta, still default off):** V2 and the earlier engine no longer run at the same time in the MPV player, which caused double subtitles and extra translation requests. V2 uses your saved Gemini key when Orvix's own translation service is not available. The film's own subtitles stay until Sinhala is ready. In ExoPlayer the subtitle menu shows its status, can start it or try again, and can translate a chosen online English subtitle.
+- **Cloud library:** with V2 on, films opened from the cloud library follow the same player choice as the title screen.
+- Android phones and tablets keep MPV as the default player. The Windows installer and macOS app are still not code signed or notarized.
+
 ## v0.7.10-beta.5 — public beta (prerelease), 2026-12-16
 
 **Prerelease.** v0.7.9 remains the current stable release.
