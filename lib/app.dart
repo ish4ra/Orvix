@@ -1,10 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:simple_icons/simple_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'desktop/desktop_brand.dart';
+import 'desktop/desktop_sidebar.dart';
 import 'desktop/desktop_style.dart';
 import 'models/media_item.dart';
 import 'screens/account_screen.dart';
@@ -776,7 +777,7 @@ class _OrvixShellState extends State<_OrvixShell> {
     final watchParty = _watchParty;
     final value = await showModalBottomSheet<int>(
       context: context,
-      backgroundColor: const Color(0xFF0D120E),
+      backgroundColor: desktopOr(DesktopColors.card, const Color(0xFF0D120E)),
       showDragHandle: true,
       // With Watch Party the menu is taller than a bottom sheet's default
       // share of a small phone: let it size to its rows and scroll.
@@ -845,7 +846,62 @@ class _OrvixShellState extends State<_OrvixShell> {
     }
   }
 
-  /// Desktop navigation rail, in the order of the destination screens.
+  /// The Windows and macOS sidebar, in the order of the destination screens.
+  static const _desktopDestinations = <DesktopDestination>[
+    DesktopDestination(
+      icon: Icons.home_outlined,
+      selectedIcon: Icons.home_rounded,
+      label: 'Home',
+    ),
+    DesktopDestination(
+      icon: Icons.search_rounded,
+      selectedIcon: Icons.search_rounded,
+      label: 'Search',
+    ),
+    DesktopDestination(
+      icon: Icons.video_library_outlined,
+      selectedIcon: Icons.video_library_rounded,
+      label: 'Library',
+    ),
+    DesktopDestination(
+      icon: Icons.cloud_outlined,
+      selectedIcon: Icons.cloud_rounded,
+      label: 'Clouds',
+    ),
+    DesktopDestination(
+      icon: Icons.extension_outlined,
+      selectedIcon: Icons.extension_rounded,
+      label: 'Sources',
+    ),
+    DesktopDestination(
+      icon: Icons.settings_outlined,
+      selectedIcon: Icons.settings_rounded,
+      label: 'Settings',
+    ),
+    DesktopDestination(
+      icon: Icons.account_circle_outlined,
+      selectedIcon: Icons.account_circle_rounded,
+      label: 'Account',
+    ),
+    DesktopDestination(
+      icon: Icons.favorite_border_rounded,
+      selectedIcon: Icons.favorite_rounded,
+      label: 'Support',
+    ),
+    DesktopDestination(
+      icon: Icons.info_outline_rounded,
+      selectedIcon: Icons.info_rounded,
+      label: 'About',
+    ),
+  ];
+
+  static const _desktopWatchParty = DesktopDestination(
+    icon: Icons.groups_outlined,
+    selectedIcon: Icons.groups_rounded,
+    label: 'Watch Party',
+  );
+
+  /// Tablet navigation rail, in the order of the destination screens.
   static const _railDestinations = <NavigationRailDestination>[
     NavigationRailDestination(
       icon: Icon(Icons.home_outlined),
@@ -1108,8 +1164,6 @@ class _OrvixShellState extends State<_OrvixShell> {
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < 720;
     final extended = width >= 1180;
-    final windowsDesktop = Platform.isWindows && !compact;
-    final railExtended = extended && !windowsDesktop;
 
     // One IndexedStack that is never re-keyed: every destination keeps its
     // State (Home's loaded catalog and scroll position, Search's query and
@@ -1189,6 +1243,34 @@ class _OrvixShellState extends State<_OrvixShell> {
 
     final watchParty = _watchParty;
     final order = _navOrder;
+    if (PlatformProfile.isDesktop) {
+      return Scaffold(
+        body: Row(
+          children: [
+            DesktopSidebar(
+              destinations: [
+                ..._desktopDestinations.take(5),
+                if (watchParty) _desktopWatchParty,
+                ..._desktopDestinations.skip(5),
+              ],
+              secondaryStart: watchParty ? 6 : 5,
+              selectedIndex: order.indexOf(_index),
+              onSelected: (position) => _selectDestination(order[position]),
+              extended: extended,
+              footer: watchParty
+                  ? WatchPartyRailIndicator(
+                      extended: extended,
+                      onOpen: _openWatchParty,
+                      hidden: _index == _watchPartyIndex,
+                    )
+                  : null,
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+
     final railDestinations = <NavigationRailDestination>[
       ..._railDestinations.take(5),
       if (watchParty) _railWatchParty,
@@ -1199,21 +1281,16 @@ class _OrvixShellState extends State<_OrvixShell> {
       onDestinationSelected: watchParty
           ? (position) => _selectDestination(order[position])
           : _selectDestination,
-      extended: railExtended,
-      minWidth: windowsDesktop ? 72 : 86,
+      extended: extended,
+      minWidth: 86,
       minExtendedWidth: 226,
       groupAlignment: -0.72,
       leading: Padding(
-        padding: EdgeInsets.fromLTRB(
-          windowsDesktop ? 10 : 7,
-          windowsDesktop ? 14 : 18,
-          windowsDesktop ? 10 : 7,
-          windowsDesktop ? 24 : 28,
-        ),
+        padding: const EdgeInsets.fromLTRB(7, 18, 7, 28),
         child: _OrvixBrand(
-          iconSize: windowsDesktop ? 48 : 72,
+          iconSize: 72,
           fontSize: 20,
-          showWordmark: railExtended,
+          showWordmark: extended,
         ),
       ),
       destinations: railDestinations,
@@ -1224,7 +1301,7 @@ class _OrvixShellState extends State<_OrvixShell> {
       rail = _RailWithFooter(
         rail: rail,
         footer: WatchPartyRailIndicator(
-          extended: railExtended,
+          extended: extended,
           onOpen: _openWatchParty,
           hidden: _index == _watchPartyIndex,
         ),
@@ -1342,7 +1419,7 @@ class _ContinueResumeHostState extends State<_ContinueResumeHost> {
 }
 
 
-/// The desktop rail in builds with Watch Party: the destinations scroll when
+/// The tablet rail in builds with Watch Party: the destinations scroll when
 /// the window is too short for them, and [footer] stays at the rail's foot.
 /// It wraps a plain [NavigationRail] because the rail's own options for this
 /// are newer than the Flutter the Legacy iOS build uses.
@@ -1574,11 +1651,14 @@ class _AboutScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _OrvixBrand(
-                iconSize: 68,
-                fontSize: 38,
-                showWordmark: true,
-              ),
+              if (PlatformProfile.isDesktop)
+                const DesktopOrvixBrand(markSize: 52)
+              else
+                const _OrvixBrand(
+                  iconSize: 68,
+                  fontSize: 38,
+                  showWordmark: true,
+                ),
               const SizedBox(height: 26),
               FutureBuilder<String>(
                 future: AppUpdateService.installedVersion(),
@@ -1591,7 +1671,7 @@ class _AboutScreen extends StatelessWidget {
                     style: Theme.of(context)
                         .textTheme
                         .headlineMedium
-                        ?.copyWith(fontWeight: FontWeight.w900),
+                        ?.copyWith(fontWeight: headingWeight),
                   );
                 },
               ),
@@ -1612,12 +1692,18 @@ class _AboutScreen extends StatelessWidget {
                 style: Theme.of(context)
                     .textTheme
                     .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w900),
+                    ?.copyWith(fontWeight: headingWeight),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Follow Orvix updates and join the community.',
-                style: TextStyle(color: Color(0xFF9EAAA0), height: 1.45),
+                style: TextStyle(
+                  color: desktopOr(
+                    DesktopColors.textMuted,
+                    const Color(0xFF9EAAA0),
+                  ),
+                  height: 1.45,
+                ),
               ),
               const SizedBox(height: 16),
               const Wrap(
@@ -1647,7 +1733,7 @@ class _AboutScreen extends StatelessWidget {
                 style: Theme.of(context)
                     .textTheme
                     .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w900),
+                    ?.copyWith(fontWeight: headingWeight),
               ),
               const SizedBox(height: 16),
               for (final (icon, text) in _features) _FeatureLine(icon, text),
