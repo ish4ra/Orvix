@@ -127,6 +127,15 @@ void main() {
     final exo =
         File('lib/screens/android_exo_player_screen.dart').readAsStringSync();
 
+    test('cloud library videos follow the same rule', () {
+      final library =
+          File('lib/screens/library_screen.dart').readAsStringSync();
+      expect(library,
+          contains('aiSinhala && await V2EnginePreferences()'));
+      expect(library, contains('aiSinhalaV2Enabled: aiSinhalaV2,'));
+      expect(library, contains('allowAiSinhalaV2: aiSinhalaV2,'));
+    });
+
     test('the kill switch is read only when AI Sinhala is on', () {
       expect(
         details,

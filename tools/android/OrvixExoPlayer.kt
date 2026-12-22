@@ -6,12 +6,15 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.SurfaceView
+import android.view.View
 import android.view.WindowManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -34,6 +37,7 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -45,6 +49,9 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
 import io.flutter.view.TextureRegistry
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -54,8 +61,9 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Orvix's Android ExoPlayer (Media3) bridge. Video renders into a Flutter
- * texture, so the whole player UI, including Android TV DPAD focus, stays in
- * Flutter. Subtitle cues, tracks, state, privacy-safe diagnostics and errors
+ * texture or, when the user chose Direct video output on Android TV, into a
+ * SurfaceView under the Flutter UI (see [surfaceFactory]). Either way the
+ * whole player UI, including DPAD focus, stays in Flutter. Subtitle cues, tracks, state, privacy-safe diagnostics and errors
  * are sent to Dart on the "orvix/exo_player" channel; Dart renders subtitles
  * in the user's chosen style.
  *
@@ -77,6 +85,20 @@ class OrvixExoPlayerChannel(
     private var nextId = 1L
     private var keepingScreenOn = false
 
+    /**
+     * The "orvix/exo_surface" platform view: a SurfaceView for the session
+     * whose id Dart passes. The display hardware composes that surface
+     * itself, so HDR10 and Dolby Vision reach the panel, which a Flutter
+     * texture (8-bit SDR) cannot do.
+     */
+    val surfaceFactory: PlatformViewFactory =
+        object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+            override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+                val id = ((args as? Map<*, *>)?.get("playerId") as? Number)?.toLong()
+                return OrvixExoSurface(context, if (id == null) null else sessions[id])
+            }
+        }
+
     init {
         channel.setMethodCallHandler(this)
     }
@@ -88,7 +110,11 @@ class OrvixExoPlayerChannel(
                 val session = OrvixExoSession(
                     id = id,
                     context = appContext,
-                    producer = textures.createSurfaceProducer(),
+                    producer = if (call.argument<Boolean>("directOutput") == true) {
+                        null
+                    } else {
+                        textures.createSurfaceProducer()
+                    },
                     channel = channel,
                     url = call.argument<String>("url") ?: "",
                     headers = call.argument<Map<String, String>>("headers") ?: emptyMap(),
@@ -96,6 +122,7 @@ class OrvixExoPlayerChannel(
                     preferredTextLanguage = call.argument<String>("preferredTextLanguage"),
                     preferredAudioLanguage = call.argument<String>("preferredAudioLanguage"),
                     textDisabled = call.argument<Boolean>("textDisabled") ?: false,
+                    fastSeek = call.argument<Boolean>("fastSeek") ?: false,
                     startMs = number(call, "startMs") ?: 0L,
                     onPlayingChanged = { updateKeepScreenOn() },
                 )
@@ -247,7 +274,8 @@ private class TransferStats : TransferListener {
 private class OrvixExoSession(
     private val id: Long,
     context: Context,
-    private val producer: TextureRegistry.SurfaceProducer,
+    /** Null with Direct output: an [OrvixExoSurface] supplies the surface. */
+    private val producer: TextureRegistry.SurfaceProducer?,
     private val channel: MethodChannel,
     url: String,
     headers: Map<String, String>,
@@ -255,6 +283,7 @@ private class OrvixExoSession(
     preferredTextLanguage: String?,
     preferredAudioLanguage: String?,
     textDisabled: Boolean,
+    fastSeek: Boolean,
     startMs: Long,
     private val onPlayingChanged: () -> Unit,
 ) : Player.Listener, TextureRegistry.SurfaceProducer.Callback {
@@ -269,8 +298,8 @@ private class OrvixExoSession(
     private var loadErrors = 0
     private var droppedFrames = 0L
 
-    val textureId: Long = producer.id()
-    val handlesCropAndRotation: Boolean = producer.handlesCropAndRotation()
+    val textureId: Long = producer?.id() ?: -1L
+    val handlesCropAndRotation: Boolean = producer?.handlesCropAndRotation() ?: true
     val player: ExoPlayer
 
     private val ticker = object : Runnable {
@@ -408,7 +437,7 @@ private class OrvixExoSession(
         val mediaSources = DefaultMediaSourceFactory(context)
             .setDataSourceFactory(dataSources)
             .setLoadErrorHandlingPolicy(
-                if (patientStartup) PatientLoadErrorPolicy() else DefaultLoadErrorHandlingPolicy()
+                if (patientStartup) PatientLoadErrorPolicy() else StreamLoadErrorPolicy(transfer)
             )
         val offset = subtitleOffsetUs
         val renderers = object : DefaultRenderersFactory(context) {
@@ -426,12 +455,28 @@ private class OrvixExoSession(
                 }
             }
         }.setEnableDecoderFallback(true)
+        // Media3 buffers up to about 144 MB on the Java heap whatever its size.
+        // On a TV with a small heap a high-bitrate 4K film could use all of
+        // it, so the buffer never takes more than half.
+        val bufferBytes = (Runtime.getRuntime().maxMemory() / 2L)
+            .coerceIn(MIN_BUFFER_BYTES, MAX_BUFFER_BYTES)
+            .toInt()
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(20_000, 60_000, 2_500, 5_000)
+            .setBufferDurationsMs(30_000, 90_000, 2_500, 5_000)
+            .setTargetBufferBytes(bufferBytes)
             .build()
         player = ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(mediaSources)
             .setLoadControl(loadControl)
+            // Land on a keyframe when one is within two seconds: skipping with
+            // the remote then resumes at once instead of decoding up to it.
+            .setSeekParameters(
+                if (fastSeek) {
+                    SeekParameters(SEEK_TOLERANCE_US, SEEK_TOLERANCE_US)
+                } else {
+                    SeekParameters.EXACT
+                }
+            )
             .setHandleAudioBecomingNoisy(true)
             .build()
         // Movie audio attributes without audio-focus handling: a focus
@@ -462,23 +507,46 @@ private class OrvixExoSession(
         player.addListener(this)
         player.addAnalyticsListener(analytics)
 
-        producer.setCallback(this)
-        val surface = producer.getSurface()
-        player.setVideoSurface(surface)
-        needsSurface = surface == null
+        if (producer != null) {
+            producer.setCallback(this)
+            val surface = producer.getSurface()
+            player.setVideoSurface(surface)
+            needsSurface = surface == null
+        }
 
         player.setMediaItem(MediaItem.fromUri(url), startMs.coerceAtLeast(0L))
         player.playWhenReady = true
         player.prepare()
         main.post(ticker)
-        diag("created", mapOf("patient" to patientStartup, "resumeMs" to startMs))
+        diag(
+            "created",
+            mapOf(
+                "patient" to patientStartup,
+                "resumeMs" to startMs,
+                "output" to if (producer == null) "direct" else "texture",
+                "bufferMb" to bufferBytes / (1024 * 1024),
+            )
+        )
     }
 
     fun isPlayingNow(): Boolean = !released && player.isPlaying
 
+    /** Direct output: draws into [view] until it is detached. */
+    fun attachSurfaceView(view: SurfaceView) {
+        if (released || producer != null) return
+        player.setVideoSurfaceView(view)
+        diag("surface", mapOf("state" to "direct"))
+    }
+
+    fun detachSurfaceView(view: SurfaceView) {
+        if (released || producer != null) return
+        player.clearVideoSurfaceView(view)
+    }
+
     override fun onSurfaceAvailable() {
+        val texture = producer ?: return
         if (released || !needsSurface) return
-        player.setVideoSurface(producer.getSurface())
+        player.setVideoSurface(texture.getSurface())
         needsSurface = false
         diag("surface", mapOf("state" to "available"))
     }
@@ -571,6 +639,7 @@ private class OrvixExoSession(
                         "sampleRate" to format.sampleRate,
                         "width" to format.width,
                         "height" to format.height,
+                        "hdr" to hdrName(format),
                         "frameRate" to format.frameRate.toDouble(),
                         "bitrate" to format.bitrate,
                         "selected" to group.isTrackSelected(trackIndex),
@@ -677,6 +746,15 @@ private class OrvixExoSession(
         send(payload)
     }
 
+    private fun hdrName(format: Format): String? {
+        if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) return "Dolby Vision"
+        return when (format.colorInfo?.colorTransfer) {
+            C.COLOR_TRANSFER_ST2084 -> "HDR10"
+            C.COLOR_TRANSFER_HLG -> "HLG"
+            else -> null
+        }
+    }
+
     private fun supportName(support: Int): String = when (support) {
         C.FORMAT_HANDLED -> "handled"
         C.FORMAT_EXCEEDS_CAPABILITIES -> "exceedsCapabilities"
@@ -744,7 +822,31 @@ private class OrvixExoSession(
         player.removeListener(this)
         player.removeAnalyticsListener(analytics)
         player.release()
-        producer.release()
+        producer?.release()
+    }
+
+    private companion object {
+        const val MIN_BUFFER_BYTES = 32L * 1024L * 1024L
+        const val MAX_BUFFER_BYTES = 144L * 1024L * 1024L
+        const val SEEK_TOLERANCE_US = 2_000_000L
+    }
+}
+
+/** Hosts one session's video in a SurfaceView for Direct output. */
+private class OrvixExoSurface(
+    context: Context,
+    private val session: OrvixExoSession?,
+) : PlatformView {
+    private val surface = SurfaceView(context)
+
+    init {
+        session?.attachSurfaceView(surface)
+    }
+
+    override fun getView(): View = surface
+
+    override fun dispose() {
+        session?.detachSurfaceView(surface)
     }
 }
 
@@ -767,6 +869,35 @@ private class PatientLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
         val base = super.getRetryDelayMsFor(loadErrorInfo)
         if (base == C.TIME_UNSET) return C.TIME_UNSET
         return base.coerceIn(1_000L, 3_000L)
+    }
+}
+
+/**
+ * Remote streams (cloud, debrid, HTTP). Until the first byte Media3's own
+ * retry count applies, so a dead source is reported promptly. Once the film
+ * has been arriving, a dropped connection is retried for about half a minute
+ * while the buffer plays on; the reconnect resumes at the same byte. Answers
+ * that waiting cannot change (an expired link, a missing file) stop after
+ * three tries.
+ */
+@OptIn(markerClass = [UnstableApi::class])
+private class StreamLoadErrorPolicy(
+    private val transfer: TransferStats,
+) : DefaultLoadErrorHandlingPolicy() {
+    override fun getMinimumLoadableRetryCount(dataType: Int): Int =
+        if (transfer.bytes.get() > 0L) 10 else super.getMinimumLoadableRetryCount(dataType)
+
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+        val error = loadErrorInfo.exception
+        if (error is HttpDataSource.InvalidResponseCodeException &&
+            error.responseCode in 400..499 &&
+            error.responseCode != 408 &&
+            error.responseCode != 429 &&
+            loadErrorInfo.errorCount > 3
+        ) {
+            return C.TIME_UNSET
+        }
+        return super.getRetryDelayMsFor(loadErrorInfo)
     }
 }
 

@@ -29,6 +29,7 @@ class OrvixExoTrack {
     this.height,
     this.frameRate,
     this.sampleRate,
+    this.hdr,
   });
 
   factory OrvixExoTrack.fromMap(Map<Object?, Object?> map) => OrvixExoTrack(
@@ -49,6 +50,7 @@ class OrvixExoTrack {
         height: _positiveInt(map['height']),
         frameRate: _positiveDouble(map['frameRate']),
         sampleRate: _positiveInt(map['sampleRate']),
+        hdr: _clean(map['hdr']),
       );
 
   /// 'audio' or 'text'.
@@ -76,6 +78,10 @@ class OrvixExoTrack {
   bool get isText => type == 'text';
   bool get isAudio => type == 'audio';
   bool get isVideo => type == 'video';
+
+  /// "Dolby Vision", "HDR10" or "HLG"; null for SDR or when the file does
+  /// not say.
+  final String? hdr;
 
   /// Media3's MIME type for subtitles it parsed while reading the file. The
   /// format the file really carries is then in [codecs].
@@ -235,6 +241,8 @@ class OrvixExoBitmapCue {
 class OrvixExoValue {
   const OrvixExoValue({
     this.textureId,
+    this.playerId,
+    this.directOutput = false,
     this.handlesCropAndRotation = true,
     this.state = OrvixExoState.idle,
     this.playing = false,
@@ -269,6 +277,12 @@ class OrvixExoValue {
   });
 
   final int? textureId;
+
+  /// The native player, for the Direct output surface.
+  final int? playerId;
+
+  /// Video goes to a native SurfaceView instead of a Flutter texture.
+  final bool directOutput;
   final bool handlesCropAndRotation;
   final OrvixExoState state;
   final bool playing;
@@ -332,6 +346,8 @@ class OrvixExoValue {
 
   OrvixExoValue copyWith({
     int? textureId,
+    int? playerId,
+    bool? directOutput,
     bool? handlesCropAndRotation,
     OrvixExoState? state,
     bool? playing,
@@ -367,6 +383,8 @@ class OrvixExoValue {
   }) =>
       OrvixExoValue(
         textureId: textureId ?? this.textureId,
+        playerId: playerId ?? this.playerId,
+        directOutput: directOutput ?? this.directOutput,
         handlesCropAndRotation:
             handlesCropAndRotation ?? this.handlesCropAndRotation,
         state: state ?? this.state,
@@ -468,8 +486,8 @@ class OrvixExoError {
 /// Transport to the native player. Production uses the "orvix/exo_player"
 /// method channel; tests install a fake.
 abstract class OrvixExoBackend {
-  /// Creates a native player and returns its id, texture id and whether the
-  /// texture already applies rotation.
+  /// Creates a native player and returns its id, texture id (-1 with Direct
+  /// output) and whether the output already applies rotation.
   Future<({int id, int textureId, bool handlesCropAndRotation})> create(
     Map<String, Object?> arguments,
   );
@@ -540,6 +558,8 @@ class OrvixExoController extends ValueNotifier<OrvixExoValue> {
     this.preferredTextLanguage,
     this.preferredAudioLanguage,
     this.textDisabled = false,
+    this.directOutput = false,
+    this.fastSeek = false,
     this.startPosition = Duration.zero,
     OrvixExoBackend? backend,
   })  : _backend = backend ?? defaultBackend,
@@ -562,6 +582,14 @@ class OrvixExoController extends ValueNotifier<OrvixExoValue> {
 
   /// Start with embedded subtitles off (the user turned them off before).
   final bool textDisabled;
+
+  /// Draws into a native SurfaceView (see `ExoDirectSurface`), which can
+  /// show HDR, instead of a Flutter texture.
+  final bool directOutput;
+
+  /// Seeks land on a keyframe within two seconds when there is one, instead
+  /// of decoding up to the exact position.
+  final bool fastSeek;
   final Duration startPosition;
   final OrvixExoBackend _backend;
 
@@ -580,6 +608,8 @@ class OrvixExoController extends ValueNotifier<OrvixExoValue> {
       'preferredTextLanguage': preferredTextLanguage,
       'preferredAudioLanguage': preferredAudioLanguage,
       'textDisabled': textDisabled,
+      'directOutput': directOutput,
+      'fastSeek': fastSeek,
       'startMs': startPosition.inMilliseconds,
     });
     if (_disposed) {
@@ -590,9 +620,13 @@ class OrvixExoController extends ValueNotifier<OrvixExoValue> {
     _backend.listen(created.id, _onEvent);
     value = value.copyWith(
       textureId: created.textureId,
+      playerId: created.id,
+      directOutput: directOutput,
       handlesCropAndRotation: created.handlesCropAndRotation,
       state: OrvixExoState.buffering,
       playWhenReady: true,
+      // Until the first report, so a resumed film never shows 0:00.
+      position: startPosition,
     );
     if (_subtitleOffset != Duration.zero) {
       await setSubtitleOffset(_subtitleOffset);

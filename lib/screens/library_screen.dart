@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../ai_subtitles/v2_engine_preferences.dart';
 import '../services/cloud_preferences_service.dart';
 import '../services/orvix_account_service.dart';
 import '../services/pikpak_service.dart';
@@ -28,9 +29,12 @@ Future<void> _openCloudPlayer(
   required String title,
 }) async {
   final preference = await PlayerEnginePreferencesService.get();
-  // AI Sinhala runs in the MPV player; keep it there when it is enabled.
+  // The legacy AI Sinhala engine runs in the MPV player; keep it there. V2
+  // draws over either player, so it follows the normal engine choice.
   final aiSinhala =
       Platform.isAndroid && await AiSinhalaPreferencesService.isEnabled();
+  final aiSinhalaV2 =
+      aiSinhala && await V2EnginePreferences().isV2EngineEnabled();
   final engine = PlayerEngineRouter.choose(
     preference: preference,
     isAndroid: Platform.isAndroid,
@@ -38,6 +42,7 @@ Future<void> _openCloudPlayer(
     url: url,
     releaseHint: title,
     aiSinhalaEnabled: aiSinhala,
+    aiSinhalaV2Enabled: aiSinhalaV2,
   );
 
   if (engine == PlayerEngineKind.exoPlayer && Platform.isAndroid) {
@@ -46,6 +51,7 @@ Future<void> _openCloudPlayer(
         builder: (_) => AndroidExoPlayerScreen(
           url: url,
           title: title,
+          allowAiSinhalaV2: aiSinhalaV2,
         ),
       ),
     );

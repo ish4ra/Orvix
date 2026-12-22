@@ -180,6 +180,66 @@ class ExoErrorClassifier {
   }
 }
 
+/// Decides whether a film that was already playing is reopened after a
+/// fatal error, and how long to wait first. Local Free P2P torrents have
+/// their own policy; this one is for cloud, debrid and HTTP streams.
+///
+/// A dropped connection is worth several tries, a decoder or audio output
+/// that failed mid-film (an HDMI change, the TV waking up) one, and an
+/// expired link or protected video none.
+class ExoStreamRecovery {
+  ExoStreamRecovery({Stopwatch? clock}) : _clock = clock ?? Stopwatch();
+
+  /// Playback this long after a recovery counts as healthy again.
+  static const healthyAfter = Duration(seconds: 60);
+
+  final Stopwatch _clock;
+  int _attempts = 0;
+
+  int get attempts => _attempts;
+
+  static int limitFor(ExoErrorDiagnosis diagnosis, int? httpStatus) =>
+      switch (diagnosis.category) {
+        ExoErrorCategory.network => 4,
+        ExoErrorCategory.source => httpStatus != null && httpStatus >= 500 ? 3 : 0,
+        ExoErrorCategory.decoder ||
+        ExoErrorCategory.audio ||
+        ExoErrorCategory.lifecycle ||
+        ExoErrorCategory.unknown =>
+          1,
+        ExoErrorCategory.format || ExoErrorCategory.drm => 0,
+      };
+
+  /// The wait before reopening the stream, or null to show the error.
+  Duration? next(ExoErrorDiagnosis diagnosis, {int? httpStatus}) {
+    if (_clock.isRunning && _clock.elapsed >= healthyAfter) _attempts = 0;
+    _clock
+      ..stop()
+      ..reset();
+    if (_attempts >= limitFor(diagnosis, httpStatus)) return null;
+    _attempts++;
+    return switch (diagnosis.category) {
+      ExoErrorCategory.network ||
+      ExoErrorCategory.source =>
+        Duration(seconds: 1 << (_attempts - 1)),
+      _ => const Duration(milliseconds: 500),
+    };
+  }
+
+  /// The film is playing again.
+  void playing() {
+    if (_attempts > 0 && !_clock.isRunning) _clock.start();
+  }
+
+  /// The user pressed Retry: start counting again.
+  void reset() {
+    _attempts = 0;
+    _clock
+      ..stop()
+      ..reset();
+  }
+}
+
 /// Where a stream is on its way to the first frame.
 enum ExoStartupStage {
   /// The native player is being created.

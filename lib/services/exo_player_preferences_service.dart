@@ -280,6 +280,8 @@ class ExoPlayerPreferencesService {
   static const subtitlesEnabledKey = 'orvix_exo_subtitles_enabled_v1';
   static const subtitleLanguageKey = 'orvix_exo_subtitle_language_v1';
   static const audioLanguageKey = 'orvix_exo_audio_language_v1';
+  static const directOutputKey = 'orvix_exo_direct_output_v1';
+  static const hdrHintKey = 'orvix_exo_hdr_hint_v1';
 
   static const seekSteps = <int>[5, 10, 15, 30, 60];
   static const defaultSeekStep = 10;
@@ -387,6 +389,29 @@ class ExoPlayerPreferencesService {
     } else {
       await prefs.setString(subtitleLanguageKey, clean);
     }
+  }
+
+  /// Android TV "Direct" video output: a native surface that can show HDR.
+  /// Off (a Flutter texture) unless the user turned it on.
+  static Future<bool> directOutput() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(directOutputKey) ?? false;
+  }
+
+  static Future<void> setDirectOutput(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(directOutputKey, enabled);
+  }
+
+  /// The one-time pointer to Direct output was shown.
+  static Future<bool> hdrHintShown() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(hdrHintKey) ?? false;
+  }
+
+  static Future<void> setHdrHintShown() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(hdrHintKey, true);
   }
 
   static Future<String?> audioLanguage() async {

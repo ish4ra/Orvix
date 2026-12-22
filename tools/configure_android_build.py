@@ -284,7 +284,12 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             flutterEngine.renderer,
             this
-        )
+        ).also { player ->
+            flutterEngine.platformViewsController.registry.registerViewFactory(
+                "orvix/exo_surface",
+                player.surfaceFactory
+            )
+        }
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
