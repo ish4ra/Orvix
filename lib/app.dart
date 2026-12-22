@@ -108,7 +108,7 @@ class _OrvixAppState extends State<OrvixApp>
       debugShowCheckedModeBanner: false,
       title: 'Orvix',
       themeMode: ThemeMode.dark,
-      darkTheme: ThemeData(
+      darkTheme: PlatformProfile.isAndroidTv ? orvixTvTheme() : ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
         colorScheme: colorScheme,
