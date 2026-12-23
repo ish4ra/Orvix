@@ -450,22 +450,38 @@ class LanKeyPairingServer {
     ));
   }
 
-  /// The first private IPv4 address of this device (`192.168/16`, then
-  /// `10/8`, then `172.16/12`), or null.
+  /// The private IPv4 address of this device a phone at home can open, or
+  /// null: `192.168/16`, then `10/8`, then `172.16/12`, and addresses in
+  /// [_sideNetworks] only when there is no other.
   static Future<InternetAddress?> defaultLanAddress() async {
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
       includeLoopback: false,
     );
+    return chooseLanAddress(<(String, InternetAddress)>[
+      for (final interface in interfaces)
+        for (final address in interface.addresses) (interface.name, address),
+    ]);
+  }
+
+  /// Wi-Fi Direct, VPN and mobile data. The device has an address there as
+  /// well (Wi-Fi Direct's is always 192.168.49.1), but a phone on the home
+  /// network cannot reach it.
+  static final RegExp _sideNetworks =
+      RegExp(r'^(p2p|tun|tap|ppp|wg|ipsec|rmnet|ccmni|v4-)');
+
+  /// [defaultLanAddress] for the given (interface name, address) pairs.
+  @visibleForTesting
+  static InternetAddress? chooseLanAddress(
+      List<(String, InternetAddress)> addresses) {
     InternetAddress? best;
     var bestRank = 99;
-    for (final interface in interfaces) {
-      for (final address in interface.addresses) {
-        final rank = _privateRank(address.address);
-        if (rank < bestRank) {
-          best = address;
-          bestRank = rank;
-        }
+    for (final (interface, address) in addresses) {
+      final rank = _privateRank(address.address) +
+          (_sideNetworks.hasMatch(interface) ? 10 : 0);
+      if (rank < bestRank) {
+        best = address;
+        bestRank = rank;
       }
     }
     return best;
