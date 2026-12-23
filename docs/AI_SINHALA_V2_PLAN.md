@@ -217,10 +217,11 @@ a user key. Reply `text/event-stream`: each `data:` is one `<id>|<Sinhala>`
 line; `event: error` carries `{error, status, retryAfterSeconds}`;
 `event: done` may carry `{finishReason}`; `data: [DONE]` ends it. A body
 `{v: 2, probe: true}` is a credentials check. The server side is in the
-repository since Phase 6 but is **not deployed**. Its per-user quota calls two
-database functions that no migration creates yet (the proposed SQL is in the
-function's `README.md` and needs owner approval); until they exist, `v: 2`
-fails closed with `quota_unavailable`, and V1 is unaffected.
+repository since Phase 6 but is **not deployed**. Its per-user quota needs the
+migration `20261223120000_ai_sinhala_v2_quota.sql`, which is not applied either
+and needs owner approval; until it is, `v: 2` fails closed with
+`quota_unavailable`, and V1 is unaffected. The function's `README.md` has the
+steps.
 
 Until then, playback with Orvix Managed selected uses the Gemini key the user
 saved for AI Sinhala, if there is one (the V2 `provider.gemini` slot, else the

@@ -23,6 +23,7 @@ expected for them and must not be "fixed" with a policy.
 | `supporters` | Public contract `list_public_supporters()`; direct read kept for released apps | select (`is_public and is_active`), temporary | same | writes only from supporter webhooks (service role); see below |
 | `orvix_admins` | Service only | none | none | currently unused; `orvix-admin` checks a fixed owner id |
 | `orvix_analytics_*` | Service only (`orvix-telemetry`, `orvix-admin`) | none | none | `user_id` is set null when the account is deleted |
+| `orvix_ai_si_v2_usage` | Service only, through the two quota functions (`translate-subtitle-si` `v: 2`) | none | none | not deployed yet; cascades from `auth.users` |
 | `orvix_watch_rooms`, `orvix_watch_room_participants`, `orvix_watch_room_messages`, `orvix_watch_rate_limits` | RPC-only (`watch_party_*`) | none | none | Watch Party, see `docs/WATCH_PARTY.md`; not deployed yet; cascade from `auth.users` |
 
 ### Public supporters
@@ -89,6 +90,7 @@ row level security does not cover) on top of Supabase's default privileges.
 | `approve_tv_login_session(text)` | definer | `auth.uid()` (required) | authenticated |
 | `begin/complete/release_tv_login_exchange`, `claim_tv_login_session` | definer | device code + nonce / exchange token | service_role |
 | `delete_orvix_account_data(uuid)` | invoker | user id from the verified JWT in `delete-account` | service_role |
+| `orvix_ai_si_v2_consume_quota(uuid, date, integer, integer)`, `orvix_ai_si_v2_release_quota(uuid, date, integer)` | definer, `search_path=''` | user id from the verified JWT in `translate-subtitle-si` | service_role |
 | `load_orvix_credentials()`, `save_orvix_credentials(p_payload)` | production-only | `auth.uid()` | authenticated |
 | `list_public_supporters()` | definer, `search_path=''` | none (public) | anon, authenticated, service_role |
 | `watch_party_create`, `_join`, `_leave`, `_sync`, `_set_media`, `_set_playback`, `_send_message`, `_remove_participant`, `_transfer_host`, `_close` | definer, `search_path=''` | `auth.uid()` (required); host checked against the room | authenticated |
@@ -126,6 +128,7 @@ topic. Details and deployment checks: `docs/WATCH_PARTY.md`.
 | `supporters-bmc-webhook` | Buy Me a Coffee | off | HMAC-SHA256 signature |
 | `supporters-kofi-webhook` | Ko-fi | off | verification token |
 | `translate-subtitle-si`, `transcribe-audio-si`, `subdl-transcript`, `opensubtitles-exact` | app | on (legacy anon JWT) | none beyond the public anon key |
+| `translate-subtitle-si` with `v: 2` | signed-in app | on (user JWT) | the user is checked with `auth/v1/user`, guests are refused, and each user has a daily quota |
 
 `verify_jwt` is a deployment setting; the values above are what the code and
 its comments expect, not a reading of the production project.
@@ -147,6 +150,7 @@ and roll back):
 supabase/tests/security/run.sh         "postgresql://localhost:5432/scratch"
 supabase/tests/tv_login/run.sh         "postgresql://localhost:5432/scratch"
 supabase/tests/account_deletion/run.sh "postgresql://localhost:5432/scratch"
+supabase/tests/ai_sinhala_quota/run.sh "postgresql://localhost:5432/scratch"
 supabase/tests/watch_party/run.sh      "postgresql://localhost:5432/scratch"
 # Needs committed data, so it creates and drops its own database:
 supabase/tests/watch_party/concurrency.sh "postgresql://localhost:5432/postgres"
