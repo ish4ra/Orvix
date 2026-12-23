@@ -243,6 +243,10 @@ class SourceResolver {
   }
 
   /// Cancels every source and timer. Safe to call more than once.
+  ///
+  /// It does not wait for a source that is busy with something it cannot
+  /// interrupt, like FFprobe on a slow server or an online search. Whatever
+  /// such a source still finds is dropped.
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
@@ -253,7 +257,7 @@ class SourceResolver {
     _subs.clear();
     _running.clear();
     for (final sub in subs) {
-      await sub.cancel();
+      unawaited(sub.cancel().catchError((Object _) {}));
     }
     await _events.close();
   }

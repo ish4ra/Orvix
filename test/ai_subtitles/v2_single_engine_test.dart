@@ -8,7 +8,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:orvix/ai_subtitles/acquire/extraction/extraction_backend.dart';
+import 'package:orvix/ai_subtitles/acquire/extraction/ffmpegkit_tail_backend.dart';
 import 'package:orvix/ai_subtitles/acquire/media_context.dart';
+import 'package:orvix/ai_subtitles/acquire/sources/embedded_progressive_source.dart';
 import 'package:orvix/ai_subtitles/acquire/sources/transcript_source.dart';
 import 'package:orvix/ai_subtitles/ai_subtitle_controller.dart';
 import 'package:orvix/ai_subtitles/core/source_identity.dart';
@@ -30,6 +33,21 @@ import 'fakes/scripted_provider.dart';
 
 const _geminiKey = 'AIzaSyFAKE-orvix-test-key-000000000000000';
 const _embedded = SourceIdentity(kind: 'embedded', locator: '2');
+
+/// FFprobe on a slow server; it cannot be interrupted.
+class _SlowFfprobe implements FfmpegRunner {
+  final Completer<void> started = Completer<void>();
+  final Completer<String?> answer = Completer<String?>();
+
+  @override
+  Future<String?> probe(List<String> arguments) {
+    started.complete();
+    return answer.future;
+  }
+
+  @override
+  Future<bool> run(List<String> arguments) async => false;
+}
 
 class _EmptyVault implements SecureStoreAdapter {
   final Map<String, String> values = <String, String>{};
@@ -444,6 +462,37 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 5));
       expect(searches, 0);
       expect(c.sourceResolver, isNull);
+      c.dispose();
+    });
+
+    test('a chosen file does not wait for FFprobe', () async {
+      final ffprobe = _SlowFfprobe();
+      final c = controller(
+        sources: (request) => <TranscriptSource>[
+          EmbeddedProgressiveSource(
+            backends: <ProgressiveExtractionBackend>[
+              FfmpegKitTailBackend(
+                  runner: ffprobe, platformSupported: () => true),
+            ],
+            playhead: request.playhead,
+            isIos: () => false,
+          ),
+        ],
+      );
+      await c.startSession(
+        mediaIdentity: 'tt1',
+        media: MediaContext(mediaUrl: 'https://cdn.example.org/a.mkv'),
+      );
+      await ffprobe.started.future;
+      final started = await c
+          .useChosenTranscript(
+            utf8.encode('1\n00:00:01,000 --> 00:00:03,000\nSay my name now.\n'),
+            locator: 'os-1',
+          )
+          .timeout(const Duration(seconds: 2));
+      expect(started, isTrue);
+      expect(c.ownsSubtitles, isTrue);
+      ffprobe.answer.complete(null);
       c.dispose();
     });
 
