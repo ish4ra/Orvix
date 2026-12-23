@@ -1011,7 +1011,11 @@ async fn orvix_progressive_srt_response(
 
     let map_value = format!("0:s:{}", track_id - 1000);
     let from_seconds = format!("{:.3}", from_ms as f64 / 1000.0);
-    let window_seconds = format!("{:.3}", window_ms as f64 / 1000.0);
+    // The window's end on the container's clock, which -copyts keeps.
+    let end_seconds = format!(
+        "{:.3}",
+        (start_ms.unwrap_or(0) + from_ms + window_ms) as f64 / 1000.0
+    );
     let mut cmd = tokio::process::Command::new("ffmpeg");
     // The child belongs to the response body below: when the client
     // disconnects or cancels, axum drops the body, the child is dropped with
@@ -1035,9 +1039,6 @@ async fn orvix_progressive_srt_response(
     if from_ms > 0 {
         cmd.args(["-ss", &from_seconds]);
     }
-    if window_ms > 0 {
-        cmd.args(["-t", &window_seconds]);
-    }
     cmd.args([
         "-copyts",
         "-i",
@@ -1049,12 +1050,13 @@ async fn orvix_progressive_srt_response(
         "-dn",
         "-c:s",
         "srt",
-        "-flush_packets",
-        "1",
-        "-f",
-        "srt",
-        "pipe:1",
     ]);
+    if window_ms > 0 {
+        // An output option: FFmpeg ignores -t before -i for a subtitle that
+        // is converted, and reads the whole file.
+        cmd.args(["-to", &end_seconds]);
+    }
+    cmd.args(["-flush_packets", "1", "-f", "srt", "pipe:1"]);
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null());
