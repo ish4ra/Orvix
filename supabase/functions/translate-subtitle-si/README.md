@@ -120,5 +120,8 @@ deno test --allow-read --no-remote supabase/functions/translate-subtitle-si/
 
 `v1_test.ts` locks the v1 requests and replies; `v2_test.ts` covers sign-in,
 the quota, the Gemini request, the SSE reply as the app parses it, and that
-nothing sensitive is logged. They need no network, environment or project.
+nothing sensitive is logged. `contract_test.ts` checks the function against
+`test/fixtures/ai_subtitles/orvix_managed_v2.json`, the requests and replies
+that the app's own tests use, so the two cannot drift apart. They need no
+network, environment or project.
 Nothing here deploys the function.
