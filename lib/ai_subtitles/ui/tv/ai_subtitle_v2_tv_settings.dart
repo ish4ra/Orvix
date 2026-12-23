@@ -56,8 +56,9 @@ class _AiSubtitleV2TvEntryState extends State<AiSubtitleV2TvEntry> {
             icon: Icons.subtitles_rounded,
             title: 'AI Sinhala Engine V2',
             badge: 'BETA',
-            subtitle: 'Off by default. Turn it off at any time to go back to '
-                'the current engine from the next video.',
+            subtitle: 'Needs AI Sinhala subtitles on as well. Off by default. '
+                'Turn it off at any time to go back to the current engine '
+                'from the next video.',
             toggle: _controller.engineEnabled,
             enabled: _controller.loaded,
             onPressed: () =>
@@ -267,8 +268,9 @@ class _AiSubtitleV2TvSettingsState extends State<AiSubtitleV2TvSettings> {
           icon: Icons.subtitles_rounded,
           title: 'AI Sinhala Engine V2',
           badge: 'BETA',
-          subtitle: 'Off by default. Turn it off at any time to go back to '
-              'the current engine from the next video.',
+          subtitle: 'Needs AI Sinhala subtitles on as well. Off by default. '
+              'Turn it off at any time to go back to the current engine from '
+              'the next video.',
           toggle: _controller.engineEnabled,
           enabled: _controller.loaded,
           preferred: true,

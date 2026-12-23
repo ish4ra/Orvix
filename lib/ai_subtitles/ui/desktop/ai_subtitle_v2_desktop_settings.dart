@@ -96,9 +96,9 @@ class _EngineSwitch extends StatelessWidget {
       subtitle: const Padding(
         padding: EdgeInsets.only(top: 6),
         child: Text(
-          'Off by default. Switch it off at any time to return to the '
-          'current AI Sinhala engine; it applies from the next video you '
-          'play.',
+          'Needs AI Sinhala subtitles on as well. Off by default. Switch it '
+          'off at any time to return to the current AI Sinhala engine; it '
+          'applies from the next video you play.',
           style: TextStyle(height: 1.45, color: _muted),
         ),
       ),

@@ -358,6 +358,25 @@ void main() {
     });
   });
 
+  testWidgets('the V2 switch says that AI Sinhala has to be on as well',
+      (tester) async {
+    PlatformProfile.debugAndroidTvOverride = true;
+    final h = _Harness();
+    for (final page in [
+      Scaffold(body: AiSubtitleV2PhoneEntry(controller: h.controller())),
+      Scaffold(body: AiSubtitleV2DesktopEntry(controller: h.controller())),
+      Scaffold(body: AiSubtitleV2TvEntry(controller: h.controller())),
+      AiSubtitleV2TvSettings(controller: h.controller()),
+    ]) {
+      await _pump(tester, page, const Size(960, 540));
+      // First, because an unfocused TV tile shows two lines only.
+      expect(find.textContaining(RegExp('^Needs AI Sinhala subtitles on')),
+          findsOneWidget,
+          reason: '$page');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('the V2 switch defaults to off and persists with one tap',
       (tester) async {
     final h = _Harness();
