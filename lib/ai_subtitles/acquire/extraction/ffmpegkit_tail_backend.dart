@@ -132,11 +132,19 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
     return parseProbe(output);
   }
 
+  /// Every line of FFprobe's JSON begins with one of these.
+  static final RegExp _jsonLine = RegExp(r'^\s*["{}\]]');
+
   /// Parses FFprobe's JSON (`-show_entries ... -of json`).
+  ///
+  /// FFmpegKit returns the session's whole log, so messages such as
+  /// `[ac3 @ 0x7f...] error decoding the audio block` stand between the
+  /// lines of the JSON; one damaged frame is enough for that.
   static ProbedTracks? parseProbe(String output) {
     final Object? decoded;
     try {
-      decoded = jsonDecode(output);
+      decoded = jsonDecode(
+          LineSplitter.split(output).where(_jsonLine.hasMatch).join('\n'));
     } catch (_) {
       return null;
     }

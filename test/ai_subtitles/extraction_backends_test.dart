@@ -285,6 +285,58 @@ void main() {
       expect(probe.tracks.last.isForced, isTrue);
     });
 
+    test('finds the tracks when FFmpeg complains about a damaged frame', () {
+      // FFprobe 8.1.2 on a film with a damaged audio frame. FFmpegKit returns
+      // the session's log, so the messages stand inside the JSON.
+      final probe = FfmpegKitTailBackend.parseProbe('''
+{
+[ac3 @ 0x560fa0612b80] expacc 126 is out-of-range
+[ac3 @ 0x560fa0612b80] error decoding the audio block
+    "programs": [
+
+    ],
+    "stream_groups": [
+
+    ],
+    "streams": [
+        {
+            "index": 0,
+            "codec_name": "ac3",
+            "codec_type": "audio",
+            "disposition": {
+                "forced": 0,
+                "hearing_impaired": 0
+            },
+            "tags": {
+
+            }
+        },
+        {
+            "index": 1,
+            "codec_name": "subrip",
+            "codec_type": "subtitle",
+            "disposition": {
+                "forced": 0,
+                "hearing_impaired": 0
+            },
+            "tags": {
+                "language": "eng",
+                "title": "English [full]"
+            }
+        }
+    ],
+    "format": {
+        "start_time": "0.000000",
+        "duration": "60.000000"
+    }
+}
+''');
+      final track = probe!.tracks.single;
+      expect((track.trackIndex, track.language, track.title),
+          (1, 'eng', 'English [full]'));
+      expect(probe.duration, const Duration(minutes: 1));
+    });
+
     test('window arguments seek, bound, keep timestamps and flush', () {
       final args = FfmpegKitTailBackend.windowArguments(
         url: 'https://x.invalid/v.mkv',
