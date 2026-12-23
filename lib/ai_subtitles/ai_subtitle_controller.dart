@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../services/ai_translation_credentials_service.dart';
 import 'acquire/media_context.dart';
 import 'acquire/source_resolver.dart';
 import 'acquire/sources/cache_source.dart';
@@ -13,6 +12,7 @@ import 'core/playback_clock.dart';
 import 'core/source_identity.dart';
 import 'core/subtitle_timeline.dart';
 import 'parse/cue_normalizer.dart';
+import 'schedule/session_report.dart';
 import 'schedule/session_state.dart';
 import 'schedule/translation_scheduler.dart';
 import 'secrets/key_vault.dart';
@@ -27,23 +27,11 @@ import 'translate/provider_config.dart';
 import 'translate/provider_registry.dart';
 import 'translate/providers/key_fallback_provider.dart';
 import 'translate/rate/rate_governor.dart';
+import 'translate/settings_provider_resolver.dart';
 import 'translate/validation/error_taxonomy.dart';
 import 'v2_engine_preferences.dart';
 
-/// A provider ready to use, with what the session needs to know about it.
-class ResolvedProvider {
-  const ResolvedProvider({
-    required this.provider,
-    required this.config,
-    this.storageBackend,
-  });
-
-  final SubtitleTranslationProvider provider;
-  final ProviderConfig config;
-
-  /// Where its key came from, when it needs one.
-  final KeyStorageBackend? storageBackend;
-}
+export 'translate/settings_provider_resolver.dart' show ResolvedProvider;
 
 /// Turns the user's settings into a provider. Throws a
 /// [TranslationFailure] (for example `auth` when a key is missing) or a
@@ -112,8 +100,7 @@ class AiSubtitleController extends ChangeNotifier {
         _keyVault = keyVault ?? KeyVault.new,
         _registry = registry,
         _managedAuth = managedAuth,
-        _savedGeminiKey =
-            savedGeminiKey ?? AiTranslationCredentialsService.geminiApiKey,
+        _savedGeminiKey = savedGeminiKey,
         _storeRoot = storeRoot ?? _defaultStoreRoot,
         metrics = metrics ?? AiSubtitleMetrics.disabled(),
         _timerFactory = timerFactory,
@@ -132,7 +119,7 @@ class AiSubtitleController extends ChangeNotifier {
   final ManagedAuth? _managedAuth;
 
   /// The Gemini key saved for AI Sinhala before V2 had its own key slots.
-  final Future<String?> Function() _savedGeminiKey;
+  final Future<String?> Function()? _savedGeminiKey;
   final Future<Directory?> Function() _storeRoot;
   final AiSubtitleMetrics metrics;
   final SchedulerConfig schedulerConfig;
@@ -153,6 +140,13 @@ class AiSubtitleController extends ChangeNotifier {
   int _sessionGen = 0;
   AiSubtitleSessionPhase _phase = AiSubtitleSessionPhase.idle;
   ErrorClass? _degradedReason;
+
+  /// The session could not go on: for [_degradedReason] or, when that is
+  /// null, because of an unexpected error.
+  bool _failed = false;
+
+  /// Why the session could not be set up, for [report].
+  String? _setupProblem;
   ProviderKind? _providerKind;
   KeyStorageBackend? _storageBackend;
   Duration _userOffset = Duration.zero;
@@ -171,9 +165,9 @@ class AiSubtitleController extends ChangeNotifier {
   /// Counts acquisition stops, so one that is still starting notices.
   int _acquisitionGen = 0;
 
-  /// Orvix Managed was unavailable in this session: its later transcripts
-  /// start with the user's own key.
-  bool _managedUnavailable = false;
+  /// How Orvix Managed is doing in this session: once it was given up, later
+  /// transcripts start with the user's own key.
+  late ManagedSession _managed = ManagedSession(clock: _monotonicNow);
   Future<void> _starting = Future<void>.value();
   Future<void> _settingsLoaded = Future<void>.value();
   Future<void> _applying = Future<void>.value();
@@ -234,10 +228,11 @@ class AiSubtitleController extends ChangeNotifier {
       );
     }
     return AiSubtitleSessionSnapshot(
-      phase: _degradedReason != null && _phase != AiSubtitleSessionPhase.stopped
+      phase: _failed && _phase != AiSubtitleSessionPhase.stopped
           ? AiSubtitleSessionPhase.degraded
           : _phase,
       degradedReason: _degradedReason,
+      lacksSinhala: true,
       sessionGen: _sessionGen,
       activeProviderKind: _providerKind,
       activeStorageBackend: _storageBackend,
@@ -245,6 +240,16 @@ class AiSubtitleController extends ChangeNotifier {
       acquisitionExhausted: _acquisitionExhausted,
     );
   }
+
+  /// What the session is doing, for the player's "Playback info".
+  AiSubtitleReport get report => AiSubtitleReport(
+        snapshot: snapshot,
+        transcript: _pendingSource,
+        sources: _sourceResolver?.outcomes ?? const <String, String>{},
+        translator: _scheduler?.provider.descriptor.displayName,
+        translatorLeft: _managed.leftFor,
+        problem: _scheduler?.lastError?.summary ?? _setupProblem,
+      );
 
   /// Uses [clock] for timing. A running transcript moves to the new clock.
   void attachClock(PlaybackClock clock) {
@@ -293,11 +298,13 @@ class AiSubtitleController extends ChangeNotifier {
     _pendingTimeline = null;
     _pendingSource = null;
     _degradedReason = null;
+    _failed = false;
+    _setupProblem = null;
     _providerKind = null;
     _storageBackend = null;
     _bitmapTrackDetected = false;
     _acquisitionExhausted = false;
-    _managedUnavailable = false;
+    _managed = ManagedSession(clock: _monotonicNow);
     _carried.clear();
     _phase = AiSubtitleSessionPhase.acquiring;
     metrics.mark(AiSubtitleMetricEvent.playStart, sessionGen: gen);
@@ -332,20 +339,23 @@ class AiSubtitleController extends ChangeNotifier {
     if (_disposed || gen != _sessionGen || acquisition != _acquisitionGen) {
       return;
     }
+    Duration playhead() => _clock?.position ?? media.initialPlayhead;
     final List<TranscriptSource> sources;
     try {
       sources = _transcriptSources!(AcquisitionRequest(
         media: media,
         titleKey: titleKeyFor(mediaIdentity),
         storeRoot: root,
-        playhead: () => _clock?.position ?? media.initialPlayhead,
+        playhead: playhead,
       ));
-    } catch (_) {
+    } catch (error) {
+      _failUnexpectedly(error, gen);
       return;
     }
     final resolver = SourceResolver(
       sources: sources,
       config: resolverConfig,
+      playhead: playhead,
       timerFactory: _resolverTimerFactory,
       monotonicNow: _monotonicNow,
     );
@@ -371,7 +381,9 @@ class AiSubtitleController extends ChangeNotifier {
             alignment: event.alignment,
             cacheTranscript: !event.isProgressive,
           );
-        }).catchError((Object _) {});
+        }).catchError((Object error) {
+          _failUnexpectedly(error, gen);
+        });
       case BitmapOnlyDetected():
         _bitmapTrackDetected = true;
         _changed();
@@ -434,7 +446,7 @@ class AiSubtitleController extends ChangeNotifier {
       resolved = await _resolver(_settings);
     } catch (error) {
       if (_disposed || gen != _sessionGen) return;
-      _fail(_classifySetupError(error), gen);
+      _fail(_classifySetupError(error), error, gen);
       return;
     }
     if (_disposed || gen != _sessionGen) return;
@@ -456,6 +468,7 @@ class AiSubtitleController extends ChangeNotifier {
       provider: resolved.provider,
       governor: RateGovernor(
         limits: ProviderRegistry.limitsFor(resolved.config),
+        clock: _monotonicNow,
       ),
       journal: journal,
       glossary: Glossary(),
@@ -512,6 +525,8 @@ class AiSubtitleController extends ChangeNotifier {
     final applying = _applying.then((_) async {
       if (_disposed || gen != _sessionGen) return;
       _degradedReason = null;
+      _failed = false;
+      _setupProblem = null;
       _bitmapTrackDetected = false;
       _acquisitionExhausted = false;
       await setTranscript(
@@ -597,15 +612,32 @@ class AiSubtitleController extends ChangeNotifier {
     await scheduler.dispose();
   }
 
-  void _fail(ErrorClass reason, int gen) {
+  void _fail(ErrorClass? reason, Object error, int gen) {
+    _setupProblem = switch (error) {
+      TranslationFailure(error: final classified) => classified.summary,
+      ProviderConfigException(:final message) => message,
+      _ => 'unexpected ${error.runtimeType}',
+    };
     _degradedReason = reason;
+    _failed = true;
     _retired = null;
     metrics.mark(
       AiSubtitleMetricEvent.degraded,
       sessionGen: gen,
-      fields: <String, Object?>{'reason': reason, 'stage': 'setup'},
+      fields: <String, Object?>{
+        'reason': reason ?? 'unexpected',
+        'stage': 'setup',
+      },
     );
     _changed();
+  }
+
+  /// Says so when something nobody expected ended the session. Without it
+  /// the session would look like one that is still preparing.
+  void _failUnexpectedly(Object error, int gen) {
+    if (_disposed || gen != _sessionGen) return;
+    unawaited(_stopScheduler().catchError((Object _) {}));
+    _fail(null, error, gen);
   }
 
   static ErrorClass _classifySetupError(Object error) {
@@ -665,131 +697,14 @@ class AiSubtitleController extends ChangeNotifier {
     }
   }
 
-  Future<ResolvedProvider> _resolveFromSettings(
-    V2EngineSettings settings,
-  ) async {
-    final registry = _registry ?? ProviderRegistry();
-    final ProviderConfig config;
-    switch (settings.providerId) {
-      case 'orvix':
-        return _resolveManaged(registry);
-      case 'gemini':
-        final model = settings.model;
-        config = model == null
-            ? ProviderRegistry.gemini
-            : ProviderRegistry.gemini.copyWith(model: model);
-      case 'custom':
-        final endpoint = settings.endpoint;
-        if (endpoint == null) {
-          throw const ProviderConfigException('no endpoint configured');
-        }
-        config = ProviderConfig(
-          kind: ProviderKind.openAiCompatible,
-          id: 'custom',
-          model: settings.model ?? '',
-          endpoint: endpoint,
-          displayName: 'Custom endpoint',
-          keySlot: 'provider.custom',
-        );
-      default:
-        final preset = ProviderRegistry.preset(settings.providerId);
-        if (preset == null) {
-          throw const ProviderConfigException('unknown provider');
-        }
-        config = preset.toConfig(model: settings.model);
-    }
-    String? key;
-    KeyStorageBackend? backend;
-    final slot = config.keySlot;
-    if (slot != null) {
-      final vault = _keyVault();
-      key = await vault.read(slot);
-      backend = vault.backend;
-      if (key == null && settings.providerId == 'gemini') {
-        key = await _geminiKeyFromBefore();
-      }
-      if (key == null && config.id != 'custom') {
-        throw const TranslationFailure(
-          ClassifiedError(ErrorClass.auth, message: 'no key saved'),
-        );
-      }
-      metrics.redactor.registerSecret(key);
-    }
-    final effective =
-        key == null && config.id == 'custom' ? _withoutKeySlot(config) : config;
-    return ResolvedProvider(
-      provider: registry.create(effective, apiKey: key),
-      config: effective,
-      storageBackend: backend,
-    );
-  }
-
-  /// Orvix Managed, backed by the user's own Gemini key when one is saved
-  /// (see [KeyFallbackProvider]).
-  Future<ResolvedProvider> _resolveManaged(ProviderRegistry registry) async {
-    final managed = _managedAuth;
-    final gen = _sessionGen;
-    String? key;
-    try {
-      key = await _keyVault().read(ProviderRegistry.gemini.keySlot!);
-    } catch (_) {
-      key = null;
-    }
-    key ??= await _geminiKeyFromBefore();
-    metrics.redactor.registerSecret(key);
-    final own = key == null
-        ? null
-        : registry.create(ProviderRegistry.gemini, apiKey: key);
-    if (managed == null) {
-      if (own == null) {
-        throw const ProviderConfigException('Orvix sign-in is not configured');
-      }
-      return ResolvedProvider(provider: own, config: ProviderRegistry.gemini);
-    }
-    final orvix = registry.create(
-      ProviderRegistry.orvixManaged,
-      managed: managed,
-    );
-    return ResolvedProvider(
-      provider: own == null
-          ? orvix
-          : KeyFallbackProvider(
-              primary: orvix,
-              fallback: own,
-              useFallback: _managedUnavailable,
-              onFallback: () {
-                if (gen == _sessionGen) _managedUnavailable = true;
-              },
-            ),
-      config: ProviderRegistry.orvixManaged,
-    );
-  }
-
-  Future<String?> _geminiKeyFromBefore() async {
-    try {
-      final key = (await _savedGeminiKey())?.trim();
-      return key == null || key.isEmpty ? null : key;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static ProviderConfig _withoutKeySlot(ProviderConfig config) =>
-      ProviderConfig(
-        kind: config.kind,
-        id: config.id,
-        model: config.model,
-        endpoint: config.endpoint,
-        displayName: config.displayName,
-        extraHeaders: config.extraHeaders,
-        requestsPerMinute: config.requestsPerMinute,
-        tokensPerMinute: config.tokensPerMinute,
-        maxConcurrency: config.maxConcurrency,
-        temperature: config.temperature,
-        supportsStreaming: config.supportsStreaming,
-        supportsJsonSchema: config.supportsJsonSchema,
-        isLocalExperimental: config.isLocalExperimental,
-      );
+  Future<ResolvedProvider> _resolveFromSettings(V2EngineSettings settings) =>
+      SettingsProviderResolver(
+        keyVault: _keyVault,
+        savedGeminiKey: _savedGeminiKey,
+        registry: _registry,
+        managedAuth: _managedAuth,
+        onSecret: metrics.redactor.registerSecret,
+      ).resolve(settings, managedSession: _managed);
 
   /// Coalesces change notifications into one per microtask turn; the layer
   /// picks the change up on its next frame.

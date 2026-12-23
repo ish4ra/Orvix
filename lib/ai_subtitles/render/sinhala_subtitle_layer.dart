@@ -123,8 +123,9 @@ String? aiSubtitleHudText(AiSubtitleSessionSnapshot snapshot,
         case ErrorClass.malformed:
         case ErrorClass.refusal:
           return 'සිංහල • some lines stay in English';
-        case ErrorClass.cancelled:
         case null:
+          return 'සිංහල stopped • unexpected error, start it again';
+        case ErrorClass.cancelled:
           return null;
       }
   }
@@ -162,7 +163,8 @@ class SinhalaSubtitleLayer extends StatefulWidget {
   final SinhalaSubtitleStyle style;
   final bool showHud;
 
-  /// The chip hides after its text has not changed for this long.
+  /// The chip hides after its text has not changed for this long, unless
+  /// there is no Sinhala to show: then nothing else on screen says why.
   final Duration hudAutoHide;
   final EdgeInsets hudPadding;
   final double hudFontSize;
@@ -179,11 +181,13 @@ class SinhalaSubtitleLayer extends StatefulWidget {
 }
 
 class _Frame {
-  const _Frame(this.cues, this.signature, this.hud, this.dimFallback);
+  const _Frame(this.cues, this.signature, this.hud, this.dimFallback,
+      {this.hudStays = false});
 
   final List<AiDisplayCue> cues;
   final String signature;
   final String? hud;
+  final bool hudStays;
   final bool dimFallback;
 }
 
@@ -210,7 +214,7 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
     _ticker = createTicker(_onTick);
     widget.controller.addListener(_onControllerChanged);
     _frame = _compute();
-    _syncHud(_frame.hud);
+    _syncHud(_frame);
     _ticker.start();
   }
 
@@ -240,21 +244,20 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
     _refresh();
   }
 
-  void _syncHud(String? hud) {
-    if (hud != _hudShownText) {
-      _hudShownText = hud;
+  void _syncHud(_Frame frame) {
+    if (frame.hud != _hudShownText) {
+      _hudShownText = frame.hud;
       _hudSince = _elapsed;
-      _hudVisible = hud != null;
-    } else if (_hudVisible && _elapsed - _hudSince >= widget.hudAutoHide) {
-      _hudVisible = false;
     }
+    _hudVisible = frame.hud != null &&
+        (frame.hudStays || _elapsed - _hudSince < widget.hudAutoHide);
   }
 
   void _refresh() {
     final next = _compute();
     final hudWasVisible = _hudVisible;
     final hudWas = _hudShownText;
-    _syncHud(next.hud);
+    _syncHud(next);
     final hudChanged = hudWasVisible != _hudVisible || hudWas != _hudShownText;
     if (next.signature == _frame.signature && !hudChanged) return;
     setState(() => _frame = next);
@@ -272,9 +275,12 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
     }
     final snapshot = _snapshot;
     final hud = widget.showHud ? aiSubtitleHudText(snapshot) : null;
+    final hudStays = snapshot.lacksSinhala &&
+        snapshot.phase != AiSubtitleSessionPhase.ready;
     final dim = snapshot.phase == AiSubtitleSessionPhase.catchingUp;
     if (clock == null || controller.isDisposed) {
-      return _Frame(const <AiDisplayCue>[], 'none|$dim', hud, dim);
+      return _Frame(const <AiDisplayCue>[], 'none|$dim', hud, dim,
+          hudStays: hudStays);
     }
     final cues = controller.displayAt(clock.position);
     final signature = StringBuffer('${controller.dualSubtitles}|$dim|');
@@ -285,7 +291,7 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
         ..write(identityHashCode(cue.sinhala))
         ..write(';');
     }
-    return _Frame(cues, signature.toString(), hud, dim);
+    return _Frame(cues, signature.toString(), hud, dim, hudStays: hudStays);
   }
 
   TextStyle _textStyle({

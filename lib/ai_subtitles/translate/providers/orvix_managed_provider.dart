@@ -11,6 +11,7 @@ import '../validation/error_taxonomy.dart';
 import 'http_support.dart';
 
 /// Returns the signed-in user's access token (JWT), or null for a guest.
+/// Throws when a signed-in user's token cannot be had right now.
 typedef AccessTokenProvider = Future<String?> Function();
 
 /// Client for Orvix Managed v2: the additive `v: 2` request path of the
@@ -47,6 +48,14 @@ class OrvixManagedProvider implements SubtitleTranslationProvider {
 
   static const ClassifiedError signInRequired =
       ClassifiedError(ErrorClass.auth, message: 'sign-in required');
+
+  /// Whether [error] means that the server side is not there yet, which
+  /// neither a retry nor the user can change: the function is not deployed
+  /// or does not know `v: 2` requests, or it has no quota storage or key.
+  static bool isNotSetUp(ClassifiedError error) =>
+      error.errorClass == ErrorClass.config ||
+      error.message == 'quota_unavailable' ||
+      error.message == 'ai_not_configured';
 
   @override
   ProviderDescriptor get descriptor => const ProviderDescriptor(
@@ -101,8 +110,8 @@ class OrvixManagedProvider implements SubtitleTranslationProvider {
     final String? token;
     try {
       token = await _token();
-    } catch (_) {
-      yield const BatchFailed(signInRequired);
+    } catch (error) {
+      yield BatchFailed(ErrorClassifier.fromException(error));
       return;
     }
     if (token == null) {
@@ -184,8 +193,9 @@ class OrvixManagedProvider implements SubtitleTranslationProvider {
     final String? token;
     try {
       token = await _token();
-    } catch (_) {
-      return const ProbeResult(ok: false, error: signInRequired);
+    } catch (error) {
+      return ProbeResult(
+          ok: false, error: ErrorClassifier.fromException(error));
     }
     if (token == null) {
       return const ProbeResult(ok: false, error: signInRequired);

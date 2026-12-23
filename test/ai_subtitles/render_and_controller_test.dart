@@ -493,6 +493,29 @@ void main() {
       h.controller.dispose();
     });
 
+    testWidgets('HUD chip: a problem hides only while Sinhala is still there',
+        (tester) async {
+      final chip = find.byKey(const ValueKey<String>('ai-sub-hud'));
+      final h = _Harness();
+      await h.start(dialogueCues(200));
+      await tester.pumpWidget(_host(h.controller));
+      h.provider.calls.first.replyAll();
+      h.provider.calls[1].fail(ErrorClass.dailyQuota);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('සිංහල paused • daily limit reached'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pump();
+      expect(chip, findsNothing, reason: 'the next lines are translated');
+
+      h.clock.seek(const Duration(minutes: 5));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('සිංහල paused • daily limit reached'), findsOneWidget);
+      h.controller.dispose();
+    });
+
     testWidgets('degraded HUD copy is actionable and never leaks a key',
         (tester) async {
       final h = _Harness(

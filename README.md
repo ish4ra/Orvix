@@ -463,7 +463,7 @@ flowchart TD
     F --> G["Player renderer"]
 ```
 
-- **Requirements.** Turn on *AI Sinhala subtitles* in Settings, sign in to an Orvix account and add your own **Gemini API key** (stored in the device's secure storage and sent only to the Orvix translation endpoint; translation uses your own Gemini quota). The in-app setting currently describes AI Sinhala as available for **Free P2P playback only**.
+- **Requirements.** Turn on *AI Sinhala subtitles* in Settings, sign in to an Orvix account and add your own **Gemini API key** (stored in the device's secure storage and, while you are signed in, in your Orvix account, so a TV gets it with *Sync now*; it is sent to the Orvix translation endpoint, or directly to Google when Engine V2 is on; translation uses your own Gemini quota). The in-app setting currently describes AI Sinhala as available for **Free P2P playback only**.
 - **No English flash.** While enabled, English subtitles are never rendered automatically; an English track may remain selected internally only as a hidden timing source.
 - **Release-matched timing.** Orvix uses the video's own synced English text track as the timing ground truth, matches an OpenSubtitles transcript by dialogue (exact-file hash, size and filename when the stream supports range reads, title/episode otherwise), pre-translates the transcript and shows Sinhala on the video's real cue events.
 - **Sliding window.** Translation works around the current playback position instead of translating the whole title in the background, which reduces quota and rate-limit pressure. Seeking re-prioritizes the new position, and failed windows are retried instead of skipped forever.

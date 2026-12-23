@@ -59,58 +59,26 @@ plan.
 | `ORVIX_AI_SI_V2_DAILY_CUE_LIMIT` | optional, default 1500 |
 | `ORVIX_AI_SI_V2_MODEL` | optional, default `gemini-3.1-flash-lite` |
 
-### Quota storage: needs the owner's approval before deployment
+### Quota storage
 
-The quota is kept by two database functions that are **not** in
-`supabase/migrations`: adding them changes the database schema, which needs
-the owner's approval. Until they exist, every v2 translation fails closed
-with `503 {"error":"quota_unavailable"}`; v1 is unaffected. Proposed
-definition, to be reviewed and added as a migration when approved:
+`supabase/migrations/20261223120000_ai_sinhala_v2_quota.sql` creates one count
+per user and UTC day (`orvix_ai_si_v2_usage`) and the two functions that change
+it. Only the service role can call them, no client role can read the counts,
+and the rows go with the account (`on delete cascade`). Until the migration is
+applied, every v2 translation fails closed with
+`503 {"error":"quota_unavailable"}`; v1 is unaffected.
 
-```sql
-create table if not exists public.orvix_ai_si_v2_usage (
-  user_id uuid not null references auth.users (id) on delete cascade,
-  day date not null,
-  cues integer not null default 0 check (cues >= 0),
-  primary key (user_id, day)
-);
-alter table public.orvix_ai_si_v2_usage enable row level security;
-revoke all on public.orvix_ai_si_v2_usage from anon, authenticated;
+### Deploying v2
 
-create or replace function public.orvix_ai_si_v2_consume_quota(
-  p_user_id uuid, p_day date, p_cues integer, p_limit integer)
-returns table (allowed boolean, used integer)
-language plpgsql security definer set search_path = public as $$
-declare current_cues integer;
-begin
-  insert into orvix_ai_si_v2_usage (user_id, day) values (p_user_id, p_day)
-    on conflict do nothing;
-  select cues into current_cues from orvix_ai_si_v2_usage
-    where user_id = p_user_id and day = p_day for update;
-  if p_cues > 0 and current_cues + p_cues <= p_limit then
-    update orvix_ai_si_v2_usage set cues = cues + p_cues
-      where user_id = p_user_id and day = p_day;
-    return query select true, current_cues + p_cues;
-  else
-    return query select p_cues = 0, current_cues;
-  end if;
-end $$;
+No workflow applies the migration or deploys the function. By hand, with the
+owner's approval:
 
-create or replace function public.orvix_ai_si_v2_release_quota(
-  p_user_id uuid, p_day date, p_cues integer)
-returns void language sql security definer set search_path = public as $$
-  update orvix_ai_si_v2_usage set cues = greatest(0, cues - p_cues)
-    where user_id = p_user_id and day = p_day;
-$$;
+1. Apply the migration to the project.
+2. Deploy `translate-subtitle-si`. `GEMINI_API_KEY` is the one v1 uses.
+3. In the app, signed in, choose *Orvix Managed* in the settings of AI Sinhala
+   Engine V2 and run *Test Connection*. It does not charge the quota.
 
-revoke all on function public.orvix_ai_si_v2_consume_quota(uuid, date, integer, integer) from public, anon, authenticated;
-revoke all on function public.orvix_ai_si_v2_release_quota(uuid, date, integer) from public, anon, authenticated;
-grant execute on function public.orvix_ai_si_v2_consume_quota(uuid, date, integer, integer) to service_role;
-grant execute on function public.orvix_ai_si_v2_release_quota(uuid, date, integer) to service_role;
-```
-
-Account deletion (`delete_orvix_account_data`) would also need to remove the
-user's rows, or rely on the `on delete cascade` above.
+If only the function is deployed, v2 requests are refused and v1 keeps working.
 
 ## Tests
 
@@ -120,5 +88,8 @@ deno test --allow-read --no-remote supabase/functions/translate-subtitle-si/
 
 `v1_test.ts` locks the v1 requests and replies; `v2_test.ts` covers sign-in,
 the quota, the Gemini request, the SSE reply as the app parses it, and that
-nothing sensitive is logged. They need no network, environment or project.
+nothing sensitive is logged. `contract_test.ts` checks the function against
+`test/fixtures/ai_subtitles/orvix_managed_v2.json`, the requests and replies
+that the app's own tests use, so the two cannot drift apart. They need no
+network, environment or project.
 Nothing here deploys the function.

@@ -91,6 +91,8 @@ class SourceResolverConfig {
   const SourceResolverConfig({
     this.addonGrace = const Duration(milliseconds: 600),
     this.growthInterval = const Duration(seconds: 20),
+    this.urgentGrowthInterval = const Duration(seconds: 3),
+    this.urgentLead = const Duration(seconds: 12),
     this.coverageShare = 0.8,
     this.stopEmbeddedOnAligned = true,
   });
@@ -101,6 +103,15 @@ class SourceResolverConfig {
   /// Minimum wall time between two growth re-issues of the progressive
   /// embedded timeline (the first one, and the final one, go at once).
   final Duration growthInterval;
+
+  /// The same when the viewer needs lines that are not issued yet, at the
+  /// start and after a seek. Not shorter: a new timeline cancels the
+  /// requests that are running for the old one.
+  final Duration urgentGrowthInterval;
+
+  /// How long before a line is on screen it has to be issued, so there is
+  /// time to translate it.
+  final Duration urgentLead;
 
   /// A full transcript ending after this share of the known media length
   /// covers the episode.
@@ -130,6 +141,7 @@ class SourceResolver {
     required List<TranscriptSource> sources,
     this.aligner = const AnchorAligner(),
     this.config = const SourceResolverConfig(),
+    this.playhead,
     ResolverTimerFactory? timerFactory,
     Duration Function()? monotonicNow,
   })  : sources = List<TranscriptSource>.unmodifiable(sources),
@@ -147,6 +159,9 @@ class SourceResolver {
   final List<TranscriptSource> sources;
   final AnchorAligner aligner;
   final SourceResolverConfig config;
+
+  /// The player's position.
+  final Duration Function()? playhead;
   final ResolverTimerFactory _timer;
   final Duration Function() _now;
 
@@ -174,6 +189,8 @@ class SourceResolver {
   final List<FullTranscript> _candidates = <FullTranscript>[];
   // Exactly timed cues from the embedded track, keyed by start + text.
   final Map<String, NormalizedCue> _anchors = <String, NormalizedCue>{};
+  // The ones that no issued timeline has yet.
+  final List<NormalizedCue> _waiting = <NormalizedCue>[];
   SourceIdentity? _embeddedIdentity;
   String? _embeddedSourceId;
   bool _embeddedFinal = false;
@@ -208,6 +225,19 @@ class SourceResolver {
   /// Ids of sources started so far, in start order.
   List<String> get startedSourceIds => List<String>.unmodifiable(_started);
 
+  final Map<String, String> _outcomes = <String, String>{};
+
+  /// What every source came to so far, by source id, in fixed words.
+  Map<String, String> get outcomes => <String, String>{
+        for (final source in sources)
+          source.id: _outcomes[source.id] ??
+              (_running.containsKey(source.id)
+                  ? 'searching'
+                  : _started.contains(source.id)
+                      ? 'nothing'
+                      : 'not used'),
+      };
+
   /// Starts the race for [context]. Calling it again does nothing.
   void start(MediaContext context) {
     if (_started0 || _disposed) return;
@@ -226,6 +256,10 @@ class SourceResolver {
   }
 
   /// Cancels every source and timer. Safe to call more than once.
+  ///
+  /// It does not wait for a source that is busy with something it cannot
+  /// interrupt, like FFprobe on a slow server or an online search. Whatever
+  /// such a source still finds is dropped.
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
@@ -236,7 +270,7 @@ class SourceResolver {
     _subs.clear();
     _running.clear();
     for (final sub in subs) {
-      await sub.cancel();
+      unawaited(sub.cancel().catchError((Object _) {}));
     }
     await _events.close();
   }
@@ -322,10 +356,14 @@ class SourceResolver {
       _afterSourceDone(source);
     }
 
+    void failed(Object error) =>
+        _outcomes[source.id] = 'unexpected ${error.runtimeType}';
+
     Stream<TranscriptUpdate> stream;
     try {
       stream = source.open(context, cancel.token);
-    } catch (_) {
+    } catch (error) {
+      failed(error);
       finish();
       return;
     }
@@ -334,7 +372,7 @@ class SourceResolver {
         if (_disposed || cancel.isCancelled) return;
         _onUpdate(source, update);
       },
-      onError: (Object _) {},
+      onError: failed,
       onDone: finish,
       cancelOnError: false,
     );
@@ -366,6 +404,11 @@ class SourceResolver {
   }
 
   void _onUpdate(TranscriptSource source, TranscriptUpdate update) {
+    _outcomes[source.id] = switch (update) {
+      FullTranscript() || CueChunk() => 'found',
+      BitmapTrackDetected(:final codec) => 'pictures, not text ($codec)',
+      SourceFailed(:final reason) => reason,
+    };
     switch (update) {
       case FullTranscript():
         _onFull(source, update);
@@ -418,7 +461,9 @@ class SourceResolver {
     _embeddedIdentity ??= update.identity;
     _embeddedSourceId ??= update.sourceId;
     for (final cue in update.cues) {
-      _anchors['${cue.start.inMicroseconds}|${cue.textKey}'] = cue;
+      final key = '${cue.start.inMicroseconds}|${cue.textKey}';
+      if (!_anchors.containsKey(key)) _waiting.add(cue);
+      _anchors[key] = cue;
     }
     if (update.isFinal) _embeddedFinal = true;
     if (_tryAlign()) return;
@@ -535,16 +580,21 @@ class SourceResolver {
     }
     final now = _now();
     final last = _lastGrowthAt;
-    final due = force ||
-        _embeddedFinal ||
-        last == null ||
-        now - last >= config.growthInterval;
-    if (!due) {
-      _growthTimer ??= _timer(config.growthInterval - (now - last), () {
-        _growthTimer = null;
-        _issueGrowth(force: true);
-      });
-      return;
+    if (!force && !_embeddedFinal && last != null) {
+      final left = config.growthInterval - (now - last);
+      final urgent =
+          now - last >= config.urgentGrowthInterval && _viewerNeedsWaiting();
+      if (left > Duration.zero && !urgent) {
+        // Look again soon: the viewer may get to the waiting lines first.
+        final wait = config.urgentGrowthInterval < left
+            ? config.urgentGrowthInterval
+            : left;
+        _growthTimer ??= _timer(wait, () {
+          _growthTimer = null;
+          _issueGrowth();
+        });
+        return;
+      }
     }
     if (_anchors.length == _issuedAnchorCount &&
         current != null &&
@@ -556,6 +606,7 @@ class SourceResolver {
     _growthTimer = null;
     _lastGrowthAt = now;
     _issuedAnchorCount = _anchors.length;
+    _waiting.clear();
     _issue(
       SubtitleTimeline(_sortedAnchors()),
       identity.copyWith(timingTrust: TimingTrust.exact),
@@ -568,6 +619,13 @@ class SourceResolver {
       isProgressive: !_embeddedFinal,
     );
     if (_embeddedFinal) _settle();
+  }
+
+  bool _viewerNeedsWaiting() {
+    final at = playhead?.call();
+    if (at == null) return false;
+    return _waiting
+        .any((cue) => cue.end > at && cue.start < at + config.urgentLead);
   }
 
   List<NormalizedCue> _sortedAnchors() =>

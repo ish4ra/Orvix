@@ -15,6 +15,8 @@ import '../../translate/contract/prompt_builder.dart';
 import '../../translate/provider.dart';
 import '../../translate/provider_config.dart';
 import '../../translate/provider_registry.dart';
+import '../../translate/providers/orvix_managed_provider.dart';
+import '../../translate/settings_provider_resolver.dart';
 import '../../translate/validation/error_taxonomy.dart';
 import '../../v2_engine_preferences.dart';
 
@@ -74,12 +76,14 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
   AiSubtitleV2SettingsController({
     V2EnginePreferences? preferences,
     KeyVault Function()? keyVault,
+    Future<String?> Function()? savedGeminiKey,
     ProviderRegistry? registry,
     ManagedAuthProvider? managedAuth,
     Future<Directory?> Function()? cacheRoot,
     Future<SharedPreferences> Function()? sharedPreferences,
     KeySyncHook? onKeySaved,
     KeySyncHook? onKeyRemoved,
+    Future<void> Function()? onProviderChanged,
     Future<void> Function()? syncFromAccount,
     bool Function()? isSignedIn,
     ValueListenable<int>? accountKeyRevision,
@@ -87,6 +91,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
         pairingServer,
   })  : _preferences = preferences ?? V2EnginePreferences(),
         _vault = keyVault ?? KeyVault.new,
+        _savedGeminiKey = savedGeminiKey,
         _registry = registry ?? ProviderRegistry(),
         _managedAuth = managedAuth ?? defaultManagedAuth,
         _cacheRoot = cacheRoot ?? defaultCacheRoot,
@@ -94,6 +99,8 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
         _onKeySaved = onKeySaved ?? OrvixAccountService.aiSubtitleKeySaved,
         _onKeyRemoved =
             onKeyRemoved ?? OrvixAccountService.aiSubtitleKeyRemoved,
+        _onProviderChanged =
+            onProviderChanged ?? OrvixAccountService.aiSubtitleProviderChanged,
         _syncFromAccount =
             syncFromAccount ?? OrvixAccountService.syncCredentialsIfSignedIn,
         _isSignedIn = isSignedIn ?? (() => OrvixAccountService.isSignedIn),
@@ -106,12 +113,14 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
 
   final V2EnginePreferences _preferences;
   final KeyVault Function() _vault;
+  final Future<String?> Function()? _savedGeminiKey;
   final ProviderRegistry _registry;
   final ManagedAuthProvider _managedAuth;
   final Future<Directory?> Function() _cacheRoot;
   final Future<SharedPreferences> Function() _sharedPreferences;
   final KeySyncHook _onKeySaved;
   final KeySyncHook _onKeyRemoved;
+  final Future<void> Function() _onProviderChanged;
   final Future<void> Function() _syncFromAccount;
   final bool Function() _isSignedIn;
   final ValueListenable<int> _accountKeyRevision;
@@ -176,6 +185,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
   V2EngineSettings _settings = const V2EngineSettings();
   bool _hasKey = false;
   KeyStorageBackend? _keyBackend;
+  bool _hasOtherKey = false;
   bool _translateSigns = true;
   bool _translateLyrics = true;
   int? _cacheBytes;
@@ -205,6 +215,19 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
 
   /// Where that key is kept, or null when there is none.
   KeyStorageBackend? get keyBackend => _keyBackend;
+
+  /// Whether a video can use another key: the Gemini key of the main
+  /// Settings page when there is no key for V2's direct Gemini, or the
+  /// user's own Gemini key behind Orvix Managed.
+  bool get hasOtherKey => _hasOtherKey;
+
+  /// What the settings screens say about [hasOtherKey], or null.
+  String? get otherKeyNote => !_hasOtherKey
+      ? null
+      : providerId == V2EnginePreferences.defaultProviderId
+          ? 'Your own Gemini key takes over when Orvix Managed is not '
+              'available.'
+          : 'Uses the Gemini translation key from Settings.';
   bool get translateSigns => _translateSigns;
   bool get translateLyrics => _translateLyrics;
 
@@ -219,7 +242,8 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
   /// Latency of the last successful test, in milliseconds.
   int? get testLatencyMs => _testLatencyMs;
 
-  /// Fixed copy for the last failed test.
+  /// Fixed copy for the last test: why it failed, or that the user's own
+  /// key works in place of Orvix Managed.
   String? get testMessage => _testMessage;
   bool get signedIn => _isSignedIn();
   LanPairingStatus get pairingStatus => _pairingStatus;
@@ -255,24 +279,45 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
     unawaited(refreshCacheSize());
   }
 
+  /// The lookup a video uses, over the settings of this page.
+  SettingsProviderResolver get _resolver => SettingsProviderResolver(
+        keyVault: _vault,
+        savedGeminiKey: _savedGeminiKey,
+        registry: _registry,
+        managedAuth: _managedAuth(),
+      );
+
   Future<void> _refreshKey() async {
     final slot = keySlot;
-    if (slot == null) {
-      _hasKey = false;
-      _keyBackend = null;
-      return;
+    KeyStorageBackend? backend;
+    if (slot != null) {
+      try {
+        backend = await _vault().locate(slot);
+      } catch (_) {
+        // Shown as no key.
+      }
     }
-    try {
-      _keyBackend = await _vault().locate(slot);
-    } catch (_) {
-      _keyBackend = null;
-    }
-    _hasKey = _keyBackend != null;
+    final other = switch (providerId) {
+      V2EnginePreferences.defaultProviderId =>
+        await _resolver.managedBackupKey(),
+      'gemini' when backend == null => await _resolver.mainGeminiKey(),
+      _ => null,
+    };
+    _keyBackend = backend;
+    _hasKey = backend != null;
+    _hasOtherKey = other != null;
+  }
+
+  /// Reads what a sync may have copied from the account: the provider, its
+  /// model and endpoint, and its key.
+  Future<void> _refreshFromAccount() async {
+    _settings = await _preferences.load();
+    await _refreshKey();
   }
 
   void _onAccountKeys() {
     unawaited(() async {
-      await _refreshKey();
+      await _refreshFromAccount();
       _changed();
     }());
   }
@@ -324,6 +369,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
     ));
     await _refreshKey();
     _changed();
+    await _onProviderChanged();
   }
 
   /// Saves the model and, for a custom provider, the endpoint. Returns
@@ -348,6 +394,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
     ));
     _message = 'Saved.';
     _changed();
+    await _onProviderChanged();
     return true;
   }
 
@@ -416,8 +463,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
           _message = 'The key could not be removed.';
           return;
         }
-        _hasKey = false;
-        _keyBackend = null;
+        await _refreshKey();
         await _onKeyRemoved(slot);
         _message = 'Key removed.';
         _testState = AiConnectionTestState.idle;
@@ -431,41 +477,18 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
         }
         try {
           await _syncFromAccount();
-          await _refreshKey();
-          _message = _hasKey
+          await _refreshFromAccount();
+          _message = _hasKey || _hasOtherKey
               ? 'Key synced from your Orvix account.'
-              : 'No key for this provider in your Orvix account.';
+              : providerId == V2EnginePreferences.defaultProviderId
+                  ? 'No Gemini key in your Orvix account.'
+                  : 'No key for this provider in your Orvix account.';
         } catch (_) {
           _message = 'Could not reach your Orvix account. Try again.';
         }
       });
 
-  /// The provider settings for [settings], as the engine resolves them.
-  ProviderConfig? configFor(V2EngineSettings settings) {
-    switch (settings.providerId) {
-      case 'orvix':
-        return ProviderRegistry.orvixManaged;
-      case 'gemini':
-        final model = settings.model;
-        return model == null
-            ? ProviderRegistry.gemini
-            : ProviderRegistry.gemini.copyWith(model: model);
-      case 'custom':
-        final endpoint = settings.endpoint;
-        if (endpoint == null) return null;
-        return ProviderConfig(
-          kind: ProviderKind.openAiCompatible,
-          id: 'custom',
-          model: settings.model ?? '',
-          endpoint: endpoint,
-          displayName: 'Custom endpoint',
-        );
-    }
-    final preset = ProviderRegistry.preset(settings.providerId);
-    return preset?.toConfig(model: settings.model);
-  }
-
-  /// Calls the selected provider's `probe()`.
+  /// Calls `probe()` on the provider a video would use now.
   Future<void> testConnection() async {
     if (_testState == AiConnectionTestState.running) return;
     _testState = AiConnectionTestState.running;
@@ -474,24 +497,10 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
     _changed();
     ProbeResult result;
     try {
-      final config = configFor(_settings);
-      if (config == null) {
-        throw const ProviderConfigException('no endpoint');
-      }
-      String? key;
-      final slot = keySlot;
-      if (slot != null) key = await _vault().read(slot);
-      if (provider.requiresKey && key == null) {
-        result = const ProbeResult(
-            ok: false, error: ClassifiedError(ErrorClass.auth));
-      } else {
-        final client = _registry.create(
-          config,
-          apiKey: key,
-          managed: _managedAuth(),
-        );
-        result = await client.probe();
-      }
+      final resolved = await _resolver.resolve(_settings);
+      result = await resolved.provider.probe();
+    } on TranslationFailure catch (failure) {
+      result = ProbeResult(ok: false, error: failure.error);
     } on ProviderConfigException {
       result = const ProbeResult(
           ok: false, error: ClassifiedError(ErrorClass.config));
@@ -500,31 +509,57 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
           ok: false, error: ClassifiedError(ErrorClass.transient));
     }
     if (_disposed) return;
-    if (result.ok) {
-      _testState = AiConnectionTestState.ok;
-      _testLatencyMs = result.latency.inMilliseconds;
-    } else {
-      _testState = AiConnectionTestState.failed;
-      _testMessage = describeError(
-          result.error?.errorClass ?? ErrorClass.transient,
-          managed: providerId == 'orvix');
-    }
+    _testState =
+        result.ok ? AiConnectionTestState.ok : AiConnectionTestState.failed;
+    _testLatencyMs = result.ok ? result.latency.inMilliseconds : null;
+    _testMessage = _describeTest(result);
     _changed();
   }
 
-  /// Fixed, key-free copy for a failed test.
-  static String describeError(ErrorClass errorClass, {bool managed = false}) {
-    switch (errorClass) {
+  String? _describeTest(ProbeResult result) {
+    final signedIn = _isSignedIn();
+    final instead = result.insteadOf;
+    final error = result.ok
+        ? null
+        : result.error ?? const ClassifiedError(ErrorClass.transient);
+    if (instead == null) {
+      return error == null
+          ? null
+          : describeError(error, providerId: providerId, signedIn: signedIn);
+    }
+    final managed =
+        describeError(instead, providerId: providerId, signedIn: signedIn);
+    return error == null
+        ? '$managed Your own Gemini key works and is used instead.'
+        : '$managed Your own Gemini key does not work either: '
+            '${describeError(error, providerId: 'gemini')}';
+  }
+
+  /// Fixed, key-free copy for a failed test of [providerId].
+  static String describeError(
+    ClassifiedError error, {
+    required String providerId,
+    bool signedIn = false,
+  }) {
+    final managed = providerId == V2EnginePreferences.defaultProviderId;
+    if (managed && OrvixManagedProvider.isNotSetUp(error)) {
+      return 'Orvix Managed is not set up on the server yet.';
+    }
+    switch (error.errorClass) {
       case ErrorClass.auth:
-        return managed
-            ? 'Sign in to your Orvix account to use Orvix Managed.'
-            : 'The key is missing or was not accepted.';
+        if (!managed) return 'The key is missing or was not accepted.';
+        return signedIn
+            ? 'Orvix did not accept your sign-in. Sign out on the Account '
+                'page and sign in again.'
+            : 'Sign in to your Orvix account to use Orvix Managed.';
       case ErrorClass.dailyQuota:
         return 'The daily quota is used up. Try again tomorrow.';
       case ErrorClass.rateLimited:
         return 'The provider is busy (rate limited). Try again shortly.';
       case ErrorClass.config:
-        return 'Check the endpoint and model.';
+        return providerId == 'gemini'
+            ? 'Google does not offer the Gemini model to this key.'
+            : 'Check the endpoint and model.';
       case ErrorClass.offline:
         return 'Could not reach the provider. Check the network.';
       case ErrorClass.refusal:
@@ -589,11 +624,17 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
 
   void _onPaired(LanPairingResult result) {
     unawaited(() async {
-      _settings = await _preferences.load();
-      await _refreshKey();
+      await _refreshFromAccount();
       _message = 'Key received from your phone.';
       _changed();
-      if (result.hasKey) await _onKeySaved(result.keySlot);
+      await _onProviderChanged();
+      if (!result.hasKey) return;
+      final sync = await _onKeySaved(result.keySlot);
+      if (sync == ProviderCredentialSyncResult.localOnly) return;
+      _message = sync == ProviderCredentialSyncResult.synced
+          ? 'Key received from your phone and synced to your Orvix account.'
+          : 'Key received from your phone. Account sync will retry.';
+      _changed();
     }());
   }
 

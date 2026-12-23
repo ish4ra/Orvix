@@ -50,6 +50,10 @@ position) and `translateCue` (a single cue).
   `AiTranslationCredentialsService`, in the `X-Orvix-Gemini-Key` header. If no
   key is saved, the app does not call the function and reports
   `gemini_api_key_required`.
+- While the user is signed in, that key is also kept in their Orvix account,
+  with the debrid connections (`AiTranslationCredentialStore`), so a key
+  added on a phone reaches a TV with **Sync now**. It has its own entry there
+  and is never mixed with the Engine V2 keys, which go to their provider only.
 - The function source in `supabase/functions/translate-subtitle-si/index.ts`
   uses a server-side `GEMINI_API_KEY` secret. It does not read the
   `X-Orvix-Gemini-Key` header and does not check for a signed-in user.

@@ -241,12 +241,21 @@ void main() {
     SharedPreferences.setMockInitialValues({
       V2EnginePreferences.engineEnabledKey: true,
       V2EnginePreferences.providerKey: 'gemini',
+      V2EnginePreferences.toneKey: 'formal',
     });
     await OrvixAccountService.pushLocalStateIfSignedIn();
     final preferences = backend.savedState!['preferences'] as Map;
     expect(
         preferences.containsKey(V2EnginePreferences.engineEnabledKey), isFalse);
-    expect(preferences[V2EnginePreferences.providerKey], 'gemini');
+    expect(preferences[V2EnginePreferences.toneKey], 'formal');
+
+    // The provider travels with its key: here a device would only ever take
+    // it over when it had none, and never the model that belongs to it.
+    expect(preferences.containsKey(V2EnginePreferences.providerKey), isFalse);
+    await OrvixAccountService.syncCredentialsIfSignedIn();
+    expect(backend.cloud, {
+      'orvix.ai_subtitles.v2.provider_choice': '{"provider":"gemini"}',
+    });
   });
 
   test('debrid connect still uploads only debrid keys', () async {

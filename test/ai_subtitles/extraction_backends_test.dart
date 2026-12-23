@@ -285,19 +285,74 @@ void main() {
       expect(probe.tracks.last.isForced, isTrue);
     });
 
+    test('finds the tracks when FFmpeg complains about a damaged frame', () {
+      // FFprobe 8.1.2 on a film with a damaged audio frame. FFmpegKit returns
+      // the session's log, so the messages stand inside the JSON.
+      final probe = FfmpegKitTailBackend.parseProbe('''
+{
+[ac3 @ 0x560fa0612b80] expacc 126 is out-of-range
+[ac3 @ 0x560fa0612b80] error decoding the audio block
+    "programs": [
+
+    ],
+    "stream_groups": [
+
+    ],
+    "streams": [
+        {
+            "index": 0,
+            "codec_name": "ac3",
+            "codec_type": "audio",
+            "disposition": {
+                "forced": 0,
+                "hearing_impaired": 0
+            },
+            "tags": {
+
+            }
+        },
+        {
+            "index": 1,
+            "codec_name": "subrip",
+            "codec_type": "subtitle",
+            "disposition": {
+                "forced": 0,
+                "hearing_impaired": 0
+            },
+            "tags": {
+                "language": "eng",
+                "title": "English [full]"
+            }
+        }
+    ],
+    "format": {
+        "start_time": "0.000000",
+        "duration": "60.000000"
+    }
+}
+''');
+      final track = probe!.tracks.single;
+      expect((track.trackIndex, track.language, track.title),
+          (1, 'eng', 'English [full]'));
+      expect(probe.duration, const Duration(minutes: 1));
+    });
+
     test('window arguments seek, bound, keep timestamps and flush', () {
       final args = FfmpegKitTailBackend.windowArguments(
         url: 'https://x.invalid/v.mkv',
         streamIndex: 4,
         from: const Duration(seconds: 90),
         window: const Duration(seconds: 30),
+        startTime: const Duration(milliseconds: 1400),
         outputPath: '/tmp/o.srt',
       );
       String after(String flag) => args[args.indexOf(flag) + 1];
       expect(after('-ss'), '90.000');
-      expect(after('-t'), '30.000');
       expect(args.indexOf('-ss'), lessThan(args.indexOf('-i')),
           reason: 'input seeking');
+      expect(after('-to'), '121.400', reason: 'on the container clock');
+      expect(args.indexOf('-to'), greaterThan(args.indexOf('-i')),
+          reason: 'only an output option bounds a converted subtitle');
       expect(args, contains('-copyts'));
       expect(after('-map'), '0:4');
       expect(after('-c:s'), 'srt');
@@ -446,7 +501,7 @@ void main() {
         playhead: () => playhead,
         delay: (d, token) async {
           polls++;
-          if (polls == 1) playhead = const Duration(seconds: 20);
+          if (polls == 1) playhead = const Duration(seconds: 30);
           if (polls == 2) playhead = const Duration(minutes: 30);
           if (polls >= 3) cancel.cancel('test over');
         },
@@ -463,6 +518,27 @@ void main() {
       expect(starts[4], const Duration(minutes: 29, seconds: 57),
           reason: 'restart 3 s before the new, uncovered playhead');
       expect(source.coverage.covers(const Duration(minutes: 30)), isTrue);
+    });
+
+    test('playing on reads whole windows, not one a second', () async {
+      var seconds = 0;
+      final backend = _FakeBackend();
+      final cancel = CancelTokenSource();
+      final source = EmbeddedProgressiveSource(
+        backends: <ProgressiveExtractionBackend>[backend],
+        playhead: () => Duration(seconds: seconds),
+        delay: (d, token) async {
+          // Every idle poll is a second of playback; stop after ten minutes.
+          if (++seconds == 600) cancel.cancel('test over');
+        },
+        isIos: () => false,
+      );
+      await source.open(_remote, cancel.token).toList();
+      expect(backend.windows.length, lessThanOrEqualTo(690 ~/ 30));
+      expect(backend.windows.map((w) => w.$2).toSet(),
+          {const Duration(seconds: 30)});
+      // It never falls behind by more than one window.
+      expect(source.coverage.covers(const Duration(seconds: 600 + 59)), isTrue);
     });
 
     test('a bitmap-only English track is reported, not extracted', () async {

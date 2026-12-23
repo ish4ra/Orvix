@@ -8,7 +8,7 @@ import 'package:crypto/crypto.dart';
 // FFmpegKit.executeWithArguments, FFprobeKit.executeWithArguments,
 // Session.getReturnCode / getOutput and ReturnCode.isSuccess. The stand-in
 // has no executeAsync and no FFmpegKit.cancel, so a run cannot be killed;
-// instead every run is bounded by `-t <window>` and its output is tailed
+// instead every run is bounded by `-to <end>` and its output is tailed
 // while it runs.
 import 'package:ffmpeg_kit_flutter_new_https/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_https/ffprobe_kit.dart';
@@ -54,12 +54,16 @@ typedef TempDirectoryProvider = Future<Directory> Function();
 /// Extracts embedded text subtitles with FFmpegKit on Android and macOS.
 ///
 /// Each window runs
-/// `ffmpeg -ss <from> -t <window> -copyts -i <url> -map 0:<track> -vn -an -dn
-/// -c:s srt -flush_packets 1 <temp>.srt` while Dart tails the temp file and
+/// `ffmpeg -ss <from> -copyts -i <url> -map 0:<track> -vn -an -dn -c:s srt
+/// -to <end> -flush_packets 1 <temp>.srt` while Dart tails the temp file and
 /// parses complete cues as they appear. Cancelling stops the tailing and
 /// deletes the temp file at once; the bounded FFmpeg run ends on its own
-/// within its window (and `-rw_timeout`), and its late output is deleted
-/// again when it finishes.
+/// (or after `-rw_timeout`), and its late output is deleted again when it
+/// finishes.
+///
+/// The bound has to be an output option: FFmpeg ignores `-t` before `-i`
+/// for a subtitle that is converted, and reads the whole file. It stops at
+/// the first line past `<end>`, so it does read on through a long silence.
 ///
 /// Never used on iOS (including Legacy iOS, where FFmpegKit is a stub): D8
 /// limits iOS to external text subtitles.
@@ -128,11 +132,19 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
     return parseProbe(output);
   }
 
+  /// Every line of FFprobe's JSON begins with one of these.
+  static final RegExp _jsonLine = RegExp(r'^\s*["{}\]]');
+
   /// Parses FFprobe's JSON (`-show_entries ... -of json`).
+  ///
+  /// FFmpegKit returns the session's whole log, so messages such as
+  /// `[ac3 @ 0x7f...] error decoding the audio block` stand between the
+  /// lines of the JSON; one damaged frame is enough for that.
   static ProbedTracks? parseProbe(String output) {
     final Object? decoded;
     try {
-      decoded = jsonDecode(output);
+      decoded = jsonDecode(
+          LineSplitter.split(output).where(_jsonLine.hasMatch).join('\n'));
     } catch (_) {
       return null;
     }
@@ -182,12 +194,15 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
   static bool _truthy(Object? value) =>
       value == true || value == 1 || value?.toString() == '1';
 
-  /// The FFmpeg arguments for one window.
+  /// The FFmpeg arguments for one window. With `-copyts` the lines keep the
+  /// container's times, which begin at [startTime]; `-ss` counts from there
+  /// by itself, `-to` does not.
   static List<String> windowArguments({
     required String url,
     required int streamIndex,
     required Duration from,
     required Duration window,
+    required Duration startTime,
     required String outputPath,
   }) =>
       <String>[
@@ -199,8 +214,6 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
         '-rw_timeout',
         _networkTimeoutMicros,
         if (from > Duration.zero) ...<String>['-ss', _seconds(from)],
-        '-t',
-        _seconds(window),
         '-copyts',
         '-i',
         url,
@@ -211,6 +224,8 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
         '-dn',
         '-c:s',
         'srt',
+        '-to',
+        _seconds(startTime + from + window),
         '-flush_packets',
         '1',
         '-f',
@@ -253,6 +268,7 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
           streamIndex: track.trackIndex,
           from: from,
           window: window,
+          startTime: probe.startTime,
           outputPath: file.path,
         ))
         .then((ok) => succeeded = ok, onError: (Object _) => succeeded = false)

@@ -19,16 +19,34 @@ class AppManagedAuth {
       return ManagedAuth(
         endpoint: '${backend.url}/functions/v1/translate-subtitle-si',
         publicApiKey: backend.publishableKey,
-        accessToken: () async {
-          try {
-            return Supabase.instance.client.auth.currentSession?.accessToken;
-          } catch (_) {
-            return null;
-          }
-        },
+        accessToken: accessToken,
       );
     } catch (_) {
       return null;
     }
+  }
+
+  /// The signed-in user's access token, or null for a guest.
+  ///
+  /// A token lasts an hour. The Supabase client renews it before its own
+  /// requests and while the app is open, so after standby the stored one may
+  /// have run out. It is renewed here the same way. Throws when that is not
+  /// possible right now, for example without a network.
+  static Future<String?> accessToken() async {
+    final GoTrueClient auth;
+    try {
+      auth = Supabase.instance.client.auth;
+    } catch (_) {
+      return null;
+    }
+    if (auth.currentSession?.isExpired ?? false) {
+      try {
+        await auth.refreshSession().timeout(const Duration(seconds: 20));
+      } catch (_) {
+        // A sign-in the server no longer accepts has been removed.
+        if (auth.currentSession != null) rethrow;
+      }
+    }
+    return auth.currentSession?.accessToken;
   }
 }

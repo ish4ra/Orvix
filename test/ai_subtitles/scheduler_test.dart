@@ -588,6 +588,48 @@ void main() {
           rig.scheduler.snapshot.phase, isNot(AiSubtitleSessionPhase.degraded));
       await rig.dispose();
     });
+
+    test('a passing hiccup is not reported, one that goes on is', () async {
+      final rig = _Rig(cues: 60, concurrency: 1);
+      ErrorClass? reason() => rig.scheduler.snapshot.degradedReason;
+      Future<void> fail() async {
+        rig.last.fail(ErrorClass.transient);
+        await rig.settle();
+      }
+
+      rig.scheduler.start();
+      await rig.settle();
+      await fail();
+      await fail();
+      rig.last.replyAll();
+      await rig.settle();
+      await fail();
+      await fail();
+      expect(reason(), isNull);
+      await fail();
+      expect(reason(), ErrorClass.transient);
+
+      expect(rig.last.isOpen, isTrue, reason: 'it keeps trying');
+      rig.last.item(rig.last.ids.first);
+      await rig.settle();
+      expect(reason(), isNull, reason: 'the first line ends it');
+      await rig.dispose();
+    });
+
+    test('what stopped the provider is not replaced by a later hiccup',
+        () async {
+      final rig = _Rig(cues: 60, concurrency: 2);
+      rig.scheduler.start();
+      await rig.settle();
+      final [first, second] = rig.provider.open;
+      first.fail(ErrorClass.dailyQuota);
+      await rig.settle();
+      second.item(second.ids.first);
+      second.fail(ErrorClass.transient);
+      await rig.settle();
+      expect(rig.scheduler.snapshot.degradedReason, ErrorClass.dailyQuota);
+      await rig.dispose();
+    });
   });
 
   group('snapshot and metrics', () {

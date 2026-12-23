@@ -125,8 +125,9 @@ Added in Phase 2:
 | `translate/providers/gemini_direct_provider.dart` | BYOK Gemini: SSE streaming, JSON fallback, key in `x-goog-api-key` only |
 | `translate/providers/openai_compatible_provider.dart` | `/chat/completions` with SSE or JSON, optional bearer key |
 | `translate/providers/orvix_managed_provider.dart` | client side of the `v: 2` Edge Function contract (below) |
-| `translate/providers/key_fallback_provider.dart` | `KeyFallbackProvider`: Orvix Managed with the user's own Gemini key behind it. Moves over for the session on `auth`, `config`, `dailyQuota`, `quota_unavailable` or `ai_not_configured`; anything temporary stays with Orvix Managed |
+| `translate/providers/key_fallback_provider.dart` | `KeyFallbackProvider`: Orvix Managed with the user's own Gemini key behind it. Moves over for the session on `auth`, `config`, `dailyQuota`, `quota_unavailable` or `ai_not_configured`, and when temporary errors go on for 20 s without a single line (`ManagedSession`); a shorter problem, or no network, stays with Orvix Managed |
 | `translate/app_managed_auth.dart` | `AppManagedAuth`: the app's Orvix sign-in for Orvix Managed, shared by Settings and both players |
+| `translate/settings_provider_resolver.dart` | `SettingsProviderResolver`: the provider and key behind the user's settings, one lookup for playback, Settings and Test Connection |
 | `secrets/key_vault.dart` | `KeyVault`: `flutter_secure_storage` with read-back check, `0600` private-file fallback (D7), `KeyStorageBackend` |
 
 Added in Phase 3:
@@ -134,10 +135,11 @@ Added in Phase 3:
 | Path | Contents |
 | --- | --- |
 | `schedule/session_state.dart` | `AiSubtitleSessionPhase` (`idle`, `acquiring`, `ready`, `catchingUp`, `degraded`, `stopped`), immutable `AiSubtitleSessionSnapshot`, `AiSubtitleMetrics` (local JSONL events T0–T5 plus `degraded`; every record redacted, and only numbers, booleans and identifier-like strings are written, so no key or cue text can be logged) |
-| `schedule/translation_scheduler.dart` | `TranslationScheduler`: EDF over `d_i = (start_i - playhead) / speed`; batch size from `CapacityEstimator` so `estLatency(B) <= d_first - 2 s`, clamped to `[6, maxBatch]` (6–10 when `d_first < 4 s`); 10 min lookahead plus 30 s look-behind, whole title above 3x capacity; 250 ms seek debounce, then batches with no cue within 2 min of the playhead are cancelled and the rest adopted; `(sessionGen, timelineGen)` check on every emission; each validated item committed at once (memory, journal, glossary); missing or rejected items retried up to 3 attempts, the last in a batch of at most 2 in JSON; JSON for the session after 2 malformed line replies; refusals bisected to one cue, retried once with a faithful-fiction note, then left in English; D3 soft gate (3 s) and hard gate (30 s ahead and capacity >= 1.2x); `degraded` on `auth`, `dailyQuota`, `config` (halted) and `offline` (recovers), cached cues stay on screen |
+| `schedule/session_report.dart` | `AiSubtitleReport`: transcript, translator and last problem in fixed words and codes, for the ExoPlayer screen's Playback info and its copied report |
+| `schedule/translation_scheduler.dart` | `TranslationScheduler`: EDF over `d_i = (start_i - playhead) / speed`; batch size from `CapacityEstimator` so `estLatency(B) <= d_first - 2 s`, clamped to `[6, maxBatch]` (6–10 when `d_first < 4 s`); 10 min lookahead plus 30 s look-behind, whole title above 3x capacity; 250 ms seek debounce, then batches with no cue within 2 min of the playhead are cancelled and the rest adopted; `(sessionGen, timelineGen)` check on every emission; each validated item committed at once (memory, journal, glossary); missing or rejected items retried up to 3 attempts, the last in a batch of at most 2 in JSON; JSON for the session after 2 malformed line replies; refusals bisected to one cue, retried once with a faithful-fiction note, then left in English; D3 soft gate (3 s) and hard gate (30 s ahead and capacity >= 1.2x); `degraded` on `auth`, `dailyQuota`, `config` (halted), on `offline` and after 3 batches in a row without a usable line (both recover), cached cues stay on screen |
 | `v2_engine_preferences.dart` | the kill switch and the V2 settings: `orvix_ai_sub_v2_provider_v1`, `_model_v1`, `_endpoint_v1`, `_tone_v1`, `_hard_gate_v1`, `_dual_sub_v1`, `_cache_budget_mb_v1` (separate from the legacy keys) |
 | `render/clocks/media_kit_clock.dart` | `MediaKitClock`: `PlaybackClock` over the MPV player's position, rate, playing and completed streams, interpolated between reports (capped at 1 s), seek detection above 1.5 s |
-| `render/sinhala_subtitle_layer.dart` | `SinhalaSubtitleLayer` (D4): ticker-driven, rebuilds only on change, `RepaintBoundary` + `IgnorePointer` + `ExcludeFocus`; `OrvixSubtitle` font, ZWJ conjuncts untouched, italics, top placement, stacked overlaps, user offset, dimmed English while catching up, dual subtitles, auto-hiding status chip with fixed copy per state and `ErrorClass` |
+| `render/sinhala_subtitle_layer.dart` | `SinhalaSubtitleLayer` (D4): ticker-driven, rebuilds only on change, `RepaintBoundary` + `IgnorePointer` + `ExcludeFocus`; `OrvixSubtitle` font, ZWJ conjuncts untouched, italics, top placement, stacked overlaps, user offset, dimmed English while catching up, dual subtitles, status chip with fixed copy per state and `ErrorClass`, which hides itself except while the line on screen, or else the next one, has no Sinhala |
 | `ai_subtitle_controller.dart` | `AiSubtitleController`: `attachClock`, `startSession`, `setTranscript` (the entry point for Phase 4 sources), `setUserOffset`, `stop`, `dispose` |
 | `render/mpv_ai_subtitle_v2.dart` | `MpvAiSubtitleV2`: what the MPV player screen creates when the kill switch and AI Sinhala are both on |
 
@@ -155,7 +157,7 @@ Added in Phase 4 (`acquire/`):
 | `acquire/sources/addon_source.dart` | online transcripts (OpenSubtitles v3, SubDL fallback), `unverified` until aligned |
 | `acquire/sources/embedded_progressive_source.dart` | the embedded English text track, extracted in 30 s windows up to 90 s ahead of the playhead, restarted on a seek into an uncovered range; reports bitmap-only English tracks; not used on iOS |
 | `acquire/extraction/` | `SrtStreamParser`; `StreamServerBackend` (the progressive route below); `FfmpegKitTailBackend` (Android and macOS) |
-| `acquire/source_resolver.dart` | `SourceResolver`: cache first, then exact sources in parallel, online sources after a 600 ms grace (at once when no exact source applies, all came back empty, or the English track is a bitmap); a lower trust never replaces a higher one; anchors from embedded chunks align candidates; an aligned transcript that covers 80 % of the title stops embedded extraction and online sources |
+| `acquire/source_resolver.dart` | `SourceResolver`: cache first, then exact sources in parallel, online sources after a 600 ms grace (at once when no exact source applies, all came back empty, or the English track is a bitmap); a lower trust never replaces a higher one; anchors from embedded chunks align candidates; an embedded track that is still being read is handed on every 20 s, or after 3 s when the viewer is about to reach a line that waits; an aligned transcript that covers 80 % of the title stops embedded extraction and online sources |
 | `acquire/app_sources.dart` | the app's source list for a session (the exact-hash lookup only for signed-in users) |
 
 `AiSubtitleController.startSession(media: ...)` starts the race at once,
@@ -176,9 +178,10 @@ engine is rebuilt; until then the client gets a 404 and falls back to the next
 backend (FFmpegKit on Android and macOS).
 
 Known limit: the Legacy iOS FFmpegKit stub has neither `executeAsync` nor
-`FFmpegKit.cancel`, so `FfmpegKitTailBackend` runs bounded windows (`-t`) and a
-cancel stops reading the window and deletes its file instead of killing FFmpeg.
-It is never used on iOS.
+`FFmpegKit.cancel`, so `FfmpegKitTailBackend` runs bounded windows and a cancel
+stops reading the window and deletes its file instead of killing FFmpeg. The
+bound is `-to` on the output: with `-t` on the input FFmpeg reads on to the end
+of the film. It is never used on iOS.
 
 Added in Phase 5:
 
@@ -192,7 +195,8 @@ Added in Phase 6:
 | Path | Contents |
 | --- | --- |
 | `secrets/ai_credential_sync.dart` | `AiSubtitleKeySlots` (the KeyVault slots that sync with the Orvix account: Gemini, custom and the cloud OpenAI-compatible presets; the Ollama, LM Studio and llama.cpp presets never sync) and `AiSubtitleCredentialStore` over `KeyVault` |
-| `secrets/lan_key_pairing_server.dart` | `LanKeyPairingServer`: a one-shot LAN page (private IPv4 only) where a phone on the same network enters a provider key for the TV; 6-digit PIN compared in constant time, 2-minute expiry, lock after 5 wrong PINs, 16 KB body limit; the key goes straight to `KeyVault` and is never logged |
+| `secrets/provider_choice_store.dart` | the chosen provider, its model and its address, synced as one entry next to the keys, so a device that gets a key also uses it; never an address on the device itself |
+| `secrets/lan_key_pairing_server.dart` | `LanKeyPairingServer`: a one-shot LAN page (private IPv4 only) where a phone on the same network enters a provider key for the TV; 6-digit PIN compared in constant time, 2-minute expiry, lock after 5 wrong PINs, 16 KB body limit; the key goes straight to `KeyVault`, from there to the Orvix account like any other key when signed in, and is never logged |
 | `ui/shared/ai_subtitle_v2_surface.dart` | `AiSubtitleV2Surface` (phone, desktop, TV), so each surface gets its own widgets |
 | `ui/shared/ai_subtitle_v2_settings_controller.dart` | `AiSubtitleV2SettingsController`: engine switch, provider, endpoint and model, keys (save, remove, account sync, pairing), Test Connection (latency or a fixed, key-free message), tone, startup gate, dual subtitles, signs and lyrics (stored only; the engine does not use them yet), cache size and clear |
 | `ui/phone/ai_subtitle_v2_phone_settings.dart` | Phone entry (switch and settings link) and page |
@@ -217,10 +221,11 @@ a user key. Reply `text/event-stream`: each `data:` is one `<id>|<Sinhala>`
 line; `event: error` carries `{error, status, retryAfterSeconds}`;
 `event: done` may carry `{finishReason}`; `data: [DONE]` ends it. A body
 `{v: 2, probe: true}` is a credentials check. The server side is in the
-repository since Phase 6 but is **not deployed**. Its per-user quota calls two
-database functions that no migration creates yet (the proposed SQL is in the
-function's `README.md` and needs owner approval); until they exist, `v: 2`
-fails closed with `quota_unavailable`, and V1 is unaffected.
+repository since Phase 6 but is **not deployed**. Its per-user quota needs the
+migration `20261223120000_ai_sinhala_v2_quota.sql`, which is not applied either
+and needs owner approval; until it is, `v: 2` fails closed with
+`quota_unavailable`, and V1 is unaffected. The function's `README.md` has the
+steps.
 
 Until then, playback with Orvix Managed selected uses the Gemini key the user
 saved for AI Sinhala, if there is one (the V2 `provider.gemini` slot, else the
@@ -296,9 +301,10 @@ from D8.
     nothing was sent) with Deno tests for both paths. V1 code is moved
     verbatim and answers old clients (v0.7.9, v0.7.10-beta.4) exactly as
     before. Not deployed; no migration applied.
-  - Account credential sync: V2 provider keys join the existing Orvix
-    account credential sync (fingerprints in state, whole set saved,
-    unknown keys kept). The kill switch is excluded from preference sync.
+  - Account credential sync: V2 provider keys and the choice of provider
+    join the existing Orvix account credential sync (fingerprints in state,
+    whole set saved, unknown keys kept). The kill switch is excluded from
+    preference sync, and so is the provider, which travels with the keys.
   - LAN QR key pairing for TV (above).
   - Settings: one-tap "AI Sinhala Engine V2" switch and a V2 settings page,
     separate widgets for phone, desktop and TV, next to the unchanged legacy
