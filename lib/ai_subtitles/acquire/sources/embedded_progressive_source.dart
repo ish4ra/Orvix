@@ -226,13 +226,15 @@ class EmbeddedProgressiveSource implements TranscriptSource {
         cursor = coverage.coveredUntil(cursor);
         continue;
       }
-      final limit = now + config.lookahead;
-      if (cursor >= limit) {
+      // Every window opens the video again, so it waits until a whole one
+      // (or the rest of the video) fits into the lookahead.
+      var end = cursor + config.window;
+      if (duration != null && end > duration) end = duration;
+      if (end > now + config.lookahead) {
         await _delay(config.idlePoll, cancel);
         continue;
       }
-      var window = limit - cursor;
-      if (window > config.window) window = config.window;
+      var window = end - cursor;
       if (window < const Duration(seconds: 1))
         window = const Duration(seconds: 1);
 
