@@ -125,7 +125,7 @@ Added in Phase 2:
 | `translate/providers/gemini_direct_provider.dart` | BYOK Gemini: SSE streaming, JSON fallback, key in `x-goog-api-key` only |
 | `translate/providers/openai_compatible_provider.dart` | `/chat/completions` with SSE or JSON, optional bearer key |
 | `translate/providers/orvix_managed_provider.dart` | client side of the `v: 2` Edge Function contract (below) |
-| `translate/providers/key_fallback_provider.dart` | `KeyFallbackProvider`: Orvix Managed with the user's own Gemini key behind it. Moves over for the session on `auth`, `config`, `dailyQuota`, `quota_unavailable` or `ai_not_configured`; anything temporary stays with Orvix Managed |
+| `translate/providers/key_fallback_provider.dart` | `KeyFallbackProvider`: Orvix Managed with the user's own Gemini key behind it. Moves over for the session on `auth`, `config`, `dailyQuota`, `quota_unavailable` or `ai_not_configured`, and when temporary errors go on for 20 s without a single line (`ManagedSession`); a shorter problem, or no network, stays with Orvix Managed |
 | `translate/app_managed_auth.dart` | `AppManagedAuth`: the app's Orvix sign-in for Orvix Managed, shared by Settings and both players |
 | `secrets/key_vault.dart` | `KeyVault`: `flutter_secure_storage` with read-back check, `0600` private-file fallback (D7), `KeyStorageBackend` |
 

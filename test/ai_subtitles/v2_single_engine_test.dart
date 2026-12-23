@@ -128,9 +128,9 @@ void main() {
         () async {
       final orvix = ScriptedProvider(kind: ProviderKind.orvixManaged);
       final own = _answers((call) => call.replyAll());
-      var switched = 0;
+      final session = ManagedSession();
       final provider = KeyFallbackProvider(
-          primary: orvix, fallback: own, onFallback: () => switched++);
+          primary: orvix, fallback: own, session: session);
       final a = provider.translate(_request()).toList();
       final b = provider.translate(_request()).toList();
       await Future<void>.delayed(Duration.zero);
@@ -140,7 +140,7 @@ void main() {
       orvix.calls[1].replyAll();
       expect((await b).whereType<ItemOk>(), hasLength(2));
       expect(own.calls, hasLength(1), reason: 'only the call that failed');
-      expect(switched, 1);
+      expect(session.leftFor?.errorClass, ErrorClass.dailyQuota);
     });
 
     test('both providers share one time limit', () async {

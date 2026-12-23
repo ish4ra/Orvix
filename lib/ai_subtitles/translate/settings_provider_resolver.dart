@@ -105,15 +105,14 @@ class SettingsProviderResolver {
   /// [TranslationFailure] (`auth`) when the key is missing, or a
   /// [ProviderConfigException].
   ///
-  /// [managedUnavailable] says whether Orvix Managed already gave up in this
-  /// session, and [onManagedUnavailable] is called when it does.
+  /// [managedSession] is what the playback session knows about Orvix Managed
+  /// so far.
   Future<ResolvedProvider> resolve(
     V2EngineSettings settings, {
-    bool Function()? managedUnavailable,
-    void Function()? onManagedUnavailable,
+    ManagedSession? managedSession,
   }) async {
     if (settings.providerId == V2EnginePreferences.defaultProviderId) {
-      return _resolveManaged(managedUnavailable, onManagedUnavailable);
+      return _resolveManaged(managedSession);
     }
     final config = configFor(settings);
     String? key;
@@ -142,10 +141,7 @@ class SettingsProviderResolver {
     );
   }
 
-  Future<ResolvedProvider> _resolveManaged(
-    bool Function()? unavailable,
-    void Function()? onUnavailable,
-  ) async {
+  Future<ResolvedProvider> _resolveManaged(ManagedSession? session) async {
     final managed = managedAuth;
     final key = await managedBackupKey();
     onSecret?.call(key);
@@ -168,8 +164,7 @@ class SettingsProviderResolver {
           : KeyFallbackProvider(
               primary: orvix,
               fallback: own,
-              useFallback: unavailable?.call() ?? false,
-              onFallback: onUnavailable,
+              session: session,
             ),
       config: ProviderRegistry.orvixManaged,
     );

@@ -24,6 +24,7 @@ import 'translate/glossary.dart';
 import 'translate/provider.dart';
 import 'translate/provider_config.dart';
 import 'translate/provider_registry.dart';
+import 'translate/providers/key_fallback_provider.dart';
 import 'translate/rate/rate_governor.dart';
 import 'translate/settings_provider_resolver.dart';
 import 'translate/validation/error_taxonomy.dart';
@@ -160,9 +161,9 @@ class AiSubtitleController extends ChangeNotifier {
   /// Counts acquisition stops, so one that is still starting notices.
   int _acquisitionGen = 0;
 
-  /// Orvix Managed was unavailable in this session: its later transcripts
-  /// start with the user's own key.
-  bool _managedUnavailable = false;
+  /// How Orvix Managed is doing in this session: once it was given up, later
+  /// transcripts start with the user's own key.
+  late ManagedSession _managed = ManagedSession(clock: _monotonicNow);
   Future<void> _starting = Future<void>.value();
   Future<void> _settingsLoaded = Future<void>.value();
   Future<void> _applying = Future<void>.value();
@@ -288,7 +289,7 @@ class AiSubtitleController extends ChangeNotifier {
     _storageBackend = null;
     _bitmapTrackDetected = false;
     _acquisitionExhausted = false;
-    _managedUnavailable = false;
+    _managed = ManagedSession(clock: _monotonicNow);
     _carried.clear();
     _phase = AiSubtitleSessionPhase.acquiring;
     metrics.mark(AiSubtitleMetricEvent.playStart, sessionGen: gen);
@@ -452,6 +453,7 @@ class AiSubtitleController extends ChangeNotifier {
       provider: resolved.provider,
       governor: RateGovernor(
         limits: ProviderRegistry.limitsFor(resolved.config),
+        clock: _monotonicNow,
       ),
       journal: journal,
       glossary: Glossary(),
@@ -674,22 +676,14 @@ class AiSubtitleController extends ChangeNotifier {
     }
   }
 
-  Future<ResolvedProvider> _resolveFromSettings(V2EngineSettings settings) {
-    final gen = _sessionGen;
-    return SettingsProviderResolver(
-      keyVault: _keyVault,
-      savedGeminiKey: _savedGeminiKey,
-      registry: _registry,
-      managedAuth: _managedAuth,
-      onSecret: metrics.redactor.registerSecret,
-    ).resolve(
-      settings,
-      managedUnavailable: () => _managedUnavailable,
-      onManagedUnavailable: () {
-        if (gen == _sessionGen) _managedUnavailable = true;
-      },
-    );
-  }
+  Future<ResolvedProvider> _resolveFromSettings(V2EngineSettings settings) =>
+      SettingsProviderResolver(
+        keyVault: _keyVault,
+        savedGeminiKey: _savedGeminiKey,
+        registry: _registry,
+        managedAuth: _managedAuth,
+        onSecret: metrics.redactor.registerSecret,
+      ).resolve(settings, managedSession: _managed);
 
   /// Coalesces change notifications into one per microtask turn; the layer
   /// picks the change up on its next frame.
