@@ -29,13 +29,16 @@ first (step 1 below).
 | E, G | Both act only on `auth.uid()`. Neither takes a user id, and nothing in the payload can address another account. |
 | F, I | `anon` cannot execute either RPC. `authenticated` can. The table has no direct `anon`/`authenticated` access, or is protected by row level security. |
 | H | The payload is encrypted at rest. The key is not in the database row or in the function source. |
+| J | Every name and value is stored as sent. The app has added entries since this store was made: AI Sinhala keys (`orvix_ai_gemini_api_key_v1`, `orvix.ai_subtitles.v2.provider.*`) and the AI provider (`orvix.ai_subtitles.v2.provider_choice`, a value that is JSON text). |
 | — | Unknown keys are the client's business: the app reads the whole set, keeps keys it does not know, and saves the whole set back. |
 
 The app also defends itself: after a save that drops keys, it reads the set
 back. If a dropped key is still there (a merging store), it reports the
 disconnect as not synced and keeps the removal pending. The old credential is
-then never restored on that device. See `_syncCredentials` in
-`lib/services/orvix_account_service.dart`.
+then never restored on that device. It does the same after a save that adds
+or changes an AI Sinhala entry: an entry the account did not keep is named in
+the result of Sync now and sent again by the next sync. See `_syncCredentials`
+in `lib/services/orvix_account_service.dart`.
 
 ## Verifying production
 
@@ -44,7 +47,7 @@ then never restored on that device. See `_syncCredentials` in
    `psql "<production URL>" -f inspect_readonly.sql`. It runs in a read-only
    transaction and reads only catalog metadata. It never selects payloads or
    Vault secrets. It prints:
-   - the function source, which answers A/C and H;
+   - the function source, which answers A/C, H and J;
    - the signatures and SECURITY DEFINER/INVOKER settings (G);
    - the grants (F, I);
    - table RLS, policies and direct privileges (E);
@@ -68,19 +71,20 @@ then never restored on that device. See `_syncCredentials` in
    transaction that is rolled back. Every check prints `PASS`/`FAIL`, and the
    run fails when any check fails.
 
-3. **If A or C fails** (the store merges, or rejects `{}`), the fix belongs in
-   a migration that replaces `save_orvix_credentials` with the same signature,
-   ownership, grants and key handling as the captured definition. Only the
-   merge becomes a replace (and `{}` either stores an empty set or deletes the
-   row). Until then the app keeps removals pending instead of resurrecting
-   credentials.
+3. **If A, C or J fails** (the store merges, rejects `{}`, or drops names it
+   does not know), the fix belongs in a migration that replaces
+   `save_orvix_credentials` with the same signature, ownership, grants and key
+   handling as the captured definition. Only the merge becomes a replace, `{}`
+   either stores an empty set or deletes the row, and a list of allowed names
+   goes away. Until then the app keeps removals pending instead of
+   resurrecting credentials, and says which AI keys the account did not keep.
 
 ## Checking this kit
 
 `selfcheck.sh` runs `contract_test.sql` in an empty scratch PostgreSQL
-database against two **test doubles** in `doubles/`. These are not the
-production code. The run must pass for a replacing store and fail for a
-merging one:
+database against **test doubles** in `doubles/`. These are not the production
+code. The run must pass for a replacing store and fail for one that merges and
+for one that only keeps the names it knows:
 
 ```sh
 supabase/tests/credentials_contract/selfcheck.sh "postgresql://localhost:5432/scratch"

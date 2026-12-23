@@ -122,6 +122,26 @@ select pg_temp.expect_ok(
   :'a_second'::jsonb = '{"contract_rd":"orvix-contract-marker-a-rd"}'::jsonb,
   'A. the remaining provider is kept unchanged');
 
+-- J: entries the app added after this store was made, under the names and in
+-- the shape it uses for AI Sinhala: dotted names and a value that is itself
+-- JSON text. A store that only keeps the names it knows drops them silently.
+select json_build_object(
+  'contract_rd', 'orvix-contract-marker-a-rd',
+  'orvix_ai_gemini_api_key_v1', 'orvix-contract-marker-a-gemini',
+  'orvix.ai_subtitles.v2.provider.groq', 'orvix-contract-marker-a-groq',
+  'orvix.ai_subtitles.v2.provider_choice',
+    '{"provider":"custom","model":"m/1:2","endpoint":"https://ai.example.invalid/v1"}'
+)::text as a_ai_payload \gset
+select pg_temp.act_as(:'user_a');
+set local role authenticated;
+select public.save_orvix_credentials(:'a_ai_payload');
+select coalesce(public.load_orvix_credentials()::text, '{}') as a_ai \gset
+reset role;
+
+select pg_temp.expect_ok(
+  :'a_ai'::jsonb = :'a_ai_payload'::jsonb,
+  'J. AI Sinhala entries are stored and returned unchanged');
+
 -- E / G: user B sees none of A's credentials, and B's writes (even with a
 -- user_id inside the payload) never reach A.
 select json_build_object('user_id', :'user_a'::text,
