@@ -137,6 +137,12 @@ class OrvixAccountService {
   static ValueListenable<int> get aiSubtitleCredentialRevision =>
       _aiSubtitleCredentialRevision;
 
+  static final ValueNotifier<int> _syncRevision = ValueNotifier<int>(0);
+
+  /// Increases after every account sync, so a page that stays open can read
+  /// again what the sync may have filled in.
+  static ValueListenable<int> get syncRevision => _syncRevision;
+
   /// The signed-in user. A password recovery session is not a sign-in: while
   /// one is active this stays null, so nothing syncs into that account.
   static OrvixAccountUser? get currentUser {
@@ -833,6 +839,7 @@ class OrvixAccountService {
       _logSyncFailure('account data', error);
       state = OrvixSyncStatus.failed;
     }
+    _syncRevision.value++;
     return OrvixSyncResult(
         credentials: credentials, state: state, providers: providers);
   }

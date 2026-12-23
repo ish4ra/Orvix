@@ -68,10 +68,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool? _skipSegments;
   bool _hasGeminiKey = false;
 
+  /// This page stays alive while Account syncs, and a sync can fill in both
+  /// the preferences and the Gemini key it shows.
+  final Listenable _accountSync = Listenable.merge([
+    OrvixAccountService.syncRevision,
+    OrvixAccountService.aiSubtitleCredentialRevision,
+  ]);
+
   @override
   void initState() {
     super.initState();
+    _accountSync.addListener(_load);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _accountSync.removeListener(_load);
+    super.dispose();
   }
 
   Future<void> _load() async {
