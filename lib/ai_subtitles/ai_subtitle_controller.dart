@@ -323,13 +323,14 @@ class AiSubtitleController extends ChangeNotifier {
     if (_disposed || gen != _sessionGen || acquisition != _acquisitionGen) {
       return;
     }
+    Duration playhead() => _clock?.position ?? media.initialPlayhead;
     final List<TranscriptSource> sources;
     try {
       sources = _transcriptSources!(AcquisitionRequest(
         media: media,
         titleKey: titleKeyFor(mediaIdentity),
         storeRoot: root,
-        playhead: () => _clock?.position ?? media.initialPlayhead,
+        playhead: playhead,
       ));
     } catch (_) {
       _failUnexpectedly(gen);
@@ -338,6 +339,7 @@ class AiSubtitleController extends ChangeNotifier {
     final resolver = SourceResolver(
       sources: sources,
       config: resolverConfig,
+      playhead: playhead,
       timerFactory: _resolverTimerFactory,
       monotonicNow: _monotonicNow,
     );

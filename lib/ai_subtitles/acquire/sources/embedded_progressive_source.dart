@@ -106,7 +106,7 @@ class EmbeddedProgressiveSource implements TranscriptSource {
 
   final List<ProgressiveExtractionBackend> backends;
 
-  /// The player's position, read between windows.
+  /// The player's position.
   final Duration Function() playhead;
   final EmbeddedExtractionConfig config;
   final CancellableDelay _delay;
@@ -218,9 +218,7 @@ class EmbeddedProgressiveSource implements TranscriptSource {
         return;
       }
       final now = _playheadNow(context);
-      // Seek into an uncovered part: restart at the playhead.
-      if (!coverage.covers(now) &&
-          (now < cursor - config.window || now > cursor + config.window)) {
+      if (_seekedAway(now, cursor)) {
         cursor = _clampZero(now - config.preroll);
       } else if (coverage.covers(cursor)) {
         cursor = coverage.coveredUntil(cursor);
@@ -239,6 +237,7 @@ class EmbeddedProgressiveSource implements TranscriptSource {
         window = const Duration(seconds: 1);
 
       var windowDone = false;
+      var seekedAway = false;
       var reached = cursor;
       try {
         await for (final chunk in backend.extractWindow(
@@ -263,6 +262,10 @@ class EmbeddedProgressiveSource implements TranscriptSource {
               coveredTo: reached,
               isFinal: isFinal);
           if (isFinal) return;
+          // The rest of this window can wait; the viewer is elsewhere.
+          seekedAway =
+              !windowDone && _seekedAway(_playheadNow(context), cursor);
+          if (seekedAway) break;
         }
       } on ExtractionUnavailable {
         markUnavailable();
@@ -273,6 +276,7 @@ class EmbeddedProgressiveSource implements TranscriptSource {
         return;
       }
       if (cancel.isCancelled) return;
+      if (seekedAway) continue;
       if (!windowDone && reached <= cursor) {
         // Nothing could be read here (network error): give up rather than
         // spin; the resolver falls back to online transcripts.
@@ -282,6 +286,12 @@ class EmbeddedProgressiveSource implements TranscriptSource {
       cursor = windowDone ? cursor + window : reached;
     }
   }
+
+  /// Whether a seek took the playhead [now] to a part that has not been
+  /// read, away from the window at [cursor].
+  bool _seekedAway(Duration now, Duration cursor) =>
+      !coverage.covers(now) &&
+      (now < cursor - config.window || now > cursor + config.window);
 
   Duration _playheadNow(MediaContext context) {
     try {
