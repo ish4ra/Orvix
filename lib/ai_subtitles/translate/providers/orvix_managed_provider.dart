@@ -48,6 +48,14 @@ class OrvixManagedProvider implements SubtitleTranslationProvider {
   static const ClassifiedError signInRequired =
       ClassifiedError(ErrorClass.auth, message: 'sign-in required');
 
+  /// Whether [error] means that the server side is not there yet, which
+  /// neither a retry nor the user can change: the function is not deployed
+  /// or does not know `v: 2` requests, or it has no quota storage or key.
+  static bool isNotSetUp(ClassifiedError error) =>
+      error.errorClass == ErrorClass.config ||
+      error.message == 'quota_unavailable' ||
+      error.message == 'ai_not_configured';
+
   @override
   ProviderDescriptor get descriptor => const ProviderDescriptor(
         kind: ProviderKind.orvixManaged,

@@ -316,9 +316,12 @@ class _AiSubtitleV2PhoneSettingsState extends State<AiSubtitleV2PhoneSettings> {
       children.add(Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: Text(
-          _controller.signedIn
-              ? 'Uses your Orvix account. No key needed; a daily limit applies.'
-              : 'Sign in to your Orvix account to use Orvix Managed.',
+          [
+            _controller.signedIn
+                ? 'Uses your Orvix account. No key needed; a daily limit applies.'
+                : 'Sign in to your Orvix account to use Orvix Managed.',
+            if (_controller.otherKeyNote != null) _controller.otherKeyNote!,
+          ].join(' '),
           style: const TextStyle(color: _muted, height: 1.45),
         ),
       ));
@@ -367,13 +370,16 @@ class _AiSubtitleV2PhoneSettingsState extends State<AiSubtitleV2PhoneSettings> {
             Text(
               _controller.hasKey
                   ? 'Key saved on this device'
-                  : choice.requiresKey
-                      ? 'No key saved'
-                      : 'No key saved (optional for this endpoint)',
+                  : _controller.otherKeyNote ??
+                      (choice.requiresKey
+                          ? 'No key saved'
+                          : 'No key saved (optional for this endpoint)'),
               key: const ValueKey('ai-v2-key-status'),
               style: TextStyle(
                 fontWeight: FontWeight.w700,
-                color: _controller.hasKey ? _lime : _muted,
+                color: _controller.hasKey || _controller.hasOtherKey
+                    ? _lime
+                    : _muted,
               ),
             ),
             TextField(
@@ -434,7 +440,10 @@ class _TestRow extends StatelessWidget {
       case AiConnectionTestState.running:
         text = 'Testing…';
       case AiConnectionTestState.ok:
-        text = 'Connected · ${controller.testLatencyMs} ms';
+        text = [
+          'Connected · ${controller.testLatencyMs} ms',
+          if (controller.testMessage != null) controller.testMessage!,
+        ].join('\n');
       case AiConnectionTestState.failed:
         text = controller.testMessage ?? 'Connection failed';
     }

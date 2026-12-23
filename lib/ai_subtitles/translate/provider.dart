@@ -127,12 +127,17 @@ class ProbeResult {
     this.error,
     this.latency = Duration.zero,
     this.model,
+    this.insteadOf,
   });
 
   final bool ok;
   final ClassifiedError? error;
   final Duration latency;
   final String? model;
+
+  /// Why the selected provider cannot be used, when this is the result of
+  /// the one that takes over for it.
+  final ClassifiedError? insteadOf;
 
   @override
   String toString() => ok

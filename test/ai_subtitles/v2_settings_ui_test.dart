@@ -151,8 +151,14 @@ class _Harness {
   AiSubtitleV2SettingsController controller() => AiSubtitleV2SettingsController(
         preferences: V2EnginePreferences(),
         keyVault: () => vault,
+        savedGeminiKey: () async => null,
         registry: registry,
-        managedAuth: () => null,
+        // Signed out: the backend is there, the access token is not.
+        managedAuth: () => ManagedAuth(
+          endpoint: 'https://orvix.example/functions/v1/translate-subtitle-si',
+          publicApiKey: 'public',
+          accessToken: () async => null,
+        ),
         cacheRoot: () async => null,
         onKeySaved: (slot) async {
           saved.add(slot);

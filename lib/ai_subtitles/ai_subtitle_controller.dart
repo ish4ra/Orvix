@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../services/ai_translation_credentials_service.dart';
 import 'acquire/media_context.dart';
 import 'acquire/source_resolver.dart';
 import 'acquire/sources/cache_source.dart';
@@ -25,25 +24,12 @@ import 'translate/glossary.dart';
 import 'translate/provider.dart';
 import 'translate/provider_config.dart';
 import 'translate/provider_registry.dart';
-import 'translate/providers/key_fallback_provider.dart';
 import 'translate/rate/rate_governor.dart';
+import 'translate/settings_provider_resolver.dart';
 import 'translate/validation/error_taxonomy.dart';
 import 'v2_engine_preferences.dart';
 
-/// A provider ready to use, with what the session needs to know about it.
-class ResolvedProvider {
-  const ResolvedProvider({
-    required this.provider,
-    required this.config,
-    this.storageBackend,
-  });
-
-  final SubtitleTranslationProvider provider;
-  final ProviderConfig config;
-
-  /// Where its key came from, when it needs one.
-  final KeyStorageBackend? storageBackend;
-}
+export 'translate/settings_provider_resolver.dart' show ResolvedProvider;
 
 /// Turns the user's settings into a provider. Throws a
 /// [TranslationFailure] (for example `auth` when a key is missing) or a
@@ -112,8 +98,7 @@ class AiSubtitleController extends ChangeNotifier {
         _keyVault = keyVault ?? KeyVault.new,
         _registry = registry,
         _managedAuth = managedAuth,
-        _savedGeminiKey =
-            savedGeminiKey ?? AiTranslationCredentialsService.geminiApiKey,
+        _savedGeminiKey = savedGeminiKey,
         _storeRoot = storeRoot ?? _defaultStoreRoot,
         metrics = metrics ?? AiSubtitleMetrics.disabled(),
         _timerFactory = timerFactory,
@@ -132,7 +117,7 @@ class AiSubtitleController extends ChangeNotifier {
   final ManagedAuth? _managedAuth;
 
   /// The Gemini key saved for AI Sinhala before V2 had its own key slots.
-  final Future<String?> Function() _savedGeminiKey;
+  final Future<String?> Function()? _savedGeminiKey;
   final Future<Directory?> Function() _storeRoot;
   final AiSubtitleMetrics metrics;
   final SchedulerConfig schedulerConfig;
@@ -665,131 +650,22 @@ class AiSubtitleController extends ChangeNotifier {
     }
   }
 
-  Future<ResolvedProvider> _resolveFromSettings(
-    V2EngineSettings settings,
-  ) async {
-    final registry = _registry ?? ProviderRegistry();
-    final ProviderConfig config;
-    switch (settings.providerId) {
-      case 'orvix':
-        return _resolveManaged(registry);
-      case 'gemini':
-        final model = settings.model;
-        config = model == null
-            ? ProviderRegistry.gemini
-            : ProviderRegistry.gemini.copyWith(model: model);
-      case 'custom':
-        final endpoint = settings.endpoint;
-        if (endpoint == null) {
-          throw const ProviderConfigException('no endpoint configured');
-        }
-        config = ProviderConfig(
-          kind: ProviderKind.openAiCompatible,
-          id: 'custom',
-          model: settings.model ?? '',
-          endpoint: endpoint,
-          displayName: 'Custom endpoint',
-          keySlot: 'provider.custom',
-        );
-      default:
-        final preset = ProviderRegistry.preset(settings.providerId);
-        if (preset == null) {
-          throw const ProviderConfigException('unknown provider');
-        }
-        config = preset.toConfig(model: settings.model);
-    }
-    String? key;
-    KeyStorageBackend? backend;
-    final slot = config.keySlot;
-    if (slot != null) {
-      final vault = _keyVault();
-      key = await vault.read(slot);
-      backend = vault.backend;
-      if (key == null && settings.providerId == 'gemini') {
-        key = await _geminiKeyFromBefore();
-      }
-      if (key == null && config.id != 'custom') {
-        throw const TranslationFailure(
-          ClassifiedError(ErrorClass.auth, message: 'no key saved'),
-        );
-      }
-      metrics.redactor.registerSecret(key);
-    }
-    final effective =
-        key == null && config.id == 'custom' ? _withoutKeySlot(config) : config;
-    return ResolvedProvider(
-      provider: registry.create(effective, apiKey: key),
-      config: effective,
-      storageBackend: backend,
-    );
-  }
-
-  /// Orvix Managed, backed by the user's own Gemini key when one is saved
-  /// (see [KeyFallbackProvider]).
-  Future<ResolvedProvider> _resolveManaged(ProviderRegistry registry) async {
-    final managed = _managedAuth;
+  Future<ResolvedProvider> _resolveFromSettings(V2EngineSettings settings) {
     final gen = _sessionGen;
-    String? key;
-    try {
-      key = await _keyVault().read(ProviderRegistry.gemini.keySlot!);
-    } catch (_) {
-      key = null;
-    }
-    key ??= await _geminiKeyFromBefore();
-    metrics.redactor.registerSecret(key);
-    final own = key == null
-        ? null
-        : registry.create(ProviderRegistry.gemini, apiKey: key);
-    if (managed == null) {
-      if (own == null) {
-        throw const ProviderConfigException('Orvix sign-in is not configured');
-      }
-      return ResolvedProvider(provider: own, config: ProviderRegistry.gemini);
-    }
-    final orvix = registry.create(
-      ProviderRegistry.orvixManaged,
-      managed: managed,
-    );
-    return ResolvedProvider(
-      provider: own == null
-          ? orvix
-          : KeyFallbackProvider(
-              primary: orvix,
-              fallback: own,
-              useFallback: _managedUnavailable,
-              onFallback: () {
-                if (gen == _sessionGen) _managedUnavailable = true;
-              },
-            ),
-      config: ProviderRegistry.orvixManaged,
+    return SettingsProviderResolver(
+      keyVault: _keyVault,
+      savedGeminiKey: _savedGeminiKey,
+      registry: _registry,
+      managedAuth: _managedAuth,
+      onSecret: metrics.redactor.registerSecret,
+    ).resolve(
+      settings,
+      managedUnavailable: () => _managedUnavailable,
+      onManagedUnavailable: () {
+        if (gen == _sessionGen) _managedUnavailable = true;
+      },
     );
   }
-
-  Future<String?> _geminiKeyFromBefore() async {
-    try {
-      final key = (await _savedGeminiKey())?.trim();
-      return key == null || key.isEmpty ? null : key;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static ProviderConfig _withoutKeySlot(ProviderConfig config) =>
-      ProviderConfig(
-        kind: config.kind,
-        id: config.id,
-        model: config.model,
-        endpoint: config.endpoint,
-        displayName: config.displayName,
-        extraHeaders: config.extraHeaders,
-        requestsPerMinute: config.requestsPerMinute,
-        tokensPerMinute: config.tokensPerMinute,
-        maxConcurrency: config.maxConcurrency,
-        temperature: config.temperature,
-        supportsStreaming: config.supportsStreaming,
-        supportsJsonSchema: config.supportsJsonSchema,
-        isLocalExperimental: config.isLocalExperimental,
-      );
 
   /// Coalesces change notifications into one per microtask turn; the layer
   /// picks the change up on its next frame.

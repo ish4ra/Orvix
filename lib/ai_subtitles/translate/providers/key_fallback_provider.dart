@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../core/cancel_token.dart';
 import '../provider.dart';
 import '../validation/error_taxonomy.dart';
+import 'orvix_managed_provider.dart';
 
 /// Orvix Managed with the user's own Gemini key behind it.
 ///
@@ -44,8 +45,7 @@ class KeyFallbackProvider implements SubtitleTranslationProvider {
       case ErrorClass.dailyQuota:
         return true;
       case ErrorClass.transient:
-        return error.message == 'quota_unavailable' ||
-            error.message == 'ai_not_configured';
+        return OrvixManagedProvider.isNotSetUp(error);
       case ErrorClass.rateLimited:
       case ErrorClass.malformed:
       case ErrorClass.refusal:
@@ -99,6 +99,13 @@ class KeyFallbackProvider implements SubtitleTranslationProvider {
     final result = await primary.probe(cancel: cancel);
     final error = result.error;
     if (result.ok || error == null || !isUnavailable(error)) return result;
-    return fallback.probe(cancel: cancel);
+    final own = await fallback.probe(cancel: cancel);
+    return ProbeResult(
+      ok: own.ok,
+      error: own.error,
+      latency: own.latency,
+      model: own.model,
+      insteadOf: error,
+    );
   }
 }

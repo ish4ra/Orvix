@@ -269,9 +269,12 @@ class _AiSubtitleV2DesktopSettingsState
       children.add(Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: Text(
-          _controller.signedIn
-              ? 'Uses your Orvix account. No key needed; a daily limit applies.'
-              : 'Sign in to your Orvix account to use Orvix Managed.',
+          [
+            _controller.signedIn
+                ? 'Uses your Orvix account. No key needed; a daily limit applies.'
+                : 'Sign in to your Orvix account to use Orvix Managed.',
+            if (_controller.otherKeyNote != null) _controller.otherKeyNote!,
+          ].join(' '),
           style: const TextStyle(color: _muted, height: 1.45),
         ),
       ));
@@ -329,11 +332,15 @@ class _AiSubtitleV2DesktopSettingsState
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  _controller.hasKey ? 'Key saved' : 'No key saved',
+                  _controller.hasKey
+                      ? 'Key saved'
+                      : _controller.otherKeyNote ?? 'No key saved',
                   key: const ValueKey('ai-v2-key-status'),
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
-                    color: _controller.hasKey ? _lime : _muted,
+                    color: _controller.hasKey || _controller.hasOtherKey
+                        ? _lime
+                        : _muted,
                   ),
                 ),
                 if (_controller.keyBackend != null)
@@ -512,7 +519,10 @@ class _TestRow extends StatelessWidget {
       case AiConnectionTestState.running:
         text = 'Testing…';
       case AiConnectionTestState.ok:
-        text = 'Connected · ${controller.testLatencyMs} ms';
+        text = [
+          'Connected · ${controller.testLatencyMs} ms',
+          if (controller.testMessage != null) controller.testMessage!,
+        ].join('\n');
       case AiConnectionTestState.failed:
         text = controller.testMessage ?? 'Connection failed';
     }
