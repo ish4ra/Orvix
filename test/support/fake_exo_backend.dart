@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:orvix/models/media_item.dart';
 import 'package:orvix/screens/android_exo_player_screen.dart';
 import 'package:orvix/services/orvix_exo_player.dart';
+import 'package:orvix/services/platform_profile.dart';
+import 'package:orvix/tv/tv_theme.dart';
 
 /// Stand-in for Orvix's native Media3 player: records commands and lets a
 /// test send the same events the Kotlin bridge sends.
@@ -165,6 +167,7 @@ Future<ExoUnderTest> openExo(
   final navigator = GlobalKey<NavigatorState>();
   await tester.pumpWidget(MaterialApp(
     navigatorKey: navigator,
+    theme: PlatformProfile.isAndroidTv ? orvixTvTheme() : null,
     home: const SizedBox.shrink(),
   ));
   final result = navigator.currentState!.push<AndroidExoPlayerResult>(

@@ -1497,12 +1497,12 @@ class _TvHomeViewState extends State<_TvHomeView> {
 
         if (widget.hero == null && rows.isEmpty) {
           return TvMessage(
-            icon: Icons.movie_outlined,
+            icon: Icons.movie_rounded,
             title: 'Nothing to show yet',
             message: 'Home rows could not be loaded. Check the connection and try again.',
             action: TvButton(
               kind: TvButtonKind.primary,
-              icon: Icons.refresh,
+              icon: Icons.refresh_rounded,
               label: 'Retry',
               preferred: true,
               onPressed: widget.onRetry,
@@ -1521,6 +1521,12 @@ class _TvHomeViewState extends State<_TvHomeView> {
                 valueListenable: _featured,
                 builder: (context, item, _) => AnimatedSwitcher(
                   duration: const Duration(milliseconds: 320),
+                  // Fill the area: the default layout sizes the picture to its
+                  // own shape, which left a hard edge on the right.
+                  layoutBuilder: (current, previous) => Stack(
+                    fit: StackFit.expand,
+                    children: [...previous, if (current != null) current],
+                  ),
                   child: TvNetworkImage(
                     key: ValueKey(item?.background ?? 'none'),
                     url: item?.background,
@@ -1537,14 +1543,7 @@ class _TvHomeViewState extends State<_TvHomeView> {
               width: constraints.maxWidth * .74,
               height: heroHeight + 72,
               child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [Color(0xFF050806), Color(0x99050806), Color(0x14050806)],
-                    stops: [0, .45, 1],
-                  ),
-                ),
+                decoration: BoxDecoration(gradient: TvScrims.side),
               ),
             ),
             Positioned(
@@ -1553,14 +1552,7 @@ class _TvHomeViewState extends State<_TvHomeView> {
               right: 0,
               height: heroHeight + 72,
               child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x00050806), Color(0x33050806), Color(0xFF050806)],
-                    stops: [0, .6, 1],
-                  ),
-                ),
+                decoration: BoxDecoration(gradient: TvScrims.bottom),
               ),
             ),
             Column(
@@ -1581,7 +1573,7 @@ class _TvHomeViewState extends State<_TvHomeView> {
                 Expanded(
                   child: ListView.separated(
                     key: const PageStorageKey('orvix-tv-home-v3'),
-                    padding: const EdgeInsets.only(top: 4, bottom: 40),
+                    padding: const EdgeInsets.only(top: 8, bottom: 40),
                     itemCount: rows.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (context, index) => rows[index],
@@ -1647,7 +1639,7 @@ class _TvHeroInfo extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TvText.caption.copyWith(
-                  color: const Color(0xFFD2DAD1),
+                  color: const Color(0xFFD6D6D6),
                   fontSize: 13.5,
                 ),
               ),
@@ -1659,7 +1651,7 @@ class _TvHeroInfo extends StatelessWidget {
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TvText.body.copyWith(
-                      color: const Color(0xFFE0E6DF),
+                      color: const Color(0xFFE2E2E2),
                       fontSize: 14.5,
                     ),
                   ),
@@ -1724,7 +1716,7 @@ class _TvHomeSkeletonState extends State<_TvHomeSkeleton>
             heightFactor: null,
             child: Container(
               height: 230,
-              color: const Color(0xFF111512),
+              color: TvColors.surface,
             ),
           ),
           const SizedBox(height: 18),
@@ -1732,10 +1724,10 @@ class _TvHomeSkeletonState extends State<_TvHomeSkeleton>
             Container(
               height: 18,
               width: 220,
-              margin: const EdgeInsets.only(left: 42),
+              margin: const EdgeInsets.only(left: TvMetrics.pageHorizontal),
               decoration: BoxDecoration(
-                color: const Color(0xFF1A201B),
-                borderRadius: BorderRadius.circular(8),
+                color: TvColors.cardRaised,
+                borderRadius: BorderRadius.circular(TvMetrics.badgeRadius),
               ),
             ),
             const SizedBox(height: 12),
@@ -1743,15 +1735,16 @@ class _TvHomeSkeletonState extends State<_TvHomeSkeleton>
               height: 220,
               child: ListView.separated(
                 physics: const NeverScrollableScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 42),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: TvMetrics.pageHorizontal),
                 scrollDirection: Axis.horizontal,
                 itemCount: 7,
                 separatorBuilder: (_, __) => const SizedBox(width: 13),
                 itemBuilder: (_, __) => Container(
                   width: 142,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF141915),
-                    borderRadius: BorderRadius.circular(13),
+                    color: TvColors.placeholder,
+                    borderRadius: BorderRadius.circular(TvMetrics.radius),
                   ),
                 ),
               ),

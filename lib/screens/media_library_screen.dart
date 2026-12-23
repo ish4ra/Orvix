@@ -78,8 +78,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     final visible = _visible;
     const filters = [
       (_LibraryFilter.all, 'All', Icons.apps_rounded),
-      (_LibraryFilter.movies, 'Movies', Icons.movie_outlined),
-      (_LibraryFilter.tv, 'TV', Icons.tv_outlined),
+      (_LibraryFilter.movies, 'Movies', Icons.movie_rounded),
+      (_LibraryFilter.tv, 'TV', Icons.live_tv_rounded),
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -129,7 +129,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                     ? TvMessage(
                         icon: _items.isNotEmpty
                             ? Icons.filter_alt_off_rounded
-                            : Icons.video_library_outlined,
+                            : Icons.video_library_rounded,
                         title: _items.isNotEmpty
                             ? 'Nothing in this filter'
                             : 'Your Library is empty',
@@ -148,28 +148,31 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                           final cardWidth = (constraints.maxWidth -
                                   spacing * (columns - 1)) /
                               columns;
-                          return GridView.builder(
-                            padding: const EdgeInsets.only(top: 14, bottom: 30),
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: columns,
-                              crossAxisSpacing: spacing,
-                              mainAxisSpacing: 22,
-                              mainAxisExtent: TvPosterCard.heightFor(
-                                  cardWidth, MediaQuery.textScalerOf(context)),
+                          return TvGridClip(
+                            child: GridView.builder(
+                              clipBehavior: Clip.none,
+                              padding: const EdgeInsets.only(top: 14, bottom: 30),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: columns,
+                                crossAxisSpacing: spacing,
+                                mainAxisSpacing: 22,
+                                mainAxisExtent: TvPosterCard.heightFor(
+                                    cardWidth, MediaQuery.textScalerOf(context)),
+                              ),
+                              itemCount: visible.length,
+                              itemBuilder: (context, index) {
+                                final item = visible[index];
+                                return TvPosterCard(
+                                  key: ValueKey(
+                                      'tv-library-${item.kind.name}-${item.id}'),
+                                  item: item,
+                                  width: cardWidth,
+                                  onPressed: () => widget.onOpen(item),
+                                  onLongPress: () => _confirmTvRemove(item),
+                                );
+                              },
                             ),
-                            itemCount: visible.length,
-                            itemBuilder: (context, index) {
-                              final item = visible[index];
-                              return TvPosterCard(
-                                key: ValueKey(
-                                    'tv-library-${item.kind.name}-${item.id}'),
-                                item: item,
-                                width: cardWidth,
-                                onPressed: () => widget.onOpen(item),
-                                onLongPress: () => _confirmTvRemove(item),
-                              );
-                            },
                           );
                         },
                       ),

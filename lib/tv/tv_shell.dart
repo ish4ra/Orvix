@@ -7,7 +7,7 @@ import 'tv_focus.dart';
 import 'tv_theme.dart';
 
 /// Draws live state on a navigation entry. [focused] is true while the
-/// remote is on the entry, whose pill is then solid lime.
+/// remote is on the entry, whose fill is then solid lime.
 typedef TvDestinationStatusBuilder = Widget Function(bool focused);
 
 class TvDestination {
@@ -295,10 +295,16 @@ class TvShellState extends State<TvShell> {
                   opacity: _navExpanded ? 1 : 0,
                   duration: const Duration(milliseconds: 160),
                   child: const DecoratedBox(
+                    // Black up to the edge of the open menu, then fading:
+                    // the menu has no visible border against the content.
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [Color(0xE6050806), Color(0x66050806)],
-                        stops: [.12, .7],
+                        colors: [
+                          Color(0xFF000000),
+                          Color(0xF2000000),
+                          Color(0x99000000),
+                        ],
+                        stops: [.16, .26, .8],
                       ),
                     ),
                   ),
@@ -361,19 +367,7 @@ class _TvNavigation extends StatelessWidget {
       curve: Curves.easeOutCubic,
       width:
           expanded ? TvMetrics.navExpandedWidth : TvMetrics.navCollapsedWidth,
-      decoration: BoxDecoration(
-        color: TvColors.canvas,
-        border: const Border(right: BorderSide(color: Color(0xFF121914))),
-        boxShadow: expanded
-            ? const [
-                BoxShadow(
-                  color: Color(0x99000000),
-                  blurRadius: 24,
-                  offset: Offset(4, 0),
-                ),
-              ]
-            : const [],
-      ),
+      color: TvColors.canvas,
       child: ClipRect(
         // Laid out at full width and clipped while collapsed, so labels never
         // wrap or overflow during the animation.
@@ -477,7 +471,7 @@ class _TvNavDivider extends StatelessWidget {
     return Padding(
       padding:
           EdgeInsets.fromLTRB(24, compact ? 6 : 10, right, compact ? 6 : 10),
-      child: Container(height: 1, color: const Color(0xFF1A231C)),
+      child: Container(height: 1, color: TvColors.border),
     );
   }
 }
@@ -485,7 +479,7 @@ class _TvNavDivider extends StatelessWidget {
 /// One navigation entry.
 ///
 /// Focus and selection are drawn differently so they never compete:
-/// * focused (the remote is on it): a solid lime pill with dark content;
+/// * focused (the remote is on it): a solid lime fill with black content;
 /// * selected (the destination on screen): a lime marker and lime icon,
 ///   with no fill or outline;
 /// * otherwise: muted icon and label.
@@ -554,7 +548,7 @@ class _TvNavItem extends StatelessWidget {
           height: height + 4,
           child: Stack(
             children: [
-              // The focus pill spans the expanded width; collapsed it is a
+              // The focus fill spans the expanded width; collapsed it is a
               // rounded square around the icon.
               Positioned(
                 left: 14,
@@ -566,7 +560,8 @@ class _TvNavItem extends StatelessWidget {
                   curve: Curves.easeOutCubic,
                   decoration: BoxDecoration(
                     color: focused ? TvColors.primary : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius:
+                        BorderRadius.circular(TvMetrics.controlRadius),
                   ),
                 ),
               ),
@@ -623,7 +618,6 @@ class _TvNavItem extends StatelessWidget {
                                       : TvColors.textMuted,
                               fontSize: 15.5,
                               height: 1.1,
-                              letterSpacing: .1,
                               fontWeight: focused || selected
                                   ? FontWeight.w700
                                   : FontWeight.w500,

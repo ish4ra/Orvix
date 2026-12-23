@@ -391,7 +391,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           key: const ValueKey('tv-settings-start-auto'),
                           label: _tvSourceStartLabels[
                               SourceStartMode.autoPlayBest]!,
-                          icon: Icons.play_circle_outline_rounded,
+                          icon: Icons.play_circle_rounded,
                           selected:
                               _sourceStart == SourceStartMode.autoPlayBest,
                           onPressed: () =>
@@ -454,7 +454,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ]),
                 _tvSection('Built-in addon stack', const [
                   TvInfoCard(
-                    icon: Icons.local_movies_outlined,
+                    icon: Icons.local_movies_rounded,
                     title: 'AIO Metadata + Cinemeta',
                     text:
                         'Rich metadata first, with Cinemeta v3 as the built-in movie/series fallback.',
@@ -474,7 +474,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ]),
                 _tvSection('Diagnostics', const [
                   TvInfoCard(
-                    icon: Icons.shield_outlined,
+                    icon: Icons.shield_rounded,
                     title: 'Diagnostics',
                     text:
                         'Orvix uses limited technical diagnostics to improve reliability, performance, and compatibility across devices. Orvix does not store raw IP addresses, precise location, or unique hardware identifiers.',
