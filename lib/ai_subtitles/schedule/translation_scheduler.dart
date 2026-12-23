@@ -378,6 +378,11 @@ class TranslationScheduler {
   /// Batches currently running.
   int get inFlightBatches => _batches.length;
 
+  ClassifiedError? _lastError;
+
+  /// The newest failure since the last translated line, for diagnostics.
+  ClassifiedError? get lastError => _lastError;
+
   /// Cues of every running batch, in dispatch order (for diagnostics and
   /// tests).
   List<List<int>> get inFlightCueIndexes => <List<int>>[
@@ -1116,6 +1121,9 @@ class TranslationScheduler {
             ? const ClassifiedError(ErrorClass.malformed,
                 message: 'empty reply')
             : null);
+    if (error != null && error.errorClass != ErrorClass.cancelled) {
+      _lastError = error;
+    }
 
     if (error == null) {
       permit.succeeded(
@@ -1203,6 +1211,7 @@ class TranslationScheduler {
     }
     final cue = SpeakerDashDecomposer.reassemble(cueIndex + 1, source, byId);
     if (cue == null) return;
+    _lastError = null;
     _translated[cueIndex] = cue;
     _work.remove(cueIndex);
     _endTrouble();

@@ -12,6 +12,7 @@ import 'core/playback_clock.dart';
 import 'core/source_identity.dart';
 import 'core/subtitle_timeline.dart';
 import 'parse/cue_normalizer.dart';
+import 'schedule/session_report.dart';
 import 'schedule/session_state.dart';
 import 'schedule/translation_scheduler.dart';
 import 'secrets/key_vault.dart';
@@ -143,6 +144,9 @@ class AiSubtitleController extends ChangeNotifier {
   /// The session could not go on: for [_degradedReason] or, when that is
   /// null, because of an unexpected error.
   bool _failed = false;
+
+  /// Why the session could not be set up, for [report].
+  String? _setupProblem;
   ProviderKind? _providerKind;
   KeyStorageBackend? _storageBackend;
   Duration _userOffset = Duration.zero;
@@ -237,6 +241,16 @@ class AiSubtitleController extends ChangeNotifier {
     );
   }
 
+  /// What the session is doing, for the player's "Playback info".
+  AiSubtitleReport get report => AiSubtitleReport(
+        snapshot: snapshot,
+        transcript: _pendingSource,
+        sources: _sourceResolver?.outcomes ?? const <String, String>{},
+        translator: _scheduler?.provider.descriptor.displayName,
+        translatorLeft: _managed.leftFor,
+        problem: _scheduler?.lastError?.summary ?? _setupProblem,
+      );
+
   /// Uses [clock] for timing. A running transcript moves to the new clock.
   void attachClock(PlaybackClock clock) {
     if (_disposed || identical(_clock, clock)) return;
@@ -285,6 +299,7 @@ class AiSubtitleController extends ChangeNotifier {
     _pendingSource = null;
     _degradedReason = null;
     _failed = false;
+    _setupProblem = null;
     _providerKind = null;
     _storageBackend = null;
     _bitmapTrackDetected = false;
@@ -333,8 +348,8 @@ class AiSubtitleController extends ChangeNotifier {
         storeRoot: root,
         playhead: playhead,
       ));
-    } catch (_) {
-      _failUnexpectedly(gen);
+    } catch (error) {
+      _failUnexpectedly(error, gen);
       return;
     }
     final resolver = SourceResolver(
@@ -366,8 +381,8 @@ class AiSubtitleController extends ChangeNotifier {
             alignment: event.alignment,
             cacheTranscript: !event.isProgressive,
           );
-        }).catchError((Object _) {
-          _failUnexpectedly(gen);
+        }).catchError((Object error) {
+          _failUnexpectedly(error, gen);
         });
       case BitmapOnlyDetected():
         _bitmapTrackDetected = true;
@@ -431,7 +446,7 @@ class AiSubtitleController extends ChangeNotifier {
       resolved = await _resolver(_settings);
     } catch (error) {
       if (_disposed || gen != _sessionGen) return;
-      _fail(_classifySetupError(error), gen);
+      _fail(_classifySetupError(error), error, gen);
       return;
     }
     if (_disposed || gen != _sessionGen) return;
@@ -511,6 +526,7 @@ class AiSubtitleController extends ChangeNotifier {
       if (_disposed || gen != _sessionGen) return;
       _degradedReason = null;
       _failed = false;
+      _setupProblem = null;
       _bitmapTrackDetected = false;
       _acquisitionExhausted = false;
       await setTranscript(
@@ -596,7 +612,12 @@ class AiSubtitleController extends ChangeNotifier {
     await scheduler.dispose();
   }
 
-  void _fail(ErrorClass? reason, int gen) {
+  void _fail(ErrorClass? reason, Object error, int gen) {
+    _setupProblem = switch (error) {
+      TranslationFailure(error: final classified) => classified.summary,
+      ProviderConfigException(:final message) => message,
+      _ => 'unexpected ${error.runtimeType}',
+    };
     _degradedReason = reason;
     _failed = true;
     _retired = null;
@@ -613,10 +634,10 @@ class AiSubtitleController extends ChangeNotifier {
 
   /// Says so when something nobody expected ended the session. Without it
   /// the session would look like one that is still preparing.
-  void _failUnexpectedly(int gen) {
+  void _failUnexpectedly(Object error, int gen) {
     if (_disposed || gen != _sessionGen) return;
     unawaited(_stopScheduler().catchError((Object _) {}));
-    _fail(null, gen);
+    _fail(null, error, gen);
   }
 
   static ErrorClass _classifySetupError(Object error) {

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import '../ai_subtitles/render/exo_ai_subtitle_v2.dart';
 import '../ai_subtitles/render/sinhala_subtitle_layer.dart';
+import '../ai_subtitles/schedule/session_report.dart';
 import '../ai_subtitles/schedule/session_state.dart';
 import '../ai_subtitles/v2_engine_preferences.dart';
 import '../models/media_item.dart';
@@ -376,6 +377,9 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
   /// The V2 kill switch, for offering AI Sinhala in the subtitle menu.
   bool _aiV2Switch = false;
+
+  /// The V2 state noted last in the playback report.
+  String? _aiV2Logged;
 
   /// V2 is drawing the subtitles. Until it has a transcript the player's own
   /// subtitles stay on screen.
@@ -1286,6 +1290,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   void _onAiV2Changed() {
     final v2 = _aiV2;
     if (v2 == null || !mounted || _closing) return;
+    _logAiV2(v2.controller.report);
     final owns = v2.controller.ownsSubtitles;
     final status = aiSubtitleHudText(v2.controller.snapshot);
     if (owns == _aiV2Owns &&
@@ -1309,6 +1314,14 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     }
   }
 
+  /// Notes every new state of V2 for the playback report.
+  void _logAiV2(AiSubtitleReport report) {
+    final fields = report.logFields;
+    if ('$fields' == _aiV2Logged) return;
+    _aiV2Logged = '$fields';
+    _log.add('aiV2', fields);
+  }
+
   /// Removes AI Sinhala V2; the player's own subtitles show again.
   void _detachAiV2() {
     _aiV2Gen++;
@@ -1317,6 +1330,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     if (v2 == null) return;
     v2.controller.removeListener(_onAiV2Changed);
     _aiV2 = null;
+    _aiV2Logged = null;
+    _log.add('aiV2', {'state': 'detached'});
     _aiV2Owns = false;
     _aiV2Status = null;
     if (mounted && !_closing) setState(() {});
@@ -3767,6 +3782,10 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
           : _subtitlesOff
           ? 'Off'
           : _external?.label ?? text?.displayName ?? 'None'),
+      if (_aiV2 != null)
+        ..._aiV2!.controller.report.rows
+      else if (_aiV2Switch)
+        ('AI Sinhala', 'Off'),
       ('Subtitle tracks', exoSubtitleTrackSummary(value)),
       if (text != null && _external == null && !_subtitlesOff)
         ('Subtitle cues', exoSubtitleCueSummary(value, text)),

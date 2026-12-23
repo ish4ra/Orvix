@@ -97,14 +97,17 @@ screen on while playing.
 
 Player settings → Playback info shows the engine, source kind, stage, codec,
 decoder names, bytes received, HTTP status, first-frame time, dropped frames,
-retried loads and the last error, and copies a report. The same timeline is
-written to logcat with the `[orvix-exo]` prefix:
+retried loads and the last error, and copies a report. With AI Sinhala V2 it
+also names the English transcript, the translation service and the last
+problem (`AiSubtitleReport`), or why no source had a transcript. The same
+timeline is written to logcat with the `[orvix-exo]` prefix:
 
 ```
 adb logcat | grep orvix-exo
 ```
 
-Neither contains URLs, request headers, info hashes, magnets or tokens.
+Neither contains URLs, request headers, info hashes, magnets, tokens, API
+keys or subtitle lines.
 
 ## Subtitles
 

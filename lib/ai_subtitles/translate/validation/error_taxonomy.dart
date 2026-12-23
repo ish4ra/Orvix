@@ -58,16 +58,16 @@ class ClassifiedError {
       errorClass == ErrorClass.malformed ||
       errorClass == ErrorClass.offline;
 
+  /// For example `transient, HTTP 503, quota_unavailable`.
+  String get summary => <String>[
+        errorClass.name,
+        if (statusCode != null) 'HTTP $statusCode',
+        if (retryAfter != null) 'retry after ${retryAfter!.inMilliseconds} ms',
+        if (message.isNotEmpty) message,
+      ].join(', ');
+
   @override
-  String toString() {
-    final parts = <String>[
-      errorClass.name,
-      if (statusCode != null) 'HTTP $statusCode',
-      if (retryAfter != null) 'retry after ${retryAfter!.inMilliseconds} ms',
-      if (message.isNotEmpty) message,
-    ];
-    return 'ClassifiedError(${parts.join(', ')})';
-  }
+  String toString() => 'ClassifiedError($summary)';
 }
 
 /// An exception carrying a [ClassifiedError].

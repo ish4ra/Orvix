@@ -225,6 +225,19 @@ class SourceResolver {
   /// Ids of sources started so far, in start order.
   List<String> get startedSourceIds => List<String>.unmodifiable(_started);
 
+  final Map<String, String> _outcomes = <String, String>{};
+
+  /// What every source came to so far, by source id, in fixed words.
+  Map<String, String> get outcomes => <String, String>{
+        for (final source in sources)
+          source.id: _outcomes[source.id] ??
+              (_running.containsKey(source.id)
+                  ? 'searching'
+                  : _started.contains(source.id)
+                      ? 'nothing'
+                      : 'not used'),
+      };
+
   /// Starts the race for [context]. Calling it again does nothing.
   void start(MediaContext context) {
     if (_started0 || _disposed) return;
@@ -343,10 +356,14 @@ class SourceResolver {
       _afterSourceDone(source);
     }
 
+    void failed(Object error) =>
+        _outcomes[source.id] = 'unexpected ${error.runtimeType}';
+
     Stream<TranscriptUpdate> stream;
     try {
       stream = source.open(context, cancel.token);
-    } catch (_) {
+    } catch (error) {
+      failed(error);
       finish();
       return;
     }
@@ -355,7 +372,7 @@ class SourceResolver {
         if (_disposed || cancel.isCancelled) return;
         _onUpdate(source, update);
       },
-      onError: (Object _) {},
+      onError: failed,
       onDone: finish,
       cancelOnError: false,
     );
@@ -387,6 +404,11 @@ class SourceResolver {
   }
 
   void _onUpdate(TranscriptSource source, TranscriptUpdate update) {
+    _outcomes[source.id] = switch (update) {
+      FullTranscript() || CueChunk() => 'found',
+      BitmapTrackDetected(:final codec) => 'pictures, not text ($codec)',
+      SourceFailed(:final reason) => reason,
+    };
     switch (update) {
       case FullTranscript():
         _onFull(source, update);
