@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ai_subtitles/secrets/ai_credential_sync.dart';
 import '../ai_subtitles/v2_engine_preferences.dart';
+import 'ai_translation_credentials_service.dart';
 import 'cloud_preferences_service.dart';
 import 'orvix_account_backend.dart';
 import 'secure_storage_factory.dart';
@@ -110,10 +111,16 @@ class OrvixAccountService {
   static set aiSubtitleCredentialStore(AiSubtitleCredentialStore store) =>
       _aiSubtitleCredentials = store;
 
+  /// Everything about AI Sinhala that syncs with the credential set: the V2
+  /// keys and the Gemini key of the main Settings page. Each is read on its
+  /// own, so one that cannot be read never holds back the other.
+  static List<AiSubtitleCredentialStore> get _aiCredentialStores =>
+      [_aiSubtitleCredentials, const AiTranslationCredentialStore()];
+
   static final ValueNotifier<int> _aiSubtitleCredentialRevision =
       ValueNotifier<int>(0);
 
-  /// Increases whenever a sync copies an AI Sinhala V2 key from the account
+  /// Increases whenever a sync copies an AI Sinhala key from the account
   /// onto this device, so an open AI settings page can read it again.
   static ValueListenable<int> get aiSubtitleCredentialRevision =>
       _aiSubtitleCredentialRevision;
@@ -472,6 +479,21 @@ class OrvixAccountService {
         disconnected: true);
   }
 
+  /// Uploads the Gemini key of the main Settings page right after it was
+  /// saved on this device. Same contract as [providerConnected].
+  static Future<ProviderCredentialSyncResult> aiTranslationKeySaved() {
+    return _changeCredentials(const [AiTranslationCredentialsService.accountKey],
+        disconnected: false);
+  }
+
+  /// Removes the Gemini key of the main Settings page from the account right
+  /// after it was deleted on this device. Same contract as
+  /// [providerDisconnected].
+  static Future<ProviderCredentialSyncResult> aiTranslationKeyRemoved() {
+    return _changeCredentials(const [AiTranslationCredentialsService.accountKey],
+        disconnected: true);
+  }
+
   static Future<ProviderCredentialSyncResult> _changeCredentials(
     List<String> keys, {
     required bool disconnected,
@@ -551,22 +573,23 @@ class OrvixAccountService {
       final value = await _secureStorage.read(key: key);
       if (value != null && value.isNotEmpty) local[key] = value;
     }
-    // AI Sinhala V2 keys join the set only when they can be read here.
+    // AI Sinhala keys join the set only when they can be read here.
     // Otherwise they are left as they are, in the account and on this
     // device, like keys this version does not know.
-    final aiKeys = <String>[];
-    try {
-      final ai = await _aiSubtitleCredentials.readAll();
-      aiKeys.addAll(_aiSubtitleCredentials.keys);
-      for (final entry in ai.entries) {
-        if (aiKeys.contains(entry.key) && entry.value.isNotEmpty) {
-          local[entry.key] = entry.value;
+    final aiStores = <String, AiSubtitleCredentialStore>{};
+    for (final store in _aiCredentialStores) {
+      try {
+        final ai = await store.readAll();
+        for (final key in store.keys) {
+          aiStores[key] = store;
+          final value = ai[key];
+          if (value != null && value.isNotEmpty) local[key] = value;
         }
+      } catch (_) {
+        // Left alone.
       }
-    } catch (_) {
-      aiKeys.clear();
     }
-    final syncKeys = <String>[..._credentialKeys, ...aiKeys];
+    final syncKeys = <String>[..._credentialKeys, ...aiStores.keys];
 
     final remote = Map<String, String>.from(
         await backend.loadCredentials().timeout(credentialRequestTimeout))
@@ -604,7 +627,7 @@ class OrvixAccountService {
         continue;
       }
       try {
-        await _aiSubtitleCredentials.write(entry.key, entry.value);
+        await aiStores[entry.key]!.write(entry.key, entry.value);
         aiRestored = true;
       } catch (_) {
         // Not saved here: no fingerprint is kept, so the next sync retries.
@@ -642,9 +665,11 @@ class OrvixAccountService {
 
     final now = {...local, ...restore};
     // AI keys left out of this sync keep their earlier bookkeeping.
-    final untouched = _aiSubtitleCredentials.keys
-        .where((key) => !syncKeys.contains(key))
-        .toSet();
+    final untouched = {
+      for (final store in _aiCredentialStores)
+        for (final key in store.keys)
+          if (!syncKeys.contains(key)) key,
+    };
     await _writeCredentialSyncState(
       _CredentialSyncState(
         userId: user.id,

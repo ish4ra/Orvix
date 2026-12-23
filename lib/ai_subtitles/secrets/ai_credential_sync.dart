@@ -1,3 +1,4 @@
+import '../../services/ai_translation_credentials_service.dart';
 import '../translate/provider_registry.dart';
 import 'key_vault.dart';
 
@@ -52,8 +53,8 @@ abstract interface class AiSubtitleCredentialStore {
   List<String> get keys;
 
   /// The non-empty values on this device, by account credential name.
-  /// Throws when the keys cannot be read; the sync then leaves the AI keys
-  /// alone on both sides.
+  /// Throws when the keys cannot be read; the sync then leaves this store's
+  /// keys alone on both sides.
   Future<Map<String, String>> readAll();
 
   /// Saves a value copied from the account. Throws on failure.
@@ -96,4 +97,26 @@ class KeyVaultCredentialStore implements AiSubtitleCredentialStore {
     }
     await _vault().write(key.substring(KeyVault.namespace.length), value);
   }
+}
+
+/// [AiSubtitleCredentialStore] over the Gemini key of the main Settings page.
+///
+/// It keeps its own name in the account instead of sharing V2's Gemini slot:
+/// the current engine sends this key to the Orvix translation endpoint, and
+/// a key entered for V2 must only ever go to Google.
+class AiTranslationCredentialStore implements AiSubtitleCredentialStore {
+  const AiTranslationCredentialStore();
+
+  @override
+  List<String> get keys => const [AiTranslationCredentialsService.accountKey];
+
+  @override
+  Future<Map<String, String>> readAll() async {
+    final value = await AiTranslationCredentialsService.geminiApiKey();
+    return {if (value != null) AiTranslationCredentialsService.accountKey: value};
+  }
+
+  @override
+  Future<void> write(String key, String value) =>
+      AiTranslationCredentialsService.setGeminiApiKey(value);
 }

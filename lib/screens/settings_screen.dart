@@ -10,6 +10,7 @@ import '../services/ai_sinhala_preferences_service.dart';
 import '../services/ai_sinhala_subtitle_service.dart';
 import '../services/ai_translation_credentials_service.dart';
 import '../services/online_subtitle_service.dart';
+import '../services/orvix_account_service.dart';
 import '../services/player_engine_preferences_service.dart';
 import '../services/source_start_preferences_service.dart';
 import '../services/subtitle_preferences_service.dart';
@@ -163,7 +164,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'The current AI Sinhala engine needs a Gemini API key on this device before it starts. The key is stored in this device’s secure storage and is sent only to the Orvix translation endpoint, with each translation request.',
+                  'The current AI Sinhala engine needs a Gemini API key on this device before it starts. The key is stored in this device’s secure storage and, while you are signed in, in your Orvix account, so your other devices get it when they sync. It is sent with each translation request: to the Orvix translation endpoint, or directly to Google when Engine V2 is on.',
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -202,17 +203,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // else holds the controller, so it goes away with the dialog.
     if (saved == null || saved.trim().isEmpty) return;
     await AiTranslationCredentialsService.setGeminiApiKey(saved);
-    if (!mounted) return;
-    setState(() => _hasGeminiKey = true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Gemini API key saved securely on this device.')),
-    );
+    if (mounted) setState(() => _hasGeminiKey = true);
+    final sync = await OrvixAccountService.aiTranslationKeySaved();
+    _showGeminiKeyMessage(switch (sync) {
+      ProviderCredentialSyncResult.synced =>
+        'Gemini API key saved and synced to your Orvix account.',
+      ProviderCredentialSyncResult.localOnly =>
+        'Gemini API key saved securely on this device.',
+      ProviderCredentialSyncResult.failed =>
+        'Gemini API key saved on this device. It did not reach your Orvix account yet; Sync now tries again.',
+    });
   }
 
   Future<void> _removeGeminiKey() async {
     await AiTranslationCredentialsService.clearGeminiApiKey();
+    if (mounted) setState(() => _hasGeminiKey = false);
+    final sync = await OrvixAccountService.aiTranslationKeyRemoved();
+    _showGeminiKeyMessage(switch (sync) {
+      ProviderCredentialSyncResult.synced =>
+        'Gemini API key removed from this device and your Orvix account.',
+      ProviderCredentialSyncResult.localOnly =>
+        'Gemini API key removed from this device.',
+      ProviderCredentialSyncResult.failed =>
+        'Gemini API key removed from this device. Your Orvix account still has it; the next sync removes it.',
+    });
+  }
+
+  void _showGeminiKeyMessage(String message) {
     if (!mounted) return;
-    setState(() => _hasGeminiKey = false);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _setAiSinhala(bool enabled) async {
@@ -412,7 +432,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: Icons.key_rounded,
                     title: 'Gemini translation key',
                     subtitle:
-                        'Required for AI Sinhala. Stored in this device’s secure storage.',
+                        'Required for AI Sinhala. A key added on your phone or computer arrives with Sync now on the Account page.',
                     value: _hasGeminiKey ? 'Configured' : 'Not set',
                     onPressed: _manageTvGeminiKey,
                   ),
