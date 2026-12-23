@@ -13,6 +13,7 @@ import '../translate/contract/line_protocol.dart';
 import '../translate/contract/prompt_builder.dart';
 import '../translate/glossary.dart';
 import '../translate/provider.dart';
+import '../translate/providers/key_fallback_provider.dart';
 import '../translate/rate/rate_governor.dart';
 import '../translate/validation/cue_validator.dart';
 import '../translate/validation/error_taxonomy.dart';
@@ -84,6 +85,7 @@ class SchedulerConfig {
     this.maxAttempts = 3,
     this.finalAttemptBatch = 2,
     this.malformedSwitchLimit = 2,
+    this.uselessBatchLimit = 3,
     this.tick = const Duration(seconds: 1),
     this.readyThreshold = const Duration(seconds: 10),
     this.gatePolicy = StartGatePolicy.soft,
@@ -139,6 +141,10 @@ class SchedulerConfig {
   /// switch to JSON for the rest of the session.
   final int malformedSwitchLimit;
 
+  /// Batches in a row without one usable line after which the session
+  /// reports the problem. It keeps trying.
+  final int uselessBatchLimit;
+
   /// How often deadlines and the lookahead window are re-evaluated while
   /// playing.
   final Duration tick;
@@ -176,6 +182,7 @@ class SchedulerConfig {
         maxAttempts: maxAttempts,
         finalAttemptBatch: finalAttemptBatch,
         malformedSwitchLimit: malformedSwitchLimit,
+        uselessBatchLimit: uselessBatchLimit,
         tick: tick,
         readyThreshold: readyThreshold,
         gatePolicy: gatePolicy ?? this.gatePolicy,
@@ -342,6 +349,7 @@ class TranslationScheduler {
   bool _awaitingSeekRecovery = false;
   ErrorClass? _degradedReason;
   int _malformedReplies = 0;
+  int _uselessBatches = 0;
   int _completedBatches = 0;
   int _revision = 0;
 
@@ -1103,10 +1111,6 @@ class TranslationScheduler {
         latency: latency,
       );
       _completedBatches++;
-      if (_degradedReason == ErrorClass.offline ||
-          _degradedReason == ErrorClass.transient) {
-        _degradedReason = null;
-      }
     } else {
       switch (error.errorClass) {
         case ErrorClass.cancelled:
@@ -1137,6 +1141,7 @@ class TranslationScheduler {
     );
 
     _handleFailedCues(batch, cueFailed, error);
+    if (acceptedInBatch.isEmpty) _reportTrouble(error);
     _changed();
     _pump();
   }
@@ -1188,6 +1193,7 @@ class TranslationScheduler {
     if (cue == null) return;
     _translated[cueIndex] = cue;
     _work.remove(cueIndex);
+    _endTrouble();
     final memory = journal;
     if (memory != null) {
       unawaited(memory.commitBatch(<JournalEntry>[
@@ -1261,6 +1267,28 @@ class TranslationScheduler {
         }
         return;
     }
+  }
+
+  /// Called for a batch that brought no usable line. Without this, a
+  /// provider that never delivers looks like one that is about to: the
+  /// batches go on being retried and nothing says why there is no Sinhala.
+  void _reportTrouble(ClassifiedError? error) {
+    if (error?.errorClass == ErrorClass.cancelled) return;
+    // The error that stopped the provider for good stays the reason.
+    if (governor.haltedBy != null) return;
+    _uselessBatches++;
+    if (error != null && KeyFallbackProvider.isUnavailable(error)) {
+      // Orvix Managed is not set up on the server, and there is no key of
+      // the user's own to go on with. Only that key helps for now.
+      _degrade(ErrorClass.config);
+    } else if (_uselessBatches >= config.uselessBatchLimit) {
+      _degrade(error?.errorClass ?? ErrorClass.malformed);
+    }
+  }
+
+  void _endTrouble() {
+    _uselessBatches = 0;
+    if (governor.haltedBy == null) _degradedReason = null;
   }
 
   /// Refusal: halve the batch until single cues are refused, retry a single
