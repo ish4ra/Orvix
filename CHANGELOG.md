@@ -2,6 +2,16 @@
 
 This file tracks user-visible changes to Orvix. Entries from v0.5.8 onward were reconciled with the tagged source and the published GitHub Release notes. Dates are GitHub Release publication dates (UTC). Versions with an `-alpha` or `-beta` suffix are **prereleases**. v0.7.8 was also published as a prerelease; every other version without a suffix is a stable release. Prerelease lines are summarized as one entry; each prerelease's own notes are on its GitHub Release.
 
+## v0.7.10-beta.7 — public beta (prerelease), 2026-12-23
+
+**Prerelease, Android only** (Android Mobile and Android TV). v0.7.9 remains the current stable release.
+
+- **Gemini key from phone to TV:** the Gemini key saved in Settings now syncs with your Orvix account, so *Sync now* on the TV brings it over. The provider chosen for AI Sinhala Engine V2 follows it. *Sync now* names the AI keys it copied, uploaded or could not save, and Settings shows them without a restart. Both devices need this version.
+- **AI Sinhala Engine V2 (opt-in Beta, still default off):** when no Sinhala appears, the status now stays on screen and says why, instead of "preparing". When Orvix's own translation service keeps failing, V2 moves to your saved Gemini key. It renews an expired sign-in after a long standby. *Playback info* shows the transcript, the translation service and the last problem. V2 also needs *AI Sinhala subtitles* to be on, and its switch now says so.
+- **Embedded subtitles with V2:** reading them no longer downloads the rest of the film in the background, one damaged frame no longer hides every track, and new lines reach the player in time.
+- **Phone QR pairing for AI keys:** the TV's code uses the home network address instead of a Wi-Fi Direct or VPN address.
+- **Android TV look:** true black (`#000000`) backgrounds and panels for OLED and Mini-LED screens, one lime accent, flat buttons that turn solid lime when focused, a single lime ring on posters and rows, and one icon family in the menu, settings and player. Remote navigation is unchanged, and phones and tablets keep their look.
+
 ## v0.7.10-beta.6 — public beta (prerelease), 2026-12-22
 
 **Prerelease.** v0.7.9 remains the current stable release.

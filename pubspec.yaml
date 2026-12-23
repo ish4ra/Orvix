@@ -1,7 +1,7 @@
 name: orvix
 description: Multi-platform cinematic media hub for Windows, Android mobile, Android TV and macOS.
 publish_to: 'none'
-version: 0.7.10-beta.6+4229
+version: 0.7.10-beta.7+4230
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
