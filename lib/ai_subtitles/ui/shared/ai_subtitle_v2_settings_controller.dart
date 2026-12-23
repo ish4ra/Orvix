@@ -80,6 +80,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
     Future<SharedPreferences> Function()? sharedPreferences,
     KeySyncHook? onKeySaved,
     KeySyncHook? onKeyRemoved,
+    Future<void> Function()? onProviderChanged,
     Future<void> Function()? syncFromAccount,
     bool Function()? isSignedIn,
     ValueListenable<int>? accountKeyRevision,
@@ -94,6 +95,8 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
         _onKeySaved = onKeySaved ?? OrvixAccountService.aiSubtitleKeySaved,
         _onKeyRemoved =
             onKeyRemoved ?? OrvixAccountService.aiSubtitleKeyRemoved,
+        _onProviderChanged =
+            onProviderChanged ?? OrvixAccountService.aiSubtitleProviderChanged,
         _syncFromAccount =
             syncFromAccount ?? OrvixAccountService.syncCredentialsIfSignedIn,
         _isSignedIn = isSignedIn ?? (() => OrvixAccountService.isSignedIn),
@@ -112,6 +115,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
   final Future<SharedPreferences> Function() _sharedPreferences;
   final KeySyncHook _onKeySaved;
   final KeySyncHook _onKeyRemoved;
+  final Future<void> Function() _onProviderChanged;
   final Future<void> Function() _syncFromAccount;
   final bool Function() _isSignedIn;
   final ValueListenable<int> _accountKeyRevision;
@@ -270,9 +274,16 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
     _hasKey = _keyBackend != null;
   }
 
+  /// Reads what a sync may have copied from the account: the provider, its
+  /// model and endpoint, and its key.
+  Future<void> _refreshFromAccount() async {
+    _settings = await _preferences.load();
+    await _refreshKey();
+  }
+
   void _onAccountKeys() {
     unawaited(() async {
-      await _refreshKey();
+      await _refreshFromAccount();
       _changed();
     }());
   }
@@ -324,6 +335,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
     ));
     await _refreshKey();
     _changed();
+    await _onProviderChanged();
   }
 
   /// Saves the model and, for a custom provider, the endpoint. Returns
@@ -348,6 +360,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
     ));
     _message = 'Saved.';
     _changed();
+    await _onProviderChanged();
     return true;
   }
 
@@ -431,7 +444,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
         }
         try {
           await _syncFromAccount();
-          await _refreshKey();
+          await _refreshFromAccount();
           _message = _hasKey
               ? 'Key synced from your Orvix account.'
               : 'No key for this provider in your Orvix account.';
@@ -589,10 +602,10 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
 
   void _onPaired(LanPairingResult result) {
     unawaited(() async {
-      _settings = await _preferences.load();
-      await _refreshKey();
+      await _refreshFromAccount();
       _message = 'Key received from your phone.';
       _changed();
+      await _onProviderChanged();
       if (result.hasKey) await _onKeySaved(result.keySlot);
     }());
   }

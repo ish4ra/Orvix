@@ -137,7 +137,12 @@ class V2EnginePreferences {
     );
   }
 
-  Future<void> save(V2EngineSettings settings) async {
+  /// Saves the provider with its model and endpoint, and nothing else.
+  Future<void> saveProvider({
+    required String providerId,
+    String? model,
+    String? endpoint,
+  }) async {
     final prefs = await _prefs();
     Future<void> setText(String key, String? value) async {
       if (value == null || value.trim().isEmpty) {
@@ -147,9 +152,18 @@ class V2EnginePreferences {
       }
     }
 
-    await prefs.setString(providerKey, settings.providerId);
-    await setText(modelKey, settings.model);
-    await setText(endpointKey, settings.endpoint);
+    await prefs.setString(providerKey, providerId);
+    await setText(modelKey, model);
+    await setText(endpointKey, endpoint);
+  }
+
+  Future<void> save(V2EngineSettings settings) async {
+    final prefs = await _prefs();
+    await saveProvider(
+      providerId: settings.providerId,
+      model: settings.model,
+      endpoint: settings.endpoint,
+    );
     await prefs.setString(toneKey, settings.tone.name);
     await prefs.setBool(hardGateKey, settings.hardGate);
     await prefs.setBool(dualSubtitlesKey, settings.dualSubtitles);

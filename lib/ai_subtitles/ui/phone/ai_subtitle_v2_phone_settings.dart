@@ -121,7 +121,9 @@ class _AiSubtitleV2PhoneSettingsState extends State<AiSubtitleV2PhoneSettings> {
   final TextEditingController _key = TextEditingController();
   final TextEditingController _endpoint = TextEditingController();
   final TextEditingController _model = TextEditingController();
-  String? _shownProvider;
+
+  /// What the fields were last filled with.
+  ({String provider, String? endpoint, String? model})? _shown;
 
   @override
   void initState() {
@@ -142,11 +144,17 @@ class _AiSubtitleV2PhoneSettingsState extends State<AiSubtitleV2PhoneSettings> {
 
   void _onChanged() {
     if (!_controller.loaded) return;
-    if (_shownProvider != _controller.providerId) {
-      _shownProvider = _controller.providerId;
-      _endpoint.text = _controller.settings.endpoint ?? '';
-      _model.text = _controller.settings.model ?? '';
-      _key.clear();
+    final settings = _controller.settings;
+    final stored = (
+      provider: settings.providerId,
+      endpoint: settings.endpoint,
+      model: settings.model,
+    );
+    if (_shown != stored) {
+      if (_shown?.provider != stored.provider) _key.clear();
+      _shown = stored;
+      _endpoint.text = stored.endpoint ?? '';
+      _model.text = stored.model ?? '';
     }
     final message = _controller.message;
     if (message != null && mounted) {

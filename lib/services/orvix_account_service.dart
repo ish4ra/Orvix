@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ai_subtitles/secrets/ai_credential_sync.dart';
+import '../ai_subtitles/secrets/provider_choice_store.dart';
 import '../ai_subtitles/v2_engine_preferences.dart';
 import 'ai_translation_credentials_service.dart';
 import 'cloud_preferences_service.dart';
@@ -43,6 +44,12 @@ class OrvixAccountService {
     // The AI Sinhala V2 kill switch is a per-device test switch: turning it
     // on for one device must never turn it on for another on sign-in.
     V2EnginePreferences.engineEnabledKey,
+    // The V2 provider follows the account together with its key instead (see
+    // [ProviderChoiceStore]). This channel only fills in what is missing, one
+    // value at a time, and every device overwrites it with its own.
+    V2EnginePreferences.providerKey,
+    V2EnginePreferences.modelKey,
+    V2EnginePreferences.endpointKey,
   };
 
   /// Password rules checked before asking the backend. Six characters is the
@@ -112,16 +119,21 @@ class OrvixAccountService {
       _aiSubtitleCredentials = store;
 
   /// Everything about AI Sinhala that syncs with the credential set: the V2
-  /// keys and the Gemini key of the main Settings page. Each is read on its
-  /// own, so one that cannot be read never holds back the other.
-  static List<AiSubtitleCredentialStore> get _aiCredentialStores =>
-      [_aiSubtitleCredentials, const AiTranslationCredentialStore()];
+  /// keys, the Gemini key of the main Settings page and the V2 provider.
+  /// Each is read on its own, so one that cannot be read never holds back
+  /// the others.
+  static List<AiSubtitleCredentialStore> get _aiCredentialStores => [
+        _aiSubtitleCredentials,
+        const AiTranslationCredentialStore(),
+        ProviderChoiceStore(),
+      ];
 
   static final ValueNotifier<int> _aiSubtitleCredentialRevision =
       ValueNotifier<int>(0);
 
-  /// Increases whenever a sync copies an AI Sinhala key from the account
-  /// onto this device, so an open AI settings page can read it again.
+  /// Increases whenever a sync copies an AI Sinhala key or the V2 provider
+  /// from the account onto this device, so an open AI settings page can read
+  /// them again.
   static ValueListenable<int> get aiSubtitleCredentialRevision =>
       _aiSubtitleCredentialRevision;
 
@@ -494,13 +506,28 @@ class OrvixAccountService {
         disconnected: true);
   }
 
+  /// Uploads the V2 provider, with its model and endpoint, right after it
+  /// was changed on this device. Going back to Orvix Managed takes the
+  /// earlier choice out of the account; a model on this computer leaves the
+  /// account as it is. Same contract as [providerConnected].
+  static Future<ProviderCredentialSyncResult> aiSubtitleProviderChanged() async {
+    final bool chosen;
+    try {
+      chosen = (await ProviderChoiceStore().readAll()).isNotEmpty;
+    } catch (_) {
+      return ProviderCredentialSyncResult.localOnly;
+    }
+    return _changeCredentials(const [ProviderChoiceStore.accountKey],
+        disconnected: !chosen);
+  }
+
   static Future<ProviderCredentialSyncResult> _changeCredentials(
     List<String> keys, {
     required bool disconnected,
   }) async {
-    final user = currentUser;
-    final signedIn = user != null && _cloudWritesAllowed(user);
     try {
+      final user = currentUser;
+      final signedIn = user != null && _cloudWritesAllowed(user);
       return await _serializeCredentials(() async {
         final state = await _readCredentialSyncState();
         final ownState = signedIn && state.userId == user.id;
