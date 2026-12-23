@@ -423,8 +423,8 @@ class OrvixAccountService {
   /// Reconciles this device's provider credentials with the account.
   ///
   /// Per credential, against what this device last reconciled:
-  /// * changed here (connected, reconnected or refreshed): this device's
-  ///   value is uploaded;
+  /// * changed here (connected, reconnected or refreshed, also with the same
+  ///   value as before): this device's value is uploaded;
   /// * unchanged here but replaced in the cloud by another device: the cloud
   ///   value is adopted;
   /// * missing here: the cloud value is restored, unless this device
@@ -519,7 +519,11 @@ class OrvixAccountService {
           } else if (state.userId != null) {
             await _writeCredentialSyncState(state, userId: state.userId!);
           }
-        } else if (ownState && state.removed.any(keys.contains)) {
+        } else if (ownState) {
+          // Saving is a new choice, even of the value this device already
+          // had: it counts as changed here, so it is uploaded again when
+          // another device had removed it from the account.
+          state.synced.removeWhere((key, _) => keys.contains(key));
           state.removed.removeWhere(keys.contains);
           await _writeCredentialSyncState(state, userId: user.id);
         }
