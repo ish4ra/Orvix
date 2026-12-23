@@ -123,8 +123,9 @@ String? aiSubtitleHudText(AiSubtitleSessionSnapshot snapshot,
         case ErrorClass.malformed:
         case ErrorClass.refusal:
           return 'සිංහල • some lines stay in English';
-        case ErrorClass.cancelled:
         case null:
+          return 'සිංහල stopped • unexpected error, start it again';
+        case ErrorClass.cancelled:
           return null;
       }
   }

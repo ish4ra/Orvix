@@ -55,7 +55,8 @@ class AiSubtitleSessionSnapshot {
 
   final AiSubtitleSessionPhase phase;
 
-  /// Why the session is [AiSubtitleSessionPhase.degraded]; null otherwise.
+  /// Why the session is [AiSubtitleSessionPhase.degraded]; null otherwise,
+  /// and for an unexpected error.
   final ErrorClass? degradedReason;
 
   /// How much media time, from the playhead on, already has Sinhala.

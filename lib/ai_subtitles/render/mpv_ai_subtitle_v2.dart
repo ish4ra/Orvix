@@ -56,8 +56,10 @@ class MpvAiSubtitleV2 {
     if (mediaContext != null) {
       try {
         media = mediaContext();
-      } catch (_) {
-        media = null;
+      } catch (error) {
+        // The session reports it: it has nothing to look for.
+        media = MediaContext(mediaUrl: '', title: title);
+        transcriptSources = (_) => throw error;
       }
     }
     final clock = MediaKitClock(player);

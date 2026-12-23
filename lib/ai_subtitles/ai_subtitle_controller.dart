@@ -138,6 +138,10 @@ class AiSubtitleController extends ChangeNotifier {
   int _sessionGen = 0;
   AiSubtitleSessionPhase _phase = AiSubtitleSessionPhase.idle;
   ErrorClass? _degradedReason;
+
+  /// The session could not go on: for [_degradedReason] or, when that is
+  /// null, because of an unexpected error.
+  bool _failed = false;
   ProviderKind? _providerKind;
   KeyStorageBackend? _storageBackend;
   Duration _userOffset = Duration.zero;
@@ -219,7 +223,7 @@ class AiSubtitleController extends ChangeNotifier {
       );
     }
     return AiSubtitleSessionSnapshot(
-      phase: _degradedReason != null && _phase != AiSubtitleSessionPhase.stopped
+      phase: _failed && _phase != AiSubtitleSessionPhase.stopped
           ? AiSubtitleSessionPhase.degraded
           : _phase,
       degradedReason: _degradedReason,
@@ -279,6 +283,7 @@ class AiSubtitleController extends ChangeNotifier {
     _pendingTimeline = null;
     _pendingSource = null;
     _degradedReason = null;
+    _failed = false;
     _providerKind = null;
     _storageBackend = null;
     _bitmapTrackDetected = false;
@@ -327,6 +332,7 @@ class AiSubtitleController extends ChangeNotifier {
         playhead: () => _clock?.position ?? media.initialPlayhead,
       ));
     } catch (_) {
+      _failUnexpectedly(gen);
       return;
     }
     final resolver = SourceResolver(
@@ -357,7 +363,9 @@ class AiSubtitleController extends ChangeNotifier {
             alignment: event.alignment,
             cacheTranscript: !event.isProgressive,
           );
-        }).catchError((Object _) {});
+        }).catchError((Object _) {
+          _failUnexpectedly(gen);
+        });
       case BitmapOnlyDetected():
         _bitmapTrackDetected = true;
         _changed();
@@ -498,6 +506,7 @@ class AiSubtitleController extends ChangeNotifier {
     final applying = _applying.then((_) async {
       if (_disposed || gen != _sessionGen) return;
       _degradedReason = null;
+      _failed = false;
       _bitmapTrackDetected = false;
       _acquisitionExhausted = false;
       await setTranscript(
@@ -583,15 +592,27 @@ class AiSubtitleController extends ChangeNotifier {
     await scheduler.dispose();
   }
 
-  void _fail(ErrorClass reason, int gen) {
+  void _fail(ErrorClass? reason, int gen) {
     _degradedReason = reason;
+    _failed = true;
     _retired = null;
     metrics.mark(
       AiSubtitleMetricEvent.degraded,
       sessionGen: gen,
-      fields: <String, Object?>{'reason': reason, 'stage': 'setup'},
+      fields: <String, Object?>{
+        'reason': reason ?? 'unexpected',
+        'stage': 'setup',
+      },
     );
     _changed();
+  }
+
+  /// Says so when something nobody expected ended the session. Without it
+  /// the session would look like one that is still preparing.
+  void _failUnexpectedly(int gen) {
+    if (_disposed || gen != _sessionGen) return;
+    unawaited(_stopScheduler().catchError((Object _) {}));
+    _fail(null, gen);
   }
 
   static ErrorClass _classifySetupError(Object error) {
