@@ -628,7 +628,13 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
       _message = 'Key received from your phone.';
       _changed();
       await _onProviderChanged();
-      if (result.hasKey) await _onKeySaved(result.keySlot);
+      if (!result.hasKey) return;
+      final sync = await _onKeySaved(result.keySlot);
+      if (sync == ProviderCredentialSyncResult.localOnly) return;
+      _message = sync == ProviderCredentialSyncResult.synced
+          ? 'Key received from your phone and synced to your Orvix account.'
+          : 'Key received from your phone. Account sync will retry.';
+      _changed();
     }());
   }
 

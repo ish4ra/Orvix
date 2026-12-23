@@ -87,8 +87,9 @@ typedef PairingLog = void Function(String message);
 /// on a free port and picks a random 6-digit PIN. The phone opens
 /// `http://<address>:<port>/pair` (shown as a QR code), types the PIN shown
 /// on the TV, picks Direct Gemini or an OpenAI-compatible endpoint and
-/// submits the key. The key goes straight to the TV over the local network;
-/// no external server is involved.
+/// submits the key. The key goes straight to the TV over the local network.
+/// On a TV that is signed in, it then syncs with the Orvix account like any
+/// other saved key.
 ///
 /// The server shuts down after one successful pairing, after [ttl]
 /// (120 s), after [maxFailedAttempts] wrong PINs (5), and on [stop] or
@@ -555,7 +556,7 @@ button:active{background:#CBFF75}
 <body><main>
 <div class="brand">ORVIX</div>
 <h1>Pair an AI Sinhala key</h1>
-<p class="lead">Sends your key straight to the TV over this Wi-Fi network. Nothing passes through Orvix servers.</p>
+<p class="lead">Sends your key straight to the TV over this Wi-Fi network. A TV that is signed in also saves it to your Orvix account.</p>
 $body
 </main></body></html>''';
   }
