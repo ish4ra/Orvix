@@ -2061,7 +2061,8 @@ class _TvAccountViewState extends State<_TvAccountView> {
           message,
           key: const ValueKey('tv-account-message'),
           textAlign: TextAlign.center,
-          maxLines: 6,
+          // The time, the provider connections and the AI Sinhala keys.
+          maxLines: 8,
           overflow: TextOverflow.ellipsis,
           style: TvText.caption.copyWith(fontSize: 13.5),
         ),

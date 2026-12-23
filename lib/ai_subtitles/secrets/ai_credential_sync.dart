@@ -44,6 +44,27 @@ class AiSubtitleKeySlots {
 
   /// The account credential name of [slot].
   static String accountKey(String slot) => '${KeyVault.namespace}$slot';
+
+  /// Whose key the account holds under [accountKey], as messages name it.
+  /// Null when the entry is not a key.
+  static String? ownerOf(String accountKey) {
+    if (accountKey == AiTranslationCredentialsService.accountKey) {
+      return _ownerName(gemini);
+    }
+    for (final slot in synced) {
+      if (AiSubtitleKeySlots.accountKey(slot) == accountKey) {
+        return _ownerName(slot);
+      }
+    }
+    return null;
+  }
+
+  static String _ownerName(String slot) => switch (slot) {
+        gemini => 'Gemini',
+        custom => 'custom endpoint',
+        _ => ProviderRegistry.preset(slot.substring('provider.'.length))!
+            .displayName,
+      };
 }
 
 /// Reads and writes the synced AI keys on this device for the account

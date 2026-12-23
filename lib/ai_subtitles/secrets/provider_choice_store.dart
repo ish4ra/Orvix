@@ -65,6 +65,21 @@ class ProviderChoiceStore implements AiSubtitleCredentialStore {
     );
   }
 
+  /// The chosen provider's name for a message, or null when [value] is not a
+  /// choice this version knows.
+  static String? nameOf(String value) {
+    try {
+      final id = (jsonDecode(value) as Map)['provider'] as String;
+      return switch (id) {
+        'gemini' => 'Gemini',
+        'custom' => 'a custom endpoint',
+        _ => ProviderRegistry.preset(id)?.displayName,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Whether the choice means the same on another device.
   static bool _worksElsewhere(String id, String? endpoint) {
     if (id == 'gemini') return true;

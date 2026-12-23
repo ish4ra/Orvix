@@ -555,9 +555,11 @@ class OrvixAccountService {
           await _writeCredentialSyncState(state, userId: user.id);
         }
         if (!signedIn) return ProviderCredentialSyncResult.localOnly;
-        return await _syncCredentials(user) != null
-            ? ProviderCredentialSyncResult.synced
-            : ProviderCredentialSyncResult.localOnly;
+        final sync = await _syncCredentials(user);
+        if (sync == null) return ProviderCredentialSyncResult.localOnly;
+        return keys.any(sync.pending.contains)
+            ? ProviderCredentialSyncResult.failed
+            : ProviderCredentialSyncResult.synced;
       });
     } catch (_) {
       // The error may come from the backend; it is not passed on so no
@@ -591,9 +593,10 @@ class OrvixAccountService {
   static Duration credentialRequestTimeout = const Duration(seconds: 15);
 
   /// Returns null when nothing was synced because the account may no longer
-  /// be written to.
-  static Future<ProviderCredentialSummary?> _syncCredentials(
-      OrvixAccountUser user) async {
+  /// be written to. `pending` names the credentials that are not the same
+  /// here and in the account yet; the next sync tries them again.
+  static Future<({ProviderCredentialSummary summary, Set<String> pending})?>
+      _syncCredentials(OrvixAccountUser user) async {
     if (!_cloudWritesAllowed(user)) return null;
     final stored = await _readCredentialSyncState();
     final state = stored.userId == user.id
@@ -621,6 +624,12 @@ class OrvixAccountService {
       }
     }
     final syncKeys = <String>[..._credentialKeys, ...aiStores.keys];
+    // AI entries left out of this sync, on both sides.
+    final untouched = {
+      for (final store in _aiCredentialStores)
+        for (final key in store.keys)
+          if (!aiStores.containsKey(key)) key,
+    };
 
     final remote = Map<String, String>.from(
         await backend.loadCredentials().timeout(credentialRequestTimeout))
@@ -651,7 +660,8 @@ class OrvixAccountService {
       // Otherwise another device removed it: keep it here, do not upload.
     }
 
-    var aiRestored = false;
+    final aiRestored = <String>{};
+    final notSavedHere = <String>{};
     for (final entry in restore.entries.toList()) {
       if (_credentialKeys.contains(entry.key)) {
         await _secureStorage.write(key: entry.key, value: entry.value);
@@ -659,24 +669,26 @@ class OrvixAccountService {
       }
       try {
         await aiStores[entry.key]!.write(entry.key, entry.value);
-        aiRestored = true;
+        aiRestored.add(entry.key);
       } catch (_) {
         // Not saved here: no fingerprint is kept, so the next sync retries.
         restore.remove(entry.key);
+        notSavedHere.add(entry.key);
       }
     }
     if (restore.keys.any(_credentialKeys.contains)) {
       _providerCredentialRevision.value++;
     }
-    if (aiRestored) _aiSubtitleCredentialRevision.value++;
+    if (aiRestored.isNotEmpty) _aiSubtitleCredentialRevision.value++;
 
     final uploaded = <String>{
       for (final entry in merged.entries)
-        if (_credentialKeys.contains(entry.key) &&
+        if (syncKeys.contains(entry.key) &&
             remote[entry.key] != entry.value &&
             !restore.containsKey(entry.key))
           entry.key,
     };
+    final notKept = <String>{};
     if (!mapEquals(merged, remote)) {
       if (!_cloudWritesAllowed(user)) return null;
       await backend.saveCredentials(merged).timeout(credentialRequestTimeout);
@@ -685,22 +697,24 @@ class OrvixAccountService {
       // that merged instead of replacing would bring the old credential back
       // on the next sync. The removal then stays pending and is retried.
       final dropped = remote.keys.where((key) => !merged.containsKey(key));
-      if (dropped.isNotEmpty) {
+      // The other way round for AI entries, which came later than the
+      // account's credential store: a store that only keeps names it knows
+      // would drop them without an error, and no other device ever got the
+      // key. Without a fingerprint the next sync sends them again.
+      final aiUploaded = uploaded.where(aiStores.containsKey);
+      if (dropped.isNotEmpty || aiUploaded.isNotEmpty) {
         final after =
             await backend.loadCredentials().timeout(credentialRequestTimeout);
         if (dropped.any((key) => after[key]?.isNotEmpty ?? false)) {
           throw StateError('The account kept removed provider credentials.');
         }
+        notKept.addAll(aiUploaded.where((key) => after[key]?.isEmpty ?? true));
       }
     }
 
-    final now = {...local, ...restore};
+    final now = {...local, ...restore}
+      ..removeWhere((key, _) => notKept.contains(key));
     // AI keys left out of this sync keep their earlier bookkeeping.
-    final untouched = {
-      for (final store in _aiCredentialStores)
-        for (final key in store.keys)
-          if (!syncKeys.contains(key)) key,
-    };
     await _writeCredentialSyncState(
       _CredentialSyncState(
         userId: user.id,
@@ -713,13 +727,33 @@ class OrvixAccountService {
       ),
       userId: user.id,
     );
-    return ProviderCredentialSummary(
-      restored: _providersOf(restore.keys),
-      uploaded: _providersOf(uploaded),
-      inAccount: _providersOf(merged.keys),
-      onDevice: _providersOf(now.keys),
+    final chosenProvider = aiRestored.contains(ProviderChoiceStore.accountKey)
+        ? ProviderChoiceStore.nameOf(restore[ProviderChoiceStore.accountKey]!)
+        : null;
+    return (
+      summary: ProviderCredentialSummary(
+        restored: _providersOf(restore.keys),
+        uploaded: _providersOf(uploaded),
+        inAccount: _providersOf(merged.keys),
+        onDevice: _providersOf(now.keys),
+        ai: AiCredentialSummary(
+          restored: _keyOwnersOf(aiRestored),
+          uploaded: _keyOwnersOf(uploaded.difference(notKept)),
+          inAccount: _keyOwnersOf(
+              merged.keys.where((key) => !notKept.contains(key))),
+          notSavedHere: _keyOwnersOf(notSavedHere),
+          notKept: _keyOwnersOf(notKept),
+          unreadable: _keyOwnersOf(untouched).isNotEmpty,
+          provider: chosenProvider,
+        ),
+      ),
+      pending: {...notKept, ...notSavedHere, ...untouched},
     );
   }
+
+  /// Whose AI Sinhala keys are among [keys]. Names only, never values.
+  static Set<String> _keyOwnersOf(Iterable<String> keys) =>
+      keys.map(AiSubtitleKeySlots.ownerOf).whereType<String>().toSet();
 
   /// The providers that own any of [keys]. Key names only, never values.
   static Set<CloudProvider> _providersOf(Iterable<String> keys) => {
@@ -781,7 +815,8 @@ class OrvixAccountService {
     OrvixSyncStatus credentials;
     ProviderCredentialSummary? providers;
     try {
-      providers = await _serializeCredentials(() => _syncCredentials(user));
+      providers =
+          (await _serializeCredentials(() => _syncCredentials(user)))?.summary;
       credentials =
           providers != null ? OrvixSyncStatus.synced : OrvixSyncStatus.skipped;
     } catch (error) {
@@ -1022,7 +1057,7 @@ class OrvixSyncResult {
     if (credentialsFailed) {
       return 'Your library, watchlist, progress and settings synced, but your '
           'cloud provider connections did not. Providers connected on this '
-          'device stay connected.';
+          'device stay connected. AI Sinhala keys did not sync either.';
     }
     if (stateFailed) {
       return 'Your cloud provider connections synced, but your library, '
@@ -1050,6 +1085,7 @@ class ProviderCredentialSummary {
     this.uploaded = const {},
     this.inAccount = const {},
     this.onDevice = const {},
+    this.ai = const AiCredentialSummary(),
   });
 
   /// Copied from the account onto this device by this sync.
@@ -1064,16 +1100,21 @@ class ProviderCredentialSummary {
   /// Connected on this device after this sync.
   final Set<CloudProvider> onDevice;
 
-  static String _names(Set<CloudProvider> providers) {
-    final names = [
-      for (final provider in CloudProvider.values)
-        if (providers.contains(provider)) provider.label,
-    ];
+  /// The AI Sinhala keys, which travel with the provider credentials.
+  final AiCredentialSummary ai;
+
+  static String _names(Set<CloudProvider> providers) => _listOf([
+        for (final provider in CloudProvider.values)
+          if (providers.contains(provider)) provider.label,
+      ]);
+
+  static String _listOf(List<String> names) {
     if (names.length <= 1) return names.join();
     return '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
   }
 
-  /// One or two sentences on the provider connections, for Sync now.
+  /// What happened to the provider connections and, on a line of its own, to
+  /// the AI Sinhala keys, for Sync now.
   String describe() {
     final parts = <String>[];
     if (restored.isNotEmpty) {
@@ -1093,7 +1134,66 @@ class ProviderCredentialSummary {
             '${_names(inAccount.union(onDevice))}.');
       }
     }
-    return parts.join(' ');
+    final aiKeys = ai.describe();
+    return [parts.join(' '), if (aiKeys != null) aiKeys].join('\n');
+  }
+}
+
+/// What one credential sync did with the AI Sinhala keys. Holds the names of
+/// the services they belong to, never a key, so it is safe to show.
+class AiCredentialSummary {
+  const AiCredentialSummary({
+    this.restored = const {},
+    this.uploaded = const {},
+    this.inAccount = const {},
+    this.notSavedHere = const {},
+    this.notKept = const {},
+    this.unreadable = false,
+    this.provider,
+  });
+
+  /// Copied from the account onto this device by this sync.
+  final Set<String> restored;
+
+  /// Sent from this device to the account by this sync.
+  final Set<String> uploaded;
+
+  /// Saved in the account after this sync.
+  final Set<String> inAccount;
+
+  /// In the account, but this device could not save them.
+  final Set<String> notSavedHere;
+
+  /// Sent to the account, which did not have them when it was read back.
+  final Set<String> notKept;
+
+  /// Some keys on this device could not be read and were left alone.
+  final bool unreadable;
+
+  /// The Engine V2 provider this sync selected on this device.
+  final String? provider;
+
+  static String _keys(Set<String> owners) =>
+      '${ProviderCredentialSummary._listOf(owners.toList()..sort())} '
+      '${owners.length == 1 ? 'key' : 'keys'}';
+
+  /// One line, or null when there is nothing to say about AI Sinhala.
+  String? describe() {
+    final parts = [
+      if (restored.isNotEmpty) '${_keys(restored)} copied to this device.',
+      if (provider != null) 'Engine V2 now translates with $provider.',
+      if (uploaded.isNotEmpty) '${_keys(uploaded)} saved to your account.',
+      if (notSavedHere.isNotEmpty)
+        '${_keys(notSavedHere)} could not be saved on this device.',
+      if (notKept.isNotEmpty)
+        'Your account did not keep the ${_keys(notKept)}, so your other '
+            'devices cannot get it.',
+      if (unreadable) 'A key saved on this device could not be read.',
+    ];
+    if (parts.isEmpty && inAccount.isNotEmpty) {
+      parts.add('${_keys(inAccount)} up to date.');
+    }
+    return parts.isEmpty ? null : 'AI Sinhala: ${parts.join(' ')}';
   }
 }
 
