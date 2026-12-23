@@ -198,7 +198,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     );
-    controller.dispose();
+    // Not disposed here: the closing dialog still draws the field. Nothing
+    // else holds the controller, so it goes away with the dialog.
     if (saved == null || saved.trim().isEmpty) return;
     await AiTranslationCredentialsService.setGeminiApiKey(saved);
     if (!mounted) return;
