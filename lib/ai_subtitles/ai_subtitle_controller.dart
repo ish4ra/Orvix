@@ -223,6 +223,7 @@ class AiSubtitleController extends ChangeNotifier {
           ? AiSubtitleSessionPhase.degraded
           : _phase,
       degradedReason: _degradedReason,
+      lacksSinhala: true,
       sessionGen: _sessionGen,
       activeProviderKind: _providerKind,
       activeStorageBackend: _storageBackend,

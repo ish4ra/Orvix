@@ -476,9 +476,21 @@ class TranslationScheduler {
       timelineGen: _timelineGen,
       timingTrust: timingTrust,
       isUsingFallbackEnglish: fallbackShowing,
+      lacksSinhala: _lacksSinhalaAt(playhead),
       activeProviderKind: provider.descriptor.kind,
       activeStorageBackend: storageBackend,
     );
+  }
+
+  bool _lacksSinhalaAt(Duration playhead) {
+    final cues = timeline.cues;
+    for (var i = math.max(0, timeline.lastStartingAtOrBefore(playhead));
+        i < cues.length;
+        i++) {
+      if (cues[i].end <= playhead || cues[i].isEmpty) continue;
+      return !_translated.containsKey(i);
+    }
+    return false;
   }
 
   /// Media time from [playhead] covered by Sinhala without a gap. Cues that

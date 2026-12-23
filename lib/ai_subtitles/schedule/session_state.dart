@@ -44,6 +44,7 @@ class AiSubtitleSessionSnapshot {
     this.timelineGen = 0,
     this.timingTrust,
     this.isUsingFallbackEnglish = false,
+    this.lacksSinhala = false,
     this.activeProviderKind,
     this.activeStorageBackend,
     this.bitmapTrackDetected = false,
@@ -77,6 +78,9 @@ class AiSubtitleSessionSnapshot {
 
   /// Whether English is on screen right now because Sinhala is missing.
   final bool isUsingFallbackEnglish;
+
+  /// Whether the line on screen, or else the next one, has no Sinhala.
+  final bool lacksSinhala;
 
   final ProviderKind? activeProviderKind;
 
@@ -113,6 +117,7 @@ class AiSubtitleSessionSnapshot {
     int? timelineGen,
     TimingTrust? timingTrust,
     bool? isUsingFallbackEnglish,
+    bool? lacksSinhala,
     ProviderKind? activeProviderKind,
     KeyStorageBackend? activeStorageBackend,
     bool? bitmapTrackDetected,
@@ -131,6 +136,7 @@ class AiSubtitleSessionSnapshot {
         timingTrust: timingTrust ?? this.timingTrust,
         isUsingFallbackEnglish:
             isUsingFallbackEnglish ?? this.isUsingFallbackEnglish,
+        lacksSinhala: lacksSinhala ?? this.lacksSinhala,
         activeProviderKind: activeProviderKind ?? this.activeProviderKind,
         activeStorageBackend: activeStorageBackend ?? this.activeStorageBackend,
         bitmapTrackDetected: bitmapTrackDetected ?? this.bitmapTrackDetected,
@@ -149,6 +155,7 @@ class AiSubtitleSessionSnapshot {
       other.timelineGen == timelineGen &&
       other.timingTrust == timingTrust &&
       other.isUsingFallbackEnglish == isUsingFallbackEnglish &&
+      other.lacksSinhala == lacksSinhala &&
       other.activeProviderKind == activeProviderKind &&
       other.activeStorageBackend == activeStorageBackend &&
       other.bitmapTrackDetected == bitmapTrackDetected &&
@@ -165,6 +172,7 @@ class AiSubtitleSessionSnapshot {
         timelineGen,
         timingTrust,
         isUsingFallbackEnglish,
+        lacksSinhala,
         activeProviderKind,
         activeStorageBackend,
         bitmapTrackDetected,
