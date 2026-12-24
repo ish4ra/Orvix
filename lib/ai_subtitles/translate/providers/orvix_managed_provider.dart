@@ -27,22 +27,26 @@ typedef AccessTokenProvider = Future<String?> Function();
 /// line; `event: error` carries `{error, status?, retryAfterSeconds?}`;
 /// `event: done` may carry `{finishReason}`; `data: [DONE]` ends the stream.
 ///
-/// Guests (no token) get [ErrorClass.auth] without any network request.
+/// Guests (no token) get [ErrorClass.auth] without any network request. A
+/// token that the server does not accept is renewed once.
 class OrvixManagedProvider implements SubtitleTranslationProvider {
   OrvixManagedProvider({
     required String endpoint,
     required String publicApiKey,
     required AccessTokenProvider accessToken,
+    AccessTokenProvider? renewedAccessToken,
     this.tone = TranslationTone.spoken,
     ProviderHttp? http,
   })  : _endpoint = EndpointPolicy.validate(endpoint),
         _publicApiKey = publicApiKey,
         _accessToken = accessToken,
+        _renewedAccessToken = renewedAccessToken,
         _http = http ?? ProviderHttp();
 
   final Uri _endpoint;
   final String _publicApiKey;
   final AccessTokenProvider _accessToken;
+  final AccessTokenProvider? _renewedAccessToken;
   final ProviderHttp _http;
   final TranslationTone tone;
 
@@ -91,8 +95,8 @@ class OrvixManagedProvider implements SubtitleTranslationProvider {
     };
   }
 
-  Future<String?> _token() async {
-    final token = await _accessToken();
+  Future<String?> _token([AccessTokenProvider? source]) async {
+    final token = await (source ?? _accessToken)();
     if (token == null || token.trim().isEmpty) return null;
     _http.redactor.registerSecret(token);
     return token.trim();
@@ -118,13 +122,42 @@ class OrvixManagedProvider implements SubtitleTranslationProvider {
       yield const BatchFailed(signInRequired);
       return;
     }
-    final bearer = token;
+    BatchFailed? refused;
+    await for (final event in _send(request, token)) {
+      if (event is BatchFailed && event.error.statusCode == 401) {
+        refused = event;
+        break;
+      }
+      yield event;
+    }
+    if (refused == null) return;
+    final renew = _renewedAccessToken;
+    if (renew == null) {
+      yield refused;
+      return;
+    }
+    final String? renewed;
+    try {
+      renewed = await _token(renew);
+    } catch (error) {
+      yield BatchFailed(ErrorClassifier.fromException(error));
+      return;
+    }
+    if (renewed == null || renewed == token) {
+      yield refused;
+      return;
+    }
+    if (request.cancel.isCancelled) return;
+    yield* _send(request, renewed);
+  }
+
+  Stream<TranslatedItem> _send(TranslationRequest request, String token) {
     final body = jsonEncode(buildBody(request));
     final gate = ItemGate(request.items);
-    yield* _http.run(
+    return _http.run(
       label: 'orvix v2',
       request: () => http.Request('POST', _endpoint)
-        ..headers.addAll(_headers(bearer))
+        ..headers.addAll(_headers(token))
         ..body = body,
       cancel: request.cancel,
       timeout: request.timeout,

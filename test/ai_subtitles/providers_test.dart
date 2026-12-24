@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -559,6 +560,73 @@ void main() {
       final raw = recorder.bodies.single + request.headers.toString();
       expect(raw, isNot(contains('AIza')));
       expect(raw.toLowerCase(), isNot(contains('gemini')));
+    });
+
+    group('with a token that the server refuses', () {
+      const newJwt = 'eyJhbGciOiJIUzI1NiJ9.FAKE-orvix-user.signature0001';
+      var renewals = 0;
+
+      Future<List<TranslatedItem>> translate(
+          {required Future<String?> Function() renew, String? accepted}) {
+        renewals = 0;
+        final provider = OrvixManagedProvider(
+          endpoint:
+              'https://example.supabase.co/functions/v1/translate-subtitle-si',
+          publicApiKey: 'public-anon-key-for-tests',
+          accessToken: () async => fakeJwt,
+          renewedAccessToken: () {
+            renewals++;
+            return renew();
+          },
+          http: httpFor((request) async =>
+              request.headers['Authorization'] == 'Bearer $accepted'
+                  ? chunked(<List<int>>[
+                      utf8.encode('data: 1|එක\n\ndata: 2a|දෙක\n\n'
+                          'data: 2b|තුන\n\ndata: [DONE]\n\n'),
+                    ])
+                  : text('{"error":"auth_required"}', status: 401)),
+        );
+        return collect(
+            provider.translate(TranslationRequest(prompt: bundle())));
+      }
+
+      test('renews it and sends the lines again', () async {
+        final events =
+            await translate(renew: () async => newJwt, accepted: newJwt);
+        expect(events, const <TranslatedItem>[
+          ItemOk('1', 'එක'),
+          ItemOk('2a', 'දෙක'),
+          ItemOk('2b', 'තුන'),
+        ]);
+        expect(renewals, 1);
+        expect(recorder.bodies, hasLength(2));
+        expect(recorder.bodies.last, recorder.bodies.first);
+      });
+
+      test('gives up when the new one is refused as well', () async {
+        final events = await translate(renew: () async => newJwt);
+        expect(
+            (events.single as BatchFailed).error.errorClass, ErrorClass.auth);
+        expect(renewals, 1);
+        expect(recorder.bodies, hasLength(2));
+      });
+
+      test('gives up when there is no new one', () async {
+        for (final renewed in <String?>[null, fakeJwt]) {
+          recorder.bodies.clear();
+          final events = await translate(renew: () async => renewed);
+          expect(
+              (events.single as BatchFailed).error.errorClass, ErrorClass.auth);
+          expect(recorder.bodies, hasLength(1));
+        }
+      });
+
+      test('is not signed out by a network that is away right then', () async {
+        final events = await translate(
+            renew: () async => throw const SocketException('no network'));
+        expect((events.single as BatchFailed).error.errorClass,
+            ErrorClass.offline);
+      });
     });
 
     test('maps server error events', () async {

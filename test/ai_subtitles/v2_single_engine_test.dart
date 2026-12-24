@@ -105,11 +105,8 @@ void main() {
       });
     }
 
+    // For what may pass see managed_keeps_failing_test.dart.
     for (final errorClass in <ErrorClass>[
-      ErrorClass.offline,
-      ErrorClass.rateLimited,
-      ErrorClass.transient,
-      ErrorClass.malformed,
       ErrorClass.refusal,
       ErrorClass.cancelled,
     ]) {

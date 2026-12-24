@@ -5,6 +5,7 @@ import 'provider.dart';
 import 'provider_config.dart';
 import 'provider_registry.dart';
 import 'providers/key_fallback_provider.dart';
+import 'providers/stall_guard.dart';
 import 'validation/error_taxonomy.dart';
 
 /// A provider ready to use, with what the session needs to know about it.
@@ -135,7 +136,7 @@ class SettingsProviderResolver {
     final effective =
         key == null && config.id == 'custom' ? _withoutKeySlot(config) : config;
     return ResolvedProvider(
-      provider: _registry.create(effective, apiKey: key),
+      provider: StallGuard(_registry.create(effective, apiKey: key)),
       config: effective,
       storageBackend: backend,
     );
@@ -147,17 +148,17 @@ class SettingsProviderResolver {
     onSecret?.call(key);
     final own = key == null
         ? null
-        : _registry.create(ProviderRegistry.gemini, apiKey: key);
+        : StallGuard(_registry.create(ProviderRegistry.gemini, apiKey: key));
     if (managed == null) {
       if (own == null) {
         throw const ProviderConfigException('Orvix sign-in is not configured');
       }
       return ResolvedProvider(provider: own, config: ProviderRegistry.gemini);
     }
-    final orvix = _registry.create(
+    final orvix = StallGuard(_registry.create(
       ProviderRegistry.orvixManaged,
       managed: managed,
-    );
+    ));
     return ResolvedProvider(
       provider: own == null
           ? orvix

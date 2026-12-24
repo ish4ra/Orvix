@@ -45,6 +45,21 @@ void main() {
     await pumpUntilText(tester, sinhalaFor(1), rounds: 600);
   });
 
+  playbackTest('translates when the TV\'s clock is hours behind',
+      (tester) async {
+    final playback = TvPlayback(internet);
+    await tester.runAsync(() async {
+      await TestDevice.tv().start();
+      await TestDevice.tv().signIn();
+      await TvPlayback.turnOnAiSinhalaV2();
+    });
+    // By that clock the token is still good for hours.
+    cloud.runOutTokens();
+    expect(Supabase.instance.client.auth.currentSession!.isExpired, isFalse);
+    await playback.open(tester);
+    await pumpUntilText(tester, sinhalaFor(1), rounds: 600);
+  });
+
   playbackTest('goes on once the network is back', (tester) async {
     final playback = TvPlayback(internet);
     await wakeTv(tester);

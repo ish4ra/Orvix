@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import '../../core/cancel_token.dart';
+import '../contract/prompt_builder.dart';
 import '../provider.dart';
 import '../validation/error_taxonomy.dart';
 import 'orvix_managed_provider.dart';
 
-/// How Orvix Managed is doing in one playback session. The session gets a
-/// new provider for every new transcript; all of them share this.
+/// How Orvix Managed and the user's own key are doing in one playback
+/// session. A session can set up its provider more than once; all of them
+/// share this.
 class ManagedSession {
   ManagedSession({Duration Function()? clock}) : _now = clock ?? _stopwatch();
 
@@ -15,41 +17,65 @@ class ManagedSession {
     return () => watch.elapsed;
   }
 
-  /// How long Orvix Managed may go on failing without a single line before
-  /// the user's own key takes over.
-  static const Duration patience = Duration(seconds: 20);
+  /// How long Orvix Managed is left alone after a passing problem. The time
+  /// doubles while the problem stays, up to [longestRest].
+  static const Duration firstRest = Duration(seconds: 30);
+  static const Duration longestRest = Duration(minutes: 5);
 
   final Duration Function() _now;
-  Duration? _lastLineAt;
-  Duration? _failingSince;
   ClassifiedError? _leftFor;
+  ClassifiedError? _restingFor;
+  Duration _restUntil = Duration.zero;
+  int _failures = 0;
 
-  /// Why the session moved to the user's own key, for good. Null while it
-  /// uses Orvix Managed.
-  ClassifiedError? get leftFor => _leftFor;
+  /// Requests that Orvix Managed is answering.
+  int _asking = 0;
 
-  void _gotLine() {
-    _lastLineAt = _now();
-    _failingSince = null;
+  /// The user's own key cannot be used either.
+  bool _keyFailed = false;
+
+  /// Why the user's own key translates at the moment, or null while Orvix
+  /// Managed does.
+  ClassifiedError? get leftFor => _leftFor ?? _restingFor;
+
+  /// Whether the next request goes to Orvix Managed.
+  bool get _asksManaged {
+    if (_leftFor != null) return false;
+    if (_restingFor == null || _keyFailed) return true;
+    // One request is enough to find out whether it is back.
+    return _now() >= _restUntil && _asking == 0;
   }
 
-  /// Whether [error], from a request sent at [sentAt], ends the use of Orvix
-  /// Managed.
-  bool _leavesFor(ClassifiedError error, Duration sentAt) {
-    if (KeyFallbackProvider.isUnavailable(error)) return true;
+  void _worked() {
+    _restingFor = null;
+    _failures = 0;
+  }
+
+  /// Takes note of what Orvix Managed answered. True when the own key should
+  /// translate what is missing.
+  bool _failed(ClassifiedError error) {
+    if (KeyFallbackProvider.isUnavailable(error)) {
+      _leftFor ??= error;
+      return true;
+    }
     switch (error.errorClass) {
       case ErrorClass.transient:
       case ErrorClass.rateLimited:
       case ErrorClass.malformed:
-        final line = _lastLineAt;
-        final quietSince = line != null && line > sentAt ? line : sentAt;
-        final since = _failingSince ??= quietSince;
-        return _now() - since >= patience;
+      case ErrorClass.offline:
+        var rest = firstRest * (1 << (_failures > 4 ? 4 : _failures));
+        if (rest > longestRest) rest = longestRest;
+        final asked = error.retryAfter;
+        if (asked != null && asked > rest) rest = asked;
+        _failures++;
+        _restingFor = error;
+        _restUntil = _now() + rest;
+        return !_keyFailed;
       case ErrorClass.auth:
       case ErrorClass.config:
       case ErrorClass.dailyQuota:
+      // The own key goes to the same kind of model, which would refuse too.
       case ErrorClass.refusal:
-      case ErrorClass.offline:
       case ErrorClass.cancelled:
         return false;
     }
@@ -58,17 +84,15 @@ class ManagedSession {
 
 /// Orvix Managed with the user's own Gemini key behind it.
 ///
-/// Orvix Managed can be out of reach for reasons a retry does not fix: the
-/// user is signed out, the daily limit is used up, or the server does not
-/// offer the V2 path. When that happens and the user has saved a Gemini key
-/// for AI Sinhala, the rest of the session translates with that key instead
-/// of stopping. The key goes to Google only, never to Orvix.
+/// When Orvix Managed does not deliver, the own key translates what is
+/// missing of the very same request, so the viewer never notices. The key
+/// goes to Google only, never to Orvix.
 ///
-/// Passing problems (a rate limit, a timeout) stay with [primary] and are
-/// retried by the scheduler as usual. If they do not pass within
-/// [ManagedSession.patience], the session moves as well: the key Orvix
-/// Managed shares between all users can stay rate limited for hours. Without
-/// a network it stays, because the own key would not work either.
+/// Some reasons stay for the whole session: the user is signed out, the
+/// daily limit is used up, or the server does not offer the V2 path. After
+/// anything else (a rate limit, a timeout, a server that cannot be reached)
+/// Orvix Managed rests for a while and is then asked again, one request at
+/// first.
 class KeyFallbackProvider implements SubtitleTranslationProvider {
   KeyFallbackProvider({
     required this.primary,
@@ -80,8 +104,8 @@ class KeyFallbackProvider implements SubtitleTranslationProvider {
   final SubtitleTranslationProvider fallback;
   final ManagedSession _session;
 
-  /// Whether the session moved to [fallback]. It never moves back.
-  bool get usingFallback => _session._leftFor != null;
+  /// Whether [fallback] translates at the moment.
+  bool get usingFallback => _session.leftFor != null;
 
   @override
   ProviderDescriptor get descriptor =>
@@ -107,40 +131,64 @@ class KeyFallbackProvider implements SubtitleTranslationProvider {
 
   @override
   Stream<TranslatedItem> translate(TranslationRequest request) async* {
-    var remaining = request.timeout;
-    if (!usingFallback) {
-      // Decided per call: another call in flight may already have moved the
-      // session, and what this one received stays valid.
-      ClassifiedError? leftFor;
-      final sentAt = _session._now();
-      final spent = Stopwatch()..start();
-      await for (final event in primary.translate(request)) {
-        if (event is ItemOk) _session._gotLine();
-        if (event is BatchFailed && _session._leavesFor(event.error, sentAt)) {
-          leftFor = event.error;
-          break;
+    final startedAt = _session._now();
+    var prompt = request.prompt;
+    if (_session._asksManaged) {
+      ClassifiedError? failure;
+      final received = <String>{};
+      _session._asking++;
+      try {
+        await for (final event in primary.translate(request)) {
+          if (event is BatchFailed) {
+            failure = event.error;
+            break;
+          }
+          if (event is ItemOk) received.add(event.id.toLowerCase());
+          yield event;
         }
-        yield event;
+      } finally {
+        _session._asking--;
       }
-      if (leftFor == null) return;
-      _session._leftFor ??= leftFor;
-      if (request.cancel.isCancelled) return;
-      // The limit covers the whole request, both providers together.
-      remaining -= spent.elapsed;
-      if (remaining <= Duration.zero) {
-        yield const BatchFailed(
-          ClassifiedError(ErrorClass.transient, message: 'timeout'),
-        );
+      if (failure == null) {
+        _session._worked();
         return;
       }
+      final missing = <PromptItem>[
+        for (final item in request.items)
+          if (!received.contains(item.id.toLowerCase())) item,
+      ];
+      if (!_session._failed(failure) ||
+          missing.isEmpty ||
+          request.cancel.isCancelled) {
+        yield BatchFailed(failure);
+        return;
+      }
+      if (received.isNotEmpty) prompt = prompt.withItems(missing);
     }
-    yield* fallback.translate(TranslationRequest(
-      prompt: request.prompt,
+    // The limit covers the whole request, both providers together.
+    final left = request.timeout - (_session._now() - startedAt);
+    if (left <= Duration.zero) {
+      yield const BatchFailed(
+        ClassifiedError(ErrorClass.transient, message: 'timeout'),
+      );
+      return;
+    }
+    await for (final event in fallback.translate(TranslationRequest(
+      prompt: prompt,
       cancel: request.cancel,
-      timeout: remaining,
+      timeout: left,
       targetLanguage: request.targetLanguage,
       maxOutputTokens: request.maxOutputTokens,
-    ));
+    ))) {
+      if (event is BatchFailed && isUnavailable(event.error)) {
+        _session._keyFailed = true;
+        // Orvix Managed only rests: that is no reason to stop.
+        final resting = _session._leftFor == null ? _session._restingFor : null;
+        yield resting == null ? event : BatchFailed(resting);
+        return;
+      }
+      yield event;
+    }
   }
 
   @override

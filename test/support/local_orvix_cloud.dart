@@ -58,6 +58,11 @@ class LocalOrvixCloud {
   /// everywhere.
   bool renewsSignIns = true;
   var _issued = 0;
+  var _ranOut = 0;
+
+  /// The access tokens issued so far have run out, whatever the clock of the
+  /// device that holds them says.
+  void runOutTokens() => _ranOut = _issued;
 
   /// The preferences stored in [userState].
   Map<String, dynamic> get preferences =>
@@ -72,6 +77,7 @@ class LocalOrvixCloud {
           utf8.decode(base64Url.decode(base64Url.normalize(parts[1])))) as Map;
       return claims['sub'] == userId &&
           claims['role'] == 'authenticated' &&
+          int.parse('${claims['session_id']}'.split('-').last) > _ranOut &&
           (claims['exp'] as int) * 1000 > DateTime.now().millisecondsSinceEpoch;
     } catch (_) {
       return false;

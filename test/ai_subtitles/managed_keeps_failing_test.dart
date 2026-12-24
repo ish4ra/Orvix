@@ -1,10 +1,11 @@
-// Orvix Managed that answers, but only ever with a temporary error, while the
-// user has a Gemini key of their own.
+// Orvix Managed that answers, but only with a temporary error, while the user
+// has a Gemini key of their own.
 //
 // The server's Gemini key is shared by every user. Once Google limits it,
 // `translate-subtitle-si` answers 429 `rate_limited` to each request, for
-// the rest of the day if the daily limit is used up. The app went on asking
-// and never used the key that would have worked.
+// the rest of the day if the daily limit is used up. The app asked for 20
+// seconds in vain before it used the key that would have worked: long enough
+// for the lines on screen to run out.
 
 import 'dart:convert';
 
@@ -33,87 +34,144 @@ void main() {
     late ManualTimeSource time;
     late ScriptedProvider orvix;
     late ScriptedProvider own;
+    late ManagedSession session;
     late KeyFallbackProvider provider;
 
     setUp(() {
       time = ManualTimeSource();
       orvix = ScriptedProvider(kind: ProviderKind.orvixManaged);
       own = ScriptedProvider(onCall: (call) => Future(call.replyAll));
-      provider = KeyFallbackProvider(
-        primary: orvix,
-        fallback: own,
-        session: ManagedSession(clock: () => time.now),
-      );
+      session = ManagedSession(clock: () => time.now);
+      provider =
+          KeyFallbackProvider(primary: orvix, fallback: own, session: session);
     });
 
-    /// Sends one request that Orvix Managed takes [seconds] to answer, and
-    /// returns the lines and errors that came back.
+    Future<List<TranslatedItem>> send() => provider
+        .translate(TranslationRequest(
+          prompt: const PromptBuilder().build(items: const [
+            PromptItem('1', 'Say my name.'),
+            PromptItem('2', 'You are right.'),
+          ]),
+        ))
+        .toList();
+
+    /// Sends one request, which Orvix Managed answers with [answer] if it is
+    /// asked. Returns the lines and errors that came back.
     Future<List<TranslatedItem>> ask(
-      void Function(ScriptedCall call) answer, {
-      int seconds = 0,
-    }) async {
-      final events = provider
-          .translate(TranslationRequest(
-            prompt: const PromptBuilder()
-                .build(items: const [PromptItem('1', 'Say my name.')]),
-          ))
-          .toList();
+        void Function(ScriptedCall call) answer) async {
+      final events = send();
       await pumpEventQueue();
-      time.advance(Duration(seconds: seconds));
       if (orvix.open.isNotEmpty) answer(orvix.open.single);
       return events;
     }
 
-    void Function(ScriptedCall) failing(ErrorClass error) =>
-        (call) => call.fail(error);
+    void Function(ScriptedCall) failing(ErrorClass error, {int? retryAfter}) =>
+        (call) => call.fail(error,
+            retryAfter:
+                retryAfter == null ? null : Duration(seconds: retryAfter));
+
+    List<String> lines(List<TranslatedItem> events) =>
+        [for (final event in events.whereType<ItemOk>()) event.id];
 
     for (final error in [
       ErrorClass.rateLimited,
       ErrorClass.transient,
       ErrorClass.malformed,
+      // A server that cannot be reached; Google may well be.
+      ErrorClass.offline,
     ]) {
-      test('$error for 20 seconds: the own key takes over', () async {
-        for (var i = 0; i < 20; i++) {
-          expect((await ask(failing(error))).single, isA<BatchFailed>());
-          time.advance(const Duration(seconds: 1));
-        }
-        expect(own.calls, isEmpty);
-
-        expect((await ask(failing(error))).single, isA<ItemOk>());
-        await ask(failing(error));
-        expect(orvix.calls, hasLength(21), reason: 'not asked again');
+      test('$error: the own key answers the very same request', () async {
+        final events = await ask(failing(error));
+        expect(lines(events), ['1', '2']);
+        expect(events.whereType<BatchFailed>(), isEmpty);
+        expect(session.leftFor?.errorClass, error);
+        // Orvix Managed is left alone for half a minute, then asked again.
+        time.advance(const Duration(seconds: 29));
+        expect(lines(await ask(failing(error))), ['1', '2']);
+        expect(orvix.calls, hasLength(1));
+        time.advance(const Duration(seconds: 1));
+        expect(lines(await ask((call) => call.replyAll())), ['1', '2']);
+        expect(orvix.calls, hasLength(2));
+        expect(session.leftFor, isNull);
+        await ask((call) => call.replyAll());
+        expect(orvix.calls, hasLength(3), reason: 'it is back');
       });
     }
 
-    test('one request that hangs that long is enough', () async {
-      expect((await ask(failing(ErrorClass.transient), seconds: 19)).single,
-          isA<BatchFailed>());
-      expect((await ask(failing(ErrorClass.transient), seconds: 1)).single,
-          isA<ItemOk>());
+    test('the own key gets only the lines that are missing', () async {
+      final events = await ask((call) => call
+        ..item('1')
+        ..fail(ErrorClass.transient));
+      expect(lines(events), ['1', '2']);
+      expect(own.calls.single.ids, ['2']);
     });
 
-    test('a line in between starts it over', () async {
+    test('a request with all its lines is not repeated', () async {
+      final events = await ask((call) => call
+        ..item('1')
+        ..item('2')
+        ..fail(ErrorClass.transient));
+      expect(lines(events), ['1', '2']);
+      expect(own.calls, isEmpty);
+    });
+
+    test('the pauses grow, up to five minutes', () async {
+      final asked = <int>[];
+      for (var seconds = 0; seconds < 1500; seconds++) {
+        final before = orvix.calls.length;
+        await ask(failing(ErrorClass.transient));
+        if (orvix.calls.length > before) asked.add(seconds);
+        time.advance(const Duration(seconds: 1));
+      }
+      expect(asked, [0, 30, 90, 210, 450, 750, 1050, 1350]);
+      expect(own.calls, hasLength(1500), reason: 'and no line waits');
+    });
+
+    test('a server that names a longer pause gets it', () async {
+      await ask(failing(ErrorClass.rateLimited, retryAfter: 120));
+      time.advance(const Duration(seconds: 119));
       await ask(failing(ErrorClass.rateLimited));
-      await ask((call) => call.replyAll(), seconds: 15);
-      await ask(failing(ErrorClass.rateLimited), seconds: 15);
-      expect(own.calls, isEmpty);
-      // The quiet time counts from the last line, not from the request.
-      await ask((call) {
-        call.item('1');
-        time.advance(const Duration(seconds: 5));
-        call.fail(ErrorClass.transient);
-      }, seconds: 60);
-      expect(own.calls, isEmpty);
+      expect(orvix.calls, hasLength(1));
+      time.advance(const Duration(seconds: 1));
+      await ask(failing(ErrorClass.rateLimited));
+      expect(orvix.calls, hasLength(2));
     });
 
-    for (final error in [ErrorClass.offline, ErrorClass.refusal]) {
-      test('$error does not count: the own key would not help', () async {
-        for (var i = 0; i < 5; i++) {
-          await ask(failing(error), seconds: 30);
-        }
-        expect(own.calls, isEmpty);
-      });
-    }
+    test('one request finds out whether Orvix is back, not all of them',
+        () async {
+      await ask(failing(ErrorClass.transient));
+      time.advance(const Duration(seconds: 30));
+      final first = send();
+      final second = send();
+      expect(lines(await second), ['1', '2']);
+      expect(orvix.calls, hasLength(2));
+      expect(own.calls, hasLength(2));
+      orvix.open.single.replyAll();
+      expect(lines(await first), ['1', '2']);
+    });
+
+    test('a refusal is not handed on: the same model would refuse too',
+        () async {
+      final events = await ask(failing(ErrorClass.refusal));
+      expect(
+          (events.single as BatchFailed).error.errorClass, ErrorClass.refusal);
+      expect(own.calls, isEmpty);
+      expect(session.leftFor, isNull);
+    });
+
+    test('an own key that does not work is no reason to stop', () async {
+      own = ScriptedProvider(
+          onCall: (call) => Future(() => call.fail(ErrorClass.auth)));
+      provider =
+          KeyFallbackProvider(primary: orvix, fallback: own, session: session);
+      // The viewer's problem is Orvix Managed, which will be back.
+      final first = await ask(failing(ErrorClass.rateLimited, retryAfter: 60));
+      expect((first.single as BatchFailed).error.errorClass,
+          ErrorClass.rateLimited);
+      expect(own.calls, hasLength(1));
+      expect(lines(await ask((call) => call.replyAll())), ['1', '2']);
+      expect(own.calls, hasLength(1), reason: 'not asked again');
+    });
   });
 
   // The whole engine, with the real providers and what the server really
@@ -175,31 +233,32 @@ void main() {
         storeRoot: () async => null,
         timerFactory: manualTimers(time),
         monotonicNow: () => time.now,
-      )..attachClock(FakePlaybackClock(time: time));
+      )..attachClock(FakePlaybackClock(time: time, playing: true));
 
       await controller.startSession(mediaIdentity: 'tt1');
-      var seconds = 0;
-      // An embedded track that is still being read: a longer transcript, and
-      // with it a new provider, every few seconds.
-      while (controller.snapshot.translatedCueCount == 0 && seconds < 120) {
-        if (seconds % 9 == 0) {
-          await controller.setTranscript(
-              SubtitleTimeline(dialogueCues(10 + seconds)),
-              source: _embedded);
-        }
-        await pumpEventQueue();
-        time.advance(const Duration(seconds: 1));
-        await pumpEventQueue();
-        seconds++;
-      }
-      expect(controller.snapshot.translatedCueCount, greaterThan(0));
-      expect(seconds, inInclusiveRange(20, 50));
-
-      asked.clear();
-      await controller.setTranscript(SubtitleTimeline(dialogueCues(300)),
+      await controller.setTranscript(SubtitleTimeline(dialogueCues(10)),
           source: _embedded);
       await pumpEventQueue();
-      expect(asked.toSet(), {'generativelanguage.googleapis.com'});
+      time.advance(const Duration(seconds: 1));
+      await pumpEventQueue();
+      expect(controller.snapshot.translatedCueCount, 10,
+          reason: 'the viewer does not notice');
+
+      // An embedded track that is still being read: a longer transcript
+      // every few seconds, for ten minutes.
+      for (var seconds = 9; seconds < 600; seconds += 9) {
+        await controller.setTranscript(
+            SubtitleTimeline(dialogueCues(10 + seconds)),
+            source: _embedded);
+        for (var i = 0; i < 9; i++) {
+          time.advance(const Duration(seconds: 1));
+          await pumpEventQueue();
+        }
+      }
+      expect(controller.snapshot.translatedCueCount, greaterThan(300));
+      // The key goes to Google only.
+      final orvix = asked.where((host) => host == 'orvix.example').length;
+      expect(orvix, inInclusiveRange(2, 6), reason: 'asked now and then');
       controller.dispose();
     });
   }
