@@ -743,14 +743,6 @@ class DetailsScreenState extends State<DetailsScreen> {
           ..sort((a, b) => a.episode.compareTo(b.episode)));
     final firstEpisode = episodes.isEmpty ? null : episodes.first;
 
-    final meta = [
-      item.typeLabel,
-      if (item.year != null) item.year!,
-      if (item.runtime != null) item.runtime!,
-      if (item.rating != null) '★ ${item.rating!.toStringAsFixed(1)}',
-      if (item.certification?.trim().isNotEmpty == true)
-        item.certification!.trim(),
-    ].join('   •   ');
     final title = Text(
       item.title,
       maxLines: 2,
@@ -783,7 +775,9 @@ class DetailsScreenState extends State<DetailsScreen> {
             Positioned(
               top: 0,
               right: 0,
-              width: constraints.maxWidth * .78,
+              // A little wider than the picture, whose edge would otherwise
+              // show as a thin line.
+              width: constraints.maxWidth * .78 + 2,
               height: heroHeight + 82,
               child: const DecoratedBox(
                 decoration: BoxDecoration(gradient: TvScrims.side),
@@ -838,24 +832,24 @@ class DetailsScreenState extends State<DetailsScreen> {
                               else
                                 title,
                               const SizedBox(height: 12),
-                              Text(
-                                meta,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TvText.caption.copyWith(
-                                  color: const Color(0xFFD6D6D6),
-                                  fontSize: 14,
-                                ),
+                              TvMetaLine(
+                                rating: item.rating,
+                                facts: [
+                                  item.typeLabel,
+                                  if (item.year != null) item.year!,
+                                  if (item.runtime != null) item.runtime!,
+                                  if (item.certification?.trim().isNotEmpty ==
+                                      true)
+                                    item.certification!.trim(),
+                                ],
                               ),
                               if (item.genres.isNotEmpty) ...[
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    for (final genre in item.genres.take(4))
-                                      TvBadge(genre, color: TvColors.textMuted),
-                                  ],
+                                const SizedBox(height: 5),
+                                Text(
+                                  item.genres.take(4).join(', '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TvText.caption.copyWith(fontSize: 14),
                                 ),
                               ],
                               if (item.description?.trim().isNotEmpty == true) ...[
@@ -874,8 +868,8 @@ class DetailsScreenState extends State<DetailsScreen> {
                             ),
                               const SizedBox(height: 22),
                               Wrap(
-                                spacing: 12,
-                                runSpacing: 12,
+                                spacing: 10,
+                                runSpacing: 10,
                                 children: [
                                   if (!series || firstEpisode != null)
                                     TvButton(
@@ -994,7 +988,7 @@ class DetailsScreenState extends State<DetailsScreen> {
                 vertical: TvRow.verticalPadding,
               ),
               itemCount: seasons.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
                 final season = seasons[index];
                 return TvTab(
@@ -1137,7 +1131,7 @@ class DetailsScreenState extends State<DetailsScreen> {
     // One focus stop for the whole block, so the remote can scroll to it.
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-          TvMetrics.pageHorizontal + 8, 18, TvMetrics.pageHorizontal, 0),
+          TvMetrics.pageHorizontal + 8, 18, TvMetrics.pageHorizontal + 8, 0),
       child: TvFocusable(
         key: const ValueKey('tv-details-facts'),
         semanticLabel: 'Details',
@@ -1154,27 +1148,23 @@ class DetailsScreenState extends State<DetailsScreen> {
             children: [
               const Text('Details', style: TvText.section),
               const SizedBox(height: 10),
-              if (item.directors.isNotEmpty)
-                Text(
-                  'Director${item.directors.length > 1 ? 's' : ''}: ${item.directors.join(', ')}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TvText.body,
-                ),
-              if (hasFacts) ...[
-                const SizedBox(height: 4),
-                Text(
-                  [
-                    if (item.country?.trim().isNotEmpty == true)
-                      item.country!.trim(),
-                    if (item.certification?.trim().isNotEmpty == true)
-                      'Rated ${item.certification!.trim()}',
-                  ].join('  •  '),
-                  style: TvText.caption,
-                ),
-              ],
+              Wrap(
+                spacing: 36,
+                runSpacing: 10,
+                children: [
+                  if (item.directors.isNotEmpty)
+                    _TvFact(
+                      item.directors.length > 1 ? 'Directors' : 'Director',
+                      item.directors.join(', '),
+                    ),
+                  if (item.country?.trim().isNotEmpty == true)
+                    _TvFact('Country', item.country!.trim()),
+                  if (item.certification?.trim().isNotEmpty == true)
+                    _TvFact('Rated', item.certification!.trim()),
+                ],
+              ),
               if (item.castMembers.isNotEmpty) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 _CastRail(
                   members: item.castMembers.take(14).toList(growable: false),
                   tv: true,
@@ -5342,6 +5332,34 @@ class DetailsScreenState extends State<DetailsScreen> {
   }
 }
 
+/// A label with its value under it, in the details block on Android TV.
+class _TvFact extends StatelessWidget {
+  const _TvFact(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TvText.caption.copyWith(color: TvColors.textDim, height: 1.3),
+        ),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TvText.body.copyWith(color: TvColors.text),
+        ),
+      ],
+    );
+  }
+}
+
 class _CastRail extends StatelessWidget {
   const _CastRail({
     required this.members,
@@ -5358,7 +5376,7 @@ class _CastRail extends StatelessWidget {
     final noPhoto = ColoredBox(
       color: photoFill,
       child: tv
-          ? const Icon(Icons.person_rounded, size: 34, color: TvColors.textDim)
+          ? const Icon(Icons.person_rounded, size: 30, color: TvColors.textDim)
           : const Icon(Icons.person_outline_rounded),
     );
     return Column(
@@ -5366,14 +5384,16 @@ class _CastRail extends StatelessWidget {
       children: [
         Text(
           'Cast',
-          style: TextStyle(
-            fontSize: tv ? 18.5 : 17,
-            fontWeight: tv ? FontWeight.w700 : FontWeight.w900,
-          ),
+          style: tv
+              ? TvText.section
+              : const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: tv ? 170 : 150,
+          // On a TV just enough for the photo, a name and a character on two
+          // lines, at any text size.
+          height:
+              tv ? 84 + MediaQuery.textScalerOf(context).scale(48) : 150,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: members.length,
@@ -5381,13 +5401,12 @@ class _CastRail extends StatelessWidget {
             itemBuilder: (context, index) {
               final member = members[index];
               return SizedBox(
-                width: tv ? 92 : 82,
+                width: tv ? 96 : 82,
                 child: Column(
                   children: [
                     ClipOval(
-                      child: SizedBox(
-                        width: tv ? 82 : 72,
-                        height: tv ? 82 : 72,
+                      child: SizedBox.square(
+                        dimension: 72,
                         child: member.photo?.trim().isNotEmpty == true
                             ? CachedNetworkImage(
                                 imageUrl: member.photo!,
@@ -5409,7 +5428,7 @@ class _CastRail extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: tv ? 13.5 : 11.5,
-                        fontWeight: tv ? FontWeight.w700 : FontWeight.w800,
+                        fontWeight: tv ? FontWeight.w600 : FontWeight.w800,
                       ),
                     ),
                     if (member.character?.trim().isNotEmpty == true) ...[

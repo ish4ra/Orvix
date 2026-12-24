@@ -1540,7 +1540,9 @@ class _TvHomeViewState extends State<_TvHomeView> {
             Positioned(
               top: 0,
               right: 0,
-              width: constraints.maxWidth * .74,
+              // A little wider than the picture, whose edge would otherwise
+              // show as a thin line.
+              width: constraints.maxWidth * .74 + 2,
               height: heroHeight + 72,
               child: const DecoratedBox(
                 decoration: BoxDecoration(gradient: TvScrims.side),
@@ -1602,13 +1604,6 @@ class _TvHeroInfo extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: TvText.display,
     );
-    final meta = [
-      item.typeLabel,
-      if (item.year != null) item.year!,
-      if (item.rating != null) '★ ${item.rating!.toStringAsFixed(1)}',
-      if (item.runtime != null) item.runtime!,
-      ...item.genres.take(2),
-    ].join('   •   ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           TvMetrics.pageHorizontal, 26, TvMetrics.pageHorizontal, 10),
@@ -1634,14 +1629,14 @@ class _TvHeroInfo extends StatelessWidget {
               else
                 title,
               const SizedBox(height: 10),
-              Text(
-                meta,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TvText.caption.copyWith(
-                  color: const Color(0xFFD6D6D6),
-                  fontSize: 13.5,
-                ),
+              TvMetaLine(
+                rating: item.rating,
+                facts: [
+                  item.typeLabel,
+                  if (item.year != null) item.year!,
+                  if (item.runtime != null) item.runtime!,
+                  if (item.genres.isNotEmpty) item.genres.take(2).join(', '),
+                ],
               ),
               if (item.description?.trim().isNotEmpty == true) ...[
                 const SizedBox(height: 8),
@@ -1661,7 +1656,7 @@ class _TvHeroInfo extends StatelessWidget {
               TvButton(
                 key: const ValueKey('tv-home-hero-open'),
                 kind: TvButtonKind.primary,
-                icon: Icons.play_arrow_rounded,
+                icon: Icons.info_outline_rounded,
                 label: 'View details',
                 autofocus: true,
                 preferred: true,
