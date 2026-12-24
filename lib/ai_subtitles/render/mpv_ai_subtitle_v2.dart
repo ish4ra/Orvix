@@ -5,7 +5,9 @@ import 'package:media_kit/media_kit.dart' as mk;
 
 import '../../models/media_item.dart';
 import '../acquire/app_sources.dart';
+import '../acquire/extraction/extraction_backend.dart';
 import '../acquire/media_context.dart';
+import '../acquire/sources/embedded_progressive_source.dart';
 import '../ai_subtitle_controller.dart';
 import '../translate/app_managed_auth.dart';
 import '../translate/contract/prompt_builder.dart';
@@ -32,8 +34,9 @@ class MpvAiSubtitleV2 {
   /// user turned AI Sinhala on. Otherwise returns null without creating
   /// anything, which is the default for every user.
   ///
-  /// [mediaContext] describes the playing file for the transcript race; it
-  /// is only called once the engine is being created.
+  /// [mediaContext] describes the playing file for the transcript race, and
+  /// [startsAt] is the position a resumed film goes on at. Both are only
+  /// called once the engine is being created.
   static Future<MpvAiSubtitleV2?> attachIfEnabled({
     required mk.Player player,
     required Future<bool> Function() aiSinhalaEnabled,
@@ -42,6 +45,7 @@ class MpvAiSubtitleV2 {
     EpisodeItem? episode,
     V2EnginePreferences? preferences,
     MediaContext Function()? mediaContext,
+    Future<Duration> Function()? startsAt,
     TranscriptSourcesFactory? transcriptSources,
     Duration userOffset = Duration.zero,
   }) async {
@@ -52,6 +56,7 @@ class MpvAiSubtitleV2 {
     )) {
       return null;
     }
+    final start = await startsAt?.call() ?? Duration.zero;
     MediaContext? media;
     if (mediaContext != null) {
       try {
@@ -62,7 +67,7 @@ class MpvAiSubtitleV2 {
         transcriptSources = (_) => throw error;
       }
     }
-    final clock = MediaKitClock(player);
+    final clock = MediaKitClock(player, startingAt: start);
     final controller = AiSubtitleController(
       preferences: prefs,
       managedAuth: AppManagedAuth.current(),
@@ -179,6 +184,28 @@ class MpvAiSubtitleV2 {
       mediaDuration: mediaDuration,
     );
   }
+
+  /// The film's own subtitle that shows while V2 has nothing to draw: the
+  /// English text V2 itself would read, or else English pictures.
+  static mk.SubtitleTrack? standInFrom(List<mk.SubtitleTrack> tracks) {
+    final index = indexOfStandIn(<EmbeddedSubtitleTrack>[
+      for (final (index, track) in tracks.indexed)
+        if (track.id != 'auto' && track.id != 'no')
+          EmbeddedSubtitleTrack(
+            trackIndex: index,
+            language: track.language?.trim().toLowerCase() ?? '',
+            codec: track.codec?.trim().toLowerCase() ?? '',
+            title: track.title ?? '',
+          ),
+    ]);
+    return index == null ? null : tracks[index];
+  }
+
+  /// See [standInFrom]; returns the `trackIndex` of the track.
+  static int? indexOfStandIn(List<EmbeddedSubtitleTrack> tracks) =>
+      (EmbeddedProgressiveSource.chooseTrack(tracks) ??
+              EmbeddedProgressiveSource.bitmapEnglishTrack(tracks))
+          ?.trackIndex;
 
   /// The user's subtitle delay: positive shows subtitles later.
   void setOffset(Duration offset) {

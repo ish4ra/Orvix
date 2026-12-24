@@ -648,6 +648,28 @@ void main() {
           contains('_aiV2OwnsSubtitles = false;'));
     });
 
+    test('English stands in while V2 has nothing to draw', () {
+      final select = method('Future<void> _ensureNormalSubtitleSelection() ');
+      final preferred = select.indexOf('chosen = preferredTracks.first;');
+      final standIn =
+          select.indexOf('chosen = MpvAiSubtitleV2.standInFrom(tracks);');
+      expect(preferred, isNonNegative);
+      expect(standIn, greaterThan(preferred),
+          reason: 'the language the user prefers comes first');
+      // Android phones hide tracks in a language that was not asked for.
+      expect(method('Future<void> _setNativeSubtitleVisibility('),
+          contains('_mayShowUnasked(selected)'));
+      expect(method('bool get _androidMobileFlutterTextSubtitleVisible {'),
+          contains('!_mayShowUnasked(track)'));
+    });
+
+    test('V2 knows where a resumed film goes on', () {
+      expect(method('Future<void> _attachAiV2IfEnabled('),
+          contains('_playbackStarted ? Duration.zero : await _resumePosition()'));
+      expect(method('Future<void> _open() async {'),
+          contains('final resume = await _resumePosition();'));
+    });
+
     test('the subtitle delay reaches V2', () {
       expect(method('Future<void> _setSubtitleDelay(double seconds)'),
           contains('_aiV2?.setOffset(_subtitleDelay);'));

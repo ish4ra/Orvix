@@ -300,6 +300,61 @@ void main() {
       expect(clock.playing, isFalse);
     });
 
+    group('with a film that goes on at 1:00:00', () {
+      const start = Duration(hours: 1);
+
+      setUp(() async {
+        await clock.dispose();
+        clock = MediaKitClock.fromSource(
+          MediaKitClockSource(
+            position: position.stream,
+            rate: rate.stream,
+            playing: playing.stream,
+            completed: completed.stream,
+          ),
+          startingAt: start,
+          monotonicNow: () => now,
+        );
+        clock.events.listen(events.add);
+      });
+
+      test('its first seconds, before the player goes there, do not count',
+          () async {
+        expect(clock.position, start);
+        // MPV opens the file, plays from the beginning and then goes there.
+        playing.add(true);
+        for (var ms = 0; ms < 3000; ms += 250) {
+          position.add(Duration(milliseconds: ms));
+          now += const Duration(milliseconds: 250);
+          expect(clock.position, greaterThanOrEqualTo(start));
+          expect(clock.position, lessThan(start + const Duration(seconds: 2)));
+        }
+        position.add(start - const Duration(milliseconds: 300));
+        expect(clock.position, start - const Duration(milliseconds: 300));
+        await pumpEventQueue();
+        expect(events.whereType<ClockSeek>(), isEmpty);
+        // From now on every jump counts.
+        position.add(const Duration(seconds: 3));
+        await pumpEventQueue();
+        expect(events.whereType<ClockSeek>(), hasLength(1));
+      });
+
+      test('a player that never goes there is followed after 10 seconds',
+          () async {
+        playing.add(true);
+        for (var s = 0; s <= 9; s++) {
+          position.add(Duration(seconds: s));
+          now += const Duration(seconds: 1);
+        }
+        expect(clock.position, greaterThanOrEqualTo(start));
+        position.add(const Duration(seconds: 10));
+        expect(clock.position, const Duration(seconds: 10));
+        await pumpEventQueue();
+        expect(events.whereType<ClockSeek>().single.position,
+            const Duration(seconds: 10));
+      });
+    });
+
     test('dispose cancels every player subscription', () async {
       expect(position.hasListener, isTrue);
       await clock.dispose();

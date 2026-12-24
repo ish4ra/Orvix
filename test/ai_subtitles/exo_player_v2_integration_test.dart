@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orvix/ai_subtitles/ai_subtitle_controller.dart';
+import 'package:orvix/ai_subtitles/core/coverage_set.dart';
 import 'package:orvix/ai_subtitles/core/normalized_cue.dart';
 import 'package:orvix/ai_subtitles/core/source_identity.dart';
 import 'package:orvix/ai_subtitles/core/subtitle_timeline.dart';
@@ -17,6 +18,7 @@ import 'package:orvix/ai_subtitles/translate/provider_registry.dart';
 import 'package:orvix/ai_subtitles/v2_engine_preferences.dart';
 import 'package:orvix/screens/android_exo_player_screen.dart';
 import 'package:orvix/services/ai_sinhala_preferences_service.dart';
+import 'package:orvix/services/media_state_service.dart';
 import 'package:orvix/services/online_subtitle_service.dart';
 import 'package:orvix/services/orvix_exo_player.dart';
 import 'package:orvix/services/platform_profile.dart';
@@ -97,6 +99,7 @@ class _V2Rig {
 Future<ExoUnderTest> _openExo(
   WidgetTester tester, {
   bool allowAiSinhalaV2 = true,
+  MediaStateService? mediaState,
 }) async {
   tester.view.physicalSize = const Size(1280, 720);
   tester.view.devicePixelRatio = 1;
@@ -112,6 +115,7 @@ Future<ExoUnderTest> _openExo(
         url: _url,
         title: 'Breaking Bad • S01E01',
         item: exoTestMovie,
+        mediaState: mediaState,
         allowAiSinhalaV2: allowAiSinhalaV2,
         aiSourceUrl: 'https://debrid.example.org/file.mkv',
       ),
@@ -409,6 +413,120 @@ void main() {
       expect(_layer, findsNothing);
       expect(backend.calls('selectTrack').last,
           {'type': 'text', 'group': -1, 'track': -1});
+    });
+
+    group('while V2 has nothing to draw, the film\'s English shows:', () {
+      /// The film as it comes: English and French, neither selected.
+      final unselected = <Map<String, Object?>>[
+        {..._tracks.first, 'language': 'fr', 'selected': false},
+        {..._tracks.first, 'group': 4, 'selected': false},
+      ];
+      const english = {'type': 'text', 'group': 4, 'track': 0};
+
+      Future<void> readTo(WidgetTester tester, int second) async {
+        final read = CoverageSet()
+          ..add(Duration.zero, Duration(seconds: second));
+        await tester.runAsync(() => rig.current.setTranscript(
+              SubtitleTimeline(<NormalizedCue>[
+                for (var s = 0; s < second; s += 5)
+                  _cue(s * 1000, s * 1000 + 4500, 'V2 line at $s'),
+              ], read: read),
+              source: _embedded,
+            ));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      Future<void> playTo(WidgetTester tester, int id, int second) async {
+        rig.time.advance(const Duration(milliseconds: 500));
+        backend.state(id, positionMs: second * 1000, playing: false);
+        // V2 looks at the position twice a second.
+        rig.time.advance(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump();
+      }
+
+      testWidgets('at the start, on a slow connection and after a jump',
+          (tester) async {
+        // Sinhala is what this user looks for; the film does not have it.
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          ..._v2On,
+          'orvix_subtitle_preferred_language_v1': 'sin',
+        });
+        await _openExo(tester);
+        final id = await playing(tester, positionMs: 1500, play: false);
+        backend.tracks(id, unselected);
+        await tester.pump();
+        expect(backend.calls('selectTrack'), [english]);
+        backend.cues(id, ['Native line']);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('Native line'), findsOneWidget);
+
+        await readTo(tester, 60);
+        expect(find.text('V2 line at 0'), findsOneWidget);
+        expect(find.text('Native line'), findsNothing);
+        await playTo(tester, id, 57);
+        expect(find.text('V2 line at 55'), findsOneWidget);
+
+        // The connection cannot keep up with the film.
+        await playTo(tester, id, 59);
+        expect(find.textContaining('V2 line'), findsNothing);
+        expect(find.text('Native line'), findsOneWidget);
+        await readTo(tester, 90);
+        expect(find.text('Native line'), findsNothing);
+
+        await playTo(tester, id, 600);
+        expect(find.text('Native line'), findsOneWidget);
+        expect(backend.calls('selectTrack'), hasLength(1));
+      });
+
+      testWidgets('also after subtitles were turned off in an earlier film',
+          (tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          ..._v2On,
+          'orvix_exo_subtitles_enabled_v1': false,
+        });
+        await _openExo(tester);
+        expect(backend.created.single['textDisabled'], isTrue);
+        final id = await playing(tester, positionMs: 1500, play: false);
+        backend.tracks(id, unselected);
+        await tester.pump();
+        expect(backend.calls('selectTrack').last, english);
+        backend.cues(id, ['Native line']);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('Native line'), findsOneWidget);
+      });
+
+      testWidgets('a track that shows already is left alone', (tester) async {
+        await _openExo(tester);
+        final id = await playing(tester, positionMs: 1500, play: false);
+        backend.tracks(id, <Map<String, Object?>>[
+          {...unselected.first, 'selected': true},
+          unselected.last,
+        ]);
+        await tester.pump();
+        expect(backend.calls('selectTrack'), isEmpty);
+      });
+    });
+
+    testWidgets('a resumed film: V2 starts where it goes on', (tester) async {
+      final mediaState = MediaStateService();
+      await tester.runAsync(() => mediaState.saveProgress(
+            exoTestMovie,
+            position: const Duration(minutes: 20),
+            duration: const Duration(minutes: 44),
+          ));
+      await _openExo(tester, mediaState: mediaState);
+      expect(backend.created.single['startMs'], 20 * 60000);
+      expect(rig.current.clock!.position, const Duration(minutes: 20));
+      await feed(tester, <NormalizedCue>[
+        for (var s = 0; s < 2400; s += 5)
+          _cue(s * 1000, s * 1000 + 4500, 'Line at $s'),
+      ]);
+      final first = rig.provider.calls.first.request.items.first;
+      expect(first.english, contains('Line at 1200'));
+      await playing(tester, positionMs: 20 * 60000, play: false);
+      expect(find.text('Line at 1200'), findsOneWidget);
     });
 
     testWidgets('AI Sinhala keeps the subtitle style the user set',

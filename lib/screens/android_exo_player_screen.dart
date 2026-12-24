@@ -409,6 +409,9 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   bool _aiV2Owns = false;
   String? _aiV2Status;
 
+  /// Whether this stream was searched for a track that stands in for V2.
+  bool _standInChecked = false;
+
   bool get _tv => PlatformProfile.isAndroidTv;
   Duration get _seekStep => Duration(seconds: _seekStepSeconds);
 
@@ -512,6 +515,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     final start = resumeAt ?? await _resumePosition();
     if (!mounted || _closing) return;
     _attempts++;
+    _standInChecked = false;
     if (!_started && start > Duration.zero) _resumedFrom = start;
     final controller = OrvixExoController(
       url: widget.url,
@@ -634,7 +638,10 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
 
     if (_recovering != null && value.started) _recovering = null;
     if (value.started && value.playing) _recovery.playing();
-    if (value.tracks.isNotEmpty) _onTracks(controller, value);
+    if (value.tracks.isNotEmpty) {
+      _onTracks(controller, value);
+      _standInForAiV2(value);
+    }
 
     if (_started && value.buffering) {
       if (!_bufferingFor.isRunning) {
@@ -1290,6 +1297,9 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         releaseHint: widget.releaseHint,
         initialPlayhead: _value.position,
       ),
+      startsAt: () async => _value.position > Duration.zero
+          ? _value.position
+          : await _resumePosition(),
     );
     if (v2 == null) return;
     if (!mounted || _closing || gen != _aiV2Gen || _aiV2 != null) {
@@ -1305,7 +1315,32 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       _aiV2 = v2;
       _aiV2Offered = true;
     });
+    _standInChecked = false;
+    _standInForAiV2(_value);
     _onAiV2Changed();
+  }
+
+  /// Selects an English subtitle of the film itself for the moments V2 has
+  /// nothing to draw: while it starts, after a jump, on a connection that is
+  /// too slow to read ahead. The player looks only for the language the user
+  /// prefers, which may be missing, and not at all once subtitles were
+  /// turned off in an earlier film.
+  void _standInForAiV2(OrvixExoValue value) {
+    if (_aiV2 == null || _standInChecked || value.tracks.isEmpty) return;
+    _standInChecked = true;
+    if (_external != null) return;
+    final tracks = value.textTracks;
+    if (!_subtitlesOff && tracks.any((track) => track.selected)) return;
+    final standIn = ExoAiSubtitleV2.standInFrom(tracks) ??
+        // AI Sinhala was asked for in the menu: other lines meanwhile.
+        (_userChoseSubtitle
+            ? tracks
+                .where((t) => t.supported && !t.isBitmapSubtitle)
+                .firstOrNull
+            : null);
+    if (standIn == null) return;
+    setState(() => _subtitlesOff = false);
+    unawaited(_controller?.selectTextTrack(standIn));
   }
 
   /// Hands the subtitles over once V2 has a transcript, and back if it
@@ -1399,22 +1434,6 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       } catch (_) {}
     }
     await _attachAiV2IfEnabled(asked: true);
-    if (!mounted || _closing) return;
-    // The film's own subtitles bridge the wait.
-    if (!_aiV2Owns && !_value.textTracks.any((track) => track.selected)) {
-      final text = _value.textTracks
-          .where((t) => t.supported && !t.isBitmapSubtitle)
-          .toList();
-      final bridge = text
-              .where((t) =>
-                  OnlineSubtitleService.normalizeLanguage(t.language ?? '') ==
-                  'eng')
-              .firstOrNull ??
-          text.firstOrNull;
-      if (bridge != null) {
-        unawaited(_controller?.selectTextTrack(bridge));
-      }
-    }
   }
 
   /// Translates an online English subtitle the user picked, for films whose

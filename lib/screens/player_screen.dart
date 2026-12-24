@@ -1794,17 +1794,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
 
       if (_closing) return;
-      Duration? resume;
-      if (widget.item != null && widget.mediaState != null) {
-        resume = await widget.mediaState!.resumePosition(
-          widget.item!,
-          episode: widget.episode,
-        );
-        if (_closing) return;
-        if (resume != null && resume > const Duration(seconds: 10)) {
-          await widget.playback.player.seek(resume);
-        }
-      }
+      final resume = await _resumePosition();
+      if (_closing) return;
+      if (resume > Duration.zero) await widget.playback.player.seek(resume);
 
       if (_closing) return;
       if (!reopenedAfterAiFailure) {
@@ -2637,6 +2629,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return _prepareAiSinhalaBeforePlayback();
   }
 
+  /// Where the film goes on, or zero when it starts from the beginning.
+  Future<Duration> _resumePosition() async {
+    final item = widget.item;
+    final mediaState = widget.mediaState;
+    if (item == null || mediaState == null) return Duration.zero;
+    final resume =
+        await mediaState.resumePosition(item, episode: widget.episode);
+    return resume != null && resume > const Duration(seconds: 10)
+        ? resume
+        : Duration.zero;
+  }
+
   /// Creates V2 when its kill switch and AI Sinhala are on. With
   /// [forChosenSubtitle] the user asked to translate one subtitle file: only
   /// the kill switch counts, and V2 does not look for a transcript itself.
@@ -2664,6 +2668,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 releaseHint: widget.releaseHint,
                 initialPlayhead: widget.playback.player.state.position,
               ),
+      startsAt: () async =>
+          _playbackStarted ? Duration.zero : await _resumePosition(),
     );
     if (v2 == null) return;
     if (!mounted || _closing || gen != _aiV2Gen || _aiV2 != null) {
@@ -3089,6 +3095,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         chosen = preferredTracks.first;
       }
 
+      // Whenever AI Sinhala V2 has nothing to draw, the film's own English
+      // stands in for it: also for a user who prefers Sinhala, once neither
+      // the film nor OpenSubtitles turned out to have it.
+      if (chosen == null &&
+          _aiV2 != null &&
+          (attempt > 12 || widget.item == null)) {
+        chosen = MpvAiSubtitleV2.standInFrom(tracks);
+      }
+
       // Unknown/und tracks are deliberately not guessed as English here.
       // They remain available in the manual picker. Automatic playback only
       // chooses a preferred-language match with evidence in language/title.
@@ -3340,7 +3355,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           _subtitleChoiceOverridden ||
           _aiSinhalaRequested ||
           !_isRealSubtitleTrack(selected) ||
-          _subtitleLanguageMatches(selected, _preferredSubtitleLanguage);
+          _mayShowUnasked(selected);
       final nativeVisible = automaticTrackAllowed &&
           !_aiV2OwnsSubtitles &&
           SubtitleRenderPolicy.nativeSubtitleVisible(
@@ -4435,12 +4450,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         _androidMobileNativeStyledSubtitle(track)) {
       return false;
     }
-    if (!_subtitleChoiceOverridden &&
-        !_subtitleLanguageMatches(track, _preferredSubtitleLanguage)) {
-      return false;
-    }
+    if (!_subtitleChoiceOverridden && !_mayShowUnasked(track)) return false;
     return true;
   }
+
+  /// Whether a track that the user did not pick may be on screen.
+  bool _mayShowUnasked(mk.SubtitleTrack track) =>
+      _subtitleLanguageMatches(track, _preferredSubtitleLanguage) ||
+      (_aiV2 != null &&
+          MpvAiSubtitleV2.standInFrom(<mk.SubtitleTrack>[track]) != null);
 
   bool _isEnglishTextTrack(dynamic track) =>
       _isRealSubtitleTrack(track) &&
