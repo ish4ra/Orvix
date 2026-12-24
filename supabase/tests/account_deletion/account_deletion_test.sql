@@ -21,6 +21,10 @@ begin
   insert into public.orvix_user_state (user_id, watchlist)
   values (v_user, '[{"id":"tt1"}]')
   on conflict (user_id) do nothing;
+
+  -- As a device syncing. Its save replaces a set in the earlier table.
+  perform set_config('request.jwt.claim.sub', v_user::text, true);
+  perform public.save_orvix_credentials('{"placeholder":"value"}');
   if to_regclass('public.orvix_user_credentials') is not null then
     execute 'insert into public.orvix_user_credentials (user_id, payload)
              values ($1, ''encrypted'') on conflict do nothing' using v_user;
@@ -28,7 +32,6 @@ begin
 
   select * into v_start from public.start_tv_login_session(v_nonce, 'Orvix TV');
   insert into tv_codes values (p_owner, v_start.device_code, v_nonce, v_start.user_code);
-  perform set_config('request.jwt.claim.sub', v_user::text, true);
   assert public.approve_tv_login_session(v_start.user_code), 'TV approval failed';
   perform set_config('request.jwt.claim.sub', '', true);
 end;
@@ -43,6 +46,7 @@ declare
 begin
   select (select count(*) from public.orvix_user_state where user_id = v_user)
        + (select count(*) from public.orvix_tv_login_sessions where approved_user_id = v_user)
+       + (select count(*) from public.orvix_credential_sets where user_id = v_user)
     into v_count;
   if to_regclass('public.orvix_user_credentials') is not null then
     execute 'select count(*) from public.orvix_user_credentials where user_id = $1'
@@ -66,7 +70,8 @@ begin
     where con.contype = 'f'
       and con.confrelid = 'auth.users'::regclass
       and con.conrelid::regclass::text in (
-        'orvix_user_state', 'orvix_user_credentials', 'orvix_tv_login_sessions')
+        'orvix_user_state', 'orvix_user_credentials', 'orvix_tv_login_sessions',
+        'orvix_credential_sets')
       and con.confdeltype <> 'c'
   ), 'a foreign key to auth.users does not cascade';
   if to_regclass('public.orvix_user_credentials') is not null then
@@ -117,7 +122,7 @@ do $$
 begin
   assert pg_temp.owned_rows('a') = 0, 'user a still has cloud rows after cleanup';
   assert pg_temp.owned_rows('b') = case
-    when to_regclass('public.orvix_user_credentials') is null then 2 else 3 end,
+    when to_regclass('public.orvix_user_credentials') is null then 3 else 4 end,
     'user b lost rows during user a cleanup';
 end;
 $$;
@@ -135,7 +140,7 @@ declare
 begin
   assert pg_temp.owned_rows('a') = 0, 'user a still has cloud rows after Auth deletion';
   assert pg_temp.owned_rows('b') = case
-    when to_regclass('public.orvix_user_credentials') is null then 2 else 3 end,
+    when to_regclass('public.orvix_user_credentials') is null then 3 else 4 end,
     'user b lost rows during user a deletion';
   assert (select count(*) from public.supporters) = 1, 'supporters changed';
 
@@ -178,6 +183,13 @@ begin
       null;
     end;
   end if;
+  begin
+    perform set_config('request.jwt.claim.sub', current_setting('test.a'), true);
+    perform public.save_orvix_credentials('{"placeholder":"value"}');
+    raise exception 'a credential set was recreated for a deleted user';
+  exception when foreign_key_violation then
+    null;
+  end;
 end;
 $$;
 

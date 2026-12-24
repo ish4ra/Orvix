@@ -125,13 +125,16 @@ begin
       'start_tv_login_session(uuid,text)'
     ];
     if v_role = 'authenticated' then
-      -- Signed-in only: TV login approval and the Watch Party API.
+      -- Signed-in only: TV login approval, the credential store and the
+      -- Watch Party API.
       v_expected := array[
         'approve_tv_login_session(text)',
         'cancel_tv_login_session(uuid,uuid)',
         'list_public_supporters()',
+        'load_orvix_credentials()',
         'orvix_watch_party_can_listen(text)',
         'poll_tv_login_session(uuid,uuid)',
+        'save_orvix_credentials(jsonb)',
         'start_tv_login_session(uuid,text)',
         'watch_party_close(uuid)',
         'watch_party_create(text)',
@@ -149,6 +152,58 @@ begin
       raise exception '% can execute %, expected %', v_role, v_actual, v_expected;
     end if;
   end loop;
+end;
+$$;
+
+-- orvix_private is not served by the Data API. Only signed-in users may enter
+-- it, for the two functions load_orvix_credentials() calls as them; the one
+-- that returns the encryption passphrase is nobody's.
+do $$
+declare
+  v_role text;
+  v_actual text[];
+begin
+  foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
+    assert has_schema_privilege(v_role, 'orvix_private', 'usage')
+      = (v_role = 'authenticated'), format('%s on the schema orvix_private', v_role);
+    select coalesce(array_agg(p.proname::text order by p.proname::text collate "C"), array[]::text[])
+      into v_actual
+    from pg_proc p
+    where p.pronamespace = 'orvix_private'::regnamespace
+      and has_function_privilege(v_role, p.oid, 'execute');
+    assert v_actual = case when v_role = 'authenticated'
+        then array['credential_object', 'read_credential_set'] else array[]::text[] end,
+      format('%s can execute %s in orvix_private', v_role, v_actual);
+  end loop;
+end;
+$$;
+
+-- The credential store: each user has their own set, whatever the payload says.
+do $$
+declare
+  v_loaded jsonb;
+begin
+  set local role authenticated;
+  perform pg_temp.sign_in('a');
+  perform public.save_orvix_credentials('{"placeholder":"a"}');
+  perform pg_temp.sign_in('b');
+  v_loaded := public.load_orvix_credentials();
+  assert v_loaded = '{}', 'user b loaded user a''s credentials';
+  perform public.save_orvix_credentials(jsonb_build_object(
+    'user_id', current_setting('test.a'), 'placeholder', 'b'));
+  perform pg_temp.sign_in('a');
+  v_loaded := public.load_orvix_credentials();
+  assert v_loaded = '{"placeholder":"a"}', 'user b changed user a''s credentials';
+  reset role;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  set local role authenticated;
+  begin
+    perform public.load_orvix_credentials();
+    raise exception 'credentials loaded without a user';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
 end;
 $$;
 
@@ -209,7 +264,8 @@ begin
     'orvix_admins', 'orvix_analytics_installations', 'orvix_analytics_sessions',
     'orvix_analytics_events', 'orvix_analytics_errors',
     'orvix_watch_rooms', 'orvix_watch_room_participants',
-    'orvix_watch_room_messages', 'orvix_watch_rate_limits'
+    'orvix_watch_room_messages', 'orvix_watch_rate_limits',
+    'orvix_credential_sets'
   ] loop
     set local role anon;
     begin

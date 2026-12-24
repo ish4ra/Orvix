@@ -25,13 +25,14 @@ run_scenario() {
     echo 'begin;'
     cat "$here/auth_stub.sql"
     for migration in "$migrations"/*.sql; do
-      if [ -n "$before" ] && [ "$(basename "$migration")" = "20261007120000_account_deletion.sql" ]; then
-        cat "$before"
+      if [ "$(basename "$migration")" = "20261007120000_account_deletion.sql" ]; then
+        [ -z "$before" ] || cat "$before"
+        # Applying it twice must be harmless. Not later than here: a newer
+        # migration adds a table to its function.
+        cat "$migration"
       fi
       cat "$migration"
     done
-    # Applying the account deletion migration again must be harmless.
-    cat "$migrations/20261007120000_account_deletion.sql"
     cat "$here/account_deletion_test.sql"
     echo 'rollback;'
   } | psql "$database_url" --no-psqlrc --quiet --tuples-only
