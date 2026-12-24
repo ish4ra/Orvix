@@ -64,6 +64,11 @@ abstract final class TvMetrics {
   /// The focus ring around cards, tiles and fields.
   static const focusBorder = 2.5;
 
+  /// Height of the main buttons, and of everything else that is pressed:
+  /// tabs, chips, icon buttons, dialog buttons, player tools.
+  static const buttonHeight = 56.0;
+  static const controlHeight = 52.0;
+
   /// Focus growth of buttons and tabs, and of wide tiles and rows.
   static const focusScale = 1.05;
   static const wideFocusScale = 1.012;
@@ -104,8 +109,22 @@ abstract final class TvText {
     height: 1.2,
     fontWeight: FontWeight.w700,
   );
+
+  /// The label of a main button, and of the smaller controls.
+  static const button = TextStyle(
+    fontSize: 18,
+    height: 1.2,
+    fontWeight: FontWeight.w800,
+  );
+  static const control = TextStyle(
+    fontSize: 17,
+    height: 1.2,
+    fontWeight: FontWeight.w700,
+  );
+
+  /// The smallest text on a TV.
   static const caption = TextStyle(
-    fontSize: 12.5,
+    fontSize: 13,
     height: 1.25,
     fontWeight: FontWeight.w500,
     color: TvColors.textMuted,
@@ -308,12 +327,14 @@ ThemeData orvixTvTheme() {
         elevation: const WidgetStatePropertyAll(0),
         side: const WidgetStatePropertyAll(BorderSide.none),
         shape: WidgetStatePropertyAll(controlShape),
+        minimumSize: const WidgetStatePropertyAll(
+          Size(64, TvMetrics.controlHeight),
+        ),
+        iconSize: const WidgetStatePropertyAll(24),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         ),
-        textStyle: WidgetStatePropertyAll(
-          face.copyWith(fontSize: 14.5, fontWeight: FontWeight.w700),
-        ),
+        textStyle: WidgetStatePropertyAll(face.merge(TvText.control)),
       );
 
   return ThemeData(
@@ -406,6 +427,10 @@ ThemeData orvixTvTheme() {
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         side: const WidgetStatePropertyAll(BorderSide.none),
         shape: WidgetStatePropertyAll(controlShape),
+        minimumSize: const WidgetStatePropertyAll(
+          Size.square(TvMetrics.controlHeight),
+        ),
+        iconSize: const WidgetStatePropertyAll(26),
       ),
     ),
     chipTheme: ChipThemeData(

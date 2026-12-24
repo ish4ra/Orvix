@@ -128,6 +128,28 @@ void expectTvLook(WidgetTester tester, String where) {
     lessThanOrEqualTo(1),
     reason: '$where: never two outlines at once',
   );
+  expect(tvSmallText(tester), isEmpty,
+      reason: '$where: no text under 13 on a TV');
+}
+
+/// Text on screen drawn smaller than 13, before accessibility scaling.
+List<String> tvSmallText(WidgetTester tester) {
+  final small = <String>[];
+  for (final widget in tester.widgetList<RichText>(find.byType(RichText))) {
+    void visit(InlineSpan span, double inherited) {
+      final size = span.style?.fontSize ?? inherited;
+      if (span is TextSpan) {
+        final text = span.text?.trim() ?? '';
+        if (text.isNotEmpty && size < 13) small.add('$text ($size)');
+        for (final child in span.children ?? const <InlineSpan>[]) {
+          visit(child, size);
+        }
+      }
+    }
+
+    visit(widget.text, 14);
+  }
+  return small;
 }
 
 double _contrastWithLime(Color text) {

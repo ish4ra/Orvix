@@ -6936,7 +6936,7 @@ class _TvPlayerActionState extends State<_TvPlayerAction> {
 
   @override
   Widget build(BuildContext context) {
-    final size = widget.prominent ? 64.0 : 48.0;
+    final size = widget.prominent ? 64.0 : TvMetrics.controlHeight;
     const lime = TvColors.primary;
     return Semantics(
       button: true,
@@ -7000,7 +7000,7 @@ class _TvPlayerActionState extends State<_TvPlayerAction> {
                         style: TextStyle(
                           color:
                               widget.prominent ? Colors.black : Colors.white,
-                          fontSize: 13,
+                          fontSize: 16.5,
                           fontWeight: FontWeight.w700,
                         ),
                       ),

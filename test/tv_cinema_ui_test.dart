@@ -405,7 +405,7 @@ void main() {
         expect(boxOf(tester, key).border, isNull);
         expect(boxOf(tester, key).boxShadow, isNull);
         expect(boxOf(tester, key).borderRadius,
-            BorderRadius.circular(TvMetrics.controlRadius));
+            BorderRadius.circular(TvMetrics.radius));
       }
       expect(tester.widget<Text>(find.text('Play')).style!.color, _black);
       expect(
@@ -537,21 +537,54 @@ void main() {
       await _walk(tester, 'options dialog', [_down, _up, _up]);
     });
 
-    testWidgets('the lockup is a ring and the drawn wordmark, centred',
+    testWidgets('the lockup is the whole official logo and the wordmark',
         (tester) async {
-      await pump(tester, const TvOrvixBrand(markSize: 48));
-      final parts = find.descendant(
-        of: find.byType(TvOrvixBrand),
-        matching: find.byWidgetPredicate(
-            (widget) => widget is ClipOval || widget is CustomPaint),
+      await pump(tester, const TvOrvixBrand(logoSize: 60));
+      final logo = find.descendant(
+          of: find.byType(TvOrvixBrand), matching: find.byType(Image));
+      expect(
+        (tester.widget<Image>(logo).image as AssetImage).assetName,
+        'assets/branding/orvix_logo.webp',
       );
-      expect(parts, findsNWidgets(2));
-      final mark = tester.getRect(parts.first);
-      final word = tester.getRect(parts.last);
-      expect(mark.size, const Size.square(48));
-      expect(word.center.dy, moreOrLessEquals(mark.center.dy, epsilon: .5));
-      expect(word.left - mark.right, moreOrLessEquals(48 * .28, epsilon: .5));
+      expect(tester.getSize(logo), const Size.square(60));
+      // Nothing cuts the plate or its edge off.
+      expect(
+        find.descendant(
+          of: find.byType(TvOrvixBrand),
+          matching: find.byWidgetPredicate((widget) =>
+              widget is ClipOval || widget is ClipRect || widget is ClipRRect),
+        ),
+        findsNothing,
+      );
+      final word = find.text('orvix');
+      expect(tester.widget<Text>(word).style!.color, const Color(0xFFEEFFD3));
+      expect(tester.getCenter(word).dy,
+          moreOrLessEquals(tester.getCenter(logo).dy, epsilon: .5));
       expect(find.bySemanticsLabel('Orvix'), findsOneWidget);
+    });
+
+    testWidgets('nothing that is pressed is small', (tester) async {
+      await pump(
+        tester,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TvButton(icon: Icons.play_arrow, label: 'Play', onPressed: () {}),
+            TvTab(label: 'Season 1', selected: true, onPressed: () {}),
+            FilledButton(onPressed: () {}, child: const Text('Save order')),
+            TextButton(onPressed: () {}, child: const Text('Cancel')),
+            IconButton(onPressed: () {}, icon: const Icon(Icons.arrow_back)),
+          ],
+        ),
+      );
+      expect(tester.getSize(find.byType(TvButton)).height,
+          greaterThanOrEqualTo(56));
+      for (final type in [TvTab, FilledButton, TextButton, IconButton]) {
+        expect(tester.getSize(find.byType(type)).height,
+            greaterThanOrEqualTo(52),
+            reason: '$type');
+      }
+      expect(tester.widget<Text>(find.text('Play')).style!.fontSize, 18);
     });
   });
 
@@ -664,8 +697,8 @@ void main() {
               of: find.byKey(const ValueKey('tv-nav-Home')),
               matching: find.byType(Icon))
           .first);
-      expect(brand.left + 16, moreOrLessEquals(icon.center.dx, epsilon: 1.5),
-          reason: 'the ring sits over the icon column');
+      expect(brand.left + 20, moreOrLessEquals(icon.center.dx, epsilon: 1.5),
+          reason: 'the logo sits over the icon column');
     });
 
     testWidgets('preparing a source keeps the black canvas', (tester) async {
@@ -771,7 +804,12 @@ void main() {
         }
         expect(onSubtitles(), isTrue);
         await _press(tester, _ok);
-        expect(find.text('Subtitle style'), findsOneWidget);
+        // Below the fold on a TV: Down brings it into view.
+        final style = find.text('Subtitle style');
+        for (var i = 0; i < 8 && style.evaluate().isEmpty; i++) {
+          await _press(tester, _down);
+        }
+        expect(style, findsOneWidget);
         await _walk(tester, 'subtitle menu on $name', [_down, _down, _up]);
       });
     }

@@ -5373,7 +5373,7 @@ class _CastRail extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: tv ? 164 : 150,
+          height: tv ? 170 : 150,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: members.length,
@@ -5408,7 +5408,7 @@ class _CastRail extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: tv ? 12.5 : 11.5,
+                        fontSize: tv ? 13.5 : 11.5,
                         fontWeight: tv ? FontWeight.w700 : FontWeight.w800,
                       ),
                     ),
@@ -5422,7 +5422,7 @@ class _CastRail extends StatelessWidget {
                         style: TextStyle(
                           color:
                               tv ? TvColors.textDim : const Color(0xFF8E9990),
-                          fontSize: tv ? 11 : 10,
+                          fontSize: tv ? 13 : 10,
                           height: 1.15,
                         ),
                       ),

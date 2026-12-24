@@ -2081,7 +2081,7 @@ class _TvAccountIntro extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        const TvOrvixBrand(markSize: 44),
+        const TvOrvixBrand(logoSize: 52),
         const SizedBox(height: 26),
         Text(
           signedIn ? 'Your Orvix, synced.' : 'Sign in with your phone',
@@ -2139,7 +2139,7 @@ class _TvStep extends StatelessWidget {
               '$number',
               style: const TextStyle(
                 color: TvColors.primary,
-                fontSize: 12.5,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w700,
               ),
             ),

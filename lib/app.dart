@@ -672,10 +672,10 @@ class _OrvixShellState extends State<_OrvixShell> {
         // Ten entries need a little less than 40 points each on 960x540.
         fitCompactMenu: watchParty,
         brand: (expanded) => Padding(
-          // Centres the 32 point ring over the icon column.
+          // Centres the logo over the icon column.
           padding: const EdgeInsets.only(
-              left: (TvMetrics.navCollapsedWidth - 32) / 2),
-          child: TvOrvixBrand(markSize: 32, showWordmark: expanded),
+              left: (TvMetrics.navCollapsedWidth - 40) / 2),
+          child: TvOrvixBrand(logoSize: 40, showWordmark: expanded),
         ),
         screenBuilder: (context, position) => _tvScreen(order[position]),
       );
@@ -1092,7 +1092,7 @@ class _AboutScreen extends StatelessWidget {
       children: [
         const Align(
           alignment: Alignment.centerLeft,
-          child: TvOrvixBrand(markSize: 48),
+          child: TvOrvixBrand(logoSize: 60),
         ),
         const SizedBox(height: 22),
         FutureBuilder<String>(

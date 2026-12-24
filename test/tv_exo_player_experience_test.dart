@@ -330,6 +330,8 @@ void main() {
       final more = find.text('Show 5 more');
       await tester.scrollUntilVisible(more, 80,
           scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(more);
+      await tester.pump();
       await tester.tap(more);
       await tester.pump(const Duration(milliseconds: 300));
       await tester.scrollUntilVisible(find.text('Timing'), 120,

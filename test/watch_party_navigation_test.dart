@@ -331,7 +331,7 @@ void main() {
 
         // Rows keep their height on a 960x540 screen.
         if (ratio == 2) {
-          expect(tester.getSize(_key('tv-nav-Home')).height, 44);
+          expect(tester.getSize(_key('tv-nav-Home')).height, 48);
         }
         await finish(tester);
       });

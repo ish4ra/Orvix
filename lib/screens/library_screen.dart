@@ -458,7 +458,7 @@ class _TvCloudProviderTabsState extends State<TvCloudProviderTabs> {
     var widest = 0.0;
     final style = DefaultTextStyle.of(context)
         .style
-        .merge(TvText.label.copyWith(fontWeight: FontWeight.w900));
+        .merge(TvText.control.copyWith(fontWeight: FontWeight.w900));
     for (final provider in CloudProvider.values) {
       final painter = TextPainter(
         text: TextSpan(text: provider.label, style: style),
@@ -470,7 +470,7 @@ class _TvCloudProviderTabsState extends State<TvCloudProviderTabs> {
       painter.dispose();
     }
     // Padding, icon, gap, selected dot, border, plus a little slack.
-    return widest + 36 + 20 + 10 + 15 + 6 + 8;
+    return widest + 40 + 24 + 10 + 15 + 6 + 8;
   }
 
   @override

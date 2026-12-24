@@ -343,30 +343,38 @@ class _TvUpdateCheckSectionState extends State<TvUpdateCheckSection>
               ),
           if (summary != null && summary.canInstall) ...[
             const SizedBox(height: 12),
-            Row(
-              children: [
-                // Filling the row keeps Down from "Check for updates" on the
-                // install action, the one the user most likely wants.
-                Expanded(
-                  child: TvButton(
-                    key: const ValueKey('tv-settings-install-update'),
-                    kind: TvButtonKind.primary,
-                    icon: Icons.download_rounded,
-                    label: busy ? 'Updating…' : summary.actionLabel,
-                    busy: busy,
-                    expanded: true,
-                    onPressed: install,
+            LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  // Filling the row keeps Down from "Check for updates" on the
+                  // install action, the one the user most likely wants.
+                  Expanded(
+                    child: TvButton(
+                      key: const ValueKey('tv-settings-install-update'),
+                      kind: TvButtonKind.primary,
+                      icon: Icons.download_rounded,
+                      label: busy ? 'Updating…' : summary.actionLabel,
+                      busy: busy,
+                      expanded: true,
+                      onPressed: install,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                TvButton(
-                  key: const ValueKey('tv-settings-update-notes'),
-                  icon: Icons.notes_rounded,
-                  label: "What's new",
-                  enabled: !busy,
-                  onPressed: showNotes,
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  // Large text must not make it wider than the install action.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * .45,
+                    ),
+                    child: TvButton(
+                      key: const ValueKey('tv-settings-update-notes'),
+                      icon: Icons.notes_rounded,
+                      label: "What's new",
+                      enabled: !busy,
+                      onPressed: showNotes,
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 6),
             const Text(

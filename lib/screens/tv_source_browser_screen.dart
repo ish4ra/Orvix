@@ -345,7 +345,7 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
                         child: Row(
                           children: [
                             TvGlyphTile(
-                              size: 34,
+                              size: 40,
                               child: Text(
                                 '${index + 1}',
                                 style: TvText.label
@@ -555,7 +555,7 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
                               'Choose source',
                               style: TextStyle(
                                 color: TvColors.primary,
-                                fontSize: 12.5,
+                                fontSize: 14,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: .4,
                               ),
@@ -633,7 +633,7 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
       children: [
         // How the list is ordered, and what it shows.
         SizedBox(
-          height: rowHeight(42),
+          height: rowHeight(TvMetrics.controlHeight),
           child: ListView(
             scrollDirection: Axis.horizontal,
             clipBehavior: Clip.none,
@@ -706,7 +706,7 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
         const SizedBox(height: 10),
         // Which provider's results are listed.
         SizedBox(
-          height: rowHeight(34),
+          height: rowHeight(TvMetrics.controlHeight),
           child: ListView(
             scrollDirection: Axis.horizontal,
             clipBehavior: Clip.none,
@@ -1264,8 +1264,8 @@ class _TvQualityTile extends StatelessWidget {
     final hd = top || label == '1080p';
     final kind = source.quality != null ? source.releaseQuality : null;
     return Container(
-      width: 72,
-      constraints: const BoxConstraints(minHeight: 52),
+      width: 84,
+      constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       decoration: BoxDecoration(
         color: focused ? const Color(0xFF2E2E2E) : TvColors.cardRaised,
@@ -1285,7 +1285,7 @@ class _TvQualityTile extends StatelessWidget {
                   : hd
                       ? TvColors.text
                       : TvColors.textMuted,
-              fontSize: 17,
+              fontSize: 19,
               height: 1.1,
               fontWeight: FontWeight.w700,
               letterSpacing: -.2,
@@ -1300,9 +1300,9 @@ class _TvQualityTile extends StatelessWidget {
               softWrap: false,
               style: const TextStyle(
                 color: TvColors.textMuted,
-                fontSize: 9.5,
+                fontSize: 13,
+                height: 1.2,
                 fontWeight: FontWeight.w600,
-                letterSpacing: .3,
               ),
             ),
           ],
@@ -1329,7 +1329,7 @@ class _TvSourceFact extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon,
-            size: 14, color: focused ? TvColors.textMuted : TvColors.textDim),
+            size: 16, color: focused ? TvColors.textMuted : TvColors.textDim),
         const SizedBox(width: 5),
         Text(
           label,
@@ -1389,10 +1389,10 @@ class _TvPlayAffordance extends StatelessWidget {
   Widget build(BuildContext context) {
     if (busy) {
       return const SizedBox(
-        width: 40,
-        height: 40,
+        width: TvMetrics.controlHeight,
+        height: TvMetrics.controlHeight,
         child: Padding(
-          padding: EdgeInsets.all(6),
+          padding: EdgeInsets.all(10),
           child: CircularProgressIndicator(
             strokeWidth: 3,
             color: TvColors.primary,
@@ -1406,21 +1406,21 @@ class _TvPlayAffordance extends StatelessWidget {
             ? TvColors.textMuted
             : TvColors.textDim;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 64),
+      constraints: const BoxConstraints(minWidth: 76),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           AnimatedContainer(
             duration: TvMetrics.focusDuration,
-            width: 40,
-            height: 40,
+            width: TvMetrics.controlHeight,
+            height: TvMetrics.controlHeight,
             decoration: BoxDecoration(
               color: focused ? TvColors.primary : TvColors.cardRaised,
               borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
             ),
             child: Icon(
               Icons.play_arrow_rounded,
-              size: 26,
+              size: 34,
               color: focused ? TvColors.onPrimary : TvColors.textMuted,
             ),
           ),
@@ -1430,7 +1430,7 @@ class _TvPlayAffordance extends StatelessWidget {
             children: [
               Icon(
                 pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                size: 11,
+                size: 14,
                 color: hintColor,
               ),
               const SizedBox(width: 3),
@@ -1438,7 +1438,7 @@ class _TvPlayAffordance extends StatelessWidget {
                 pinned ? 'Pinned' : 'Hold OK',
                 style: TextStyle(
                   color: hintColor,
-                  fontSize: 10.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1461,12 +1461,16 @@ class _TvModeGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: TvColors.card,
-        borderRadius: BorderRadius.circular(TvMetrics.controlRadius + 3),
+        borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      // Every segment is as tall as the control.
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     );
   }
 }
@@ -1561,27 +1565,27 @@ class _TvFilterChipState extends State<_TvFilterChip> {
             onTap: widget.onPressed,
             borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (widget.busy)
                     SizedBox(
-                      width: 16,
-                      height: 16,
+                      width: 20,
+                      height: 20,
                       child: CircularProgressIndicator(
-                        strokeWidth: 2,
+                        strokeWidth: 2.4,
                         color: foreground,
                       ),
                     )
                   else
-                    Icon(icon, size: 18, color: foreground),
+                    Icon(icon, size: 24, color: foreground),
                   const SizedBox(width: 7),
                   Text(
                     widget.label,
                     style: TextStyle(
                       color: foreground,
-                      fontSize: 13.5,
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1650,22 +1654,22 @@ class _TvProviderTabState extends State<_TvProviderTab> {
             onTap: widget.onPressed,
             borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 5, 12, 3),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (widget.label != 'All') ...[
-                        Icon(Icons.extension_rounded, size: 14, color: color),
+                        Icon(Icons.extension_rounded, size: 20, color: color),
                         const SizedBox(width: 6),
                       ],
                       Text(
                         widget.label,
                         style: TextStyle(
                           color: color,
-                          fontSize: 13.5,
+                          fontSize: 16,
                           fontWeight:
                               selected ? FontWeight.w700 : FontWeight.w500,
                         ),
@@ -1676,7 +1680,7 @@ class _TvProviderTabState extends State<_TvProviderTab> {
                           '${widget.count}',
                           style: TextStyle(
                             color: color.withValues(alpha: .7),
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -1732,8 +1736,8 @@ class _TvHeaderButtonState extends State<_TvHeaderButton> {
       excludeSemantics: true,
       child: AnimatedContainer(
         duration: TvMetrics.focusDuration,
-        width: 46,
-        height: 46,
+        width: TvMetrics.controlHeight,
+        height: TvMetrics.controlHeight,
         decoration: BoxDecoration(
           color: _focused ? TvColors.primary : TvColors.cardRaised,
           borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
@@ -1751,7 +1755,7 @@ class _TvHeaderButtonState extends State<_TvHeaderButton> {
             child: Center(
               child: Icon(
                 widget.icon,
-                size: 24,
+                size: 28,
                 color: _focused
                     ? TvColors.onPrimary
                     : enabled

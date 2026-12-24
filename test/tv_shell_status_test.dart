@@ -172,30 +172,30 @@ void main() {
   });
 
   group('960x540 menu', () {
-    testWidgets('nine entries keep their 40 point rows', (tester) async {
+    testWidgets('nine entries keep their 44 point rows', (tester) async {
       await _pump(tester, _menu(9), secondaryStart: 5, fitCompactMenu: true);
       expect(tester.getSize(find.byKey(const ValueKey('tv-nav-Item 0'))).height,
-          44);
+          48);
       expect(
           tester.getBottomLeft(find.byKey(const ValueKey('tv-nav-Item 8'))).dy,
           lessThanOrEqualTo(540));
     });
 
-    testWidgets('without fitCompactMenu, ten entries keep 40 point rows',
+    testWidgets('without fitCompactMenu, ten entries keep 44 point rows',
         (tester) async {
       await _pump(tester, _menu(10), secondaryStart: 6);
       expect(tester.getSize(find.byKey(const ValueKey('tv-nav-Item 0'))).height,
-          44);
+          48);
     });
 
-    testWidgets('without fitCompactMenu, a shorter screen keeps 40 point rows',
+    testWidgets('without fitCompactMenu, a shorter screen keeps 44 point rows',
         (tester) async {
       // 640x360: nine entries do not fit, and the menu is laid out as it
       // always has been.
       await _pump(tester, _menu(9),
           secondaryStart: 5, size: const Size(1280, 720));
       expect(tester.getSize(find.byKey(const ValueKey('tv-nav-Item 0'))).height,
-          44);
+          48);
     });
 
     testWidgets('ten entries tighten their rows just enough to fit',
@@ -203,7 +203,7 @@ void main() {
       await _pump(tester, _menu(10), secondaryStart: 6, fitCompactMenu: true);
       final row =
           tester.getSize(find.byKey(const ValueKey('tv-nav-Item 0'))).height;
-      expect(row, lessThan(44));
+      expect(row, lessThan(48));
       expect(row, greaterThanOrEqualTo(40), reason: 'never below 36 + 4');
       expect(
           tester.getBottomLeft(find.byKey(const ValueKey('tv-nav-Item 9'))).dy,
@@ -219,7 +219,7 @@ void main() {
       }
     });
 
-    testWidgets('a larger screen keeps 44 point rows with ten entries',
+    testWidgets('a larger screen keeps 52 point rows with ten entries',
         (tester) async {
       await _pump(tester, _menu(10),
           secondaryStart: 6,
@@ -227,7 +227,7 @@ void main() {
           size: const Size(1920, 1080),
           ratio: 1);
       expect(tester.getSize(find.byKey(const ValueKey('tv-nav-Item 0'))).height,
-          48);
+          56);
     });
   });
 }

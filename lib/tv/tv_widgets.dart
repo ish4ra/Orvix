@@ -170,15 +170,16 @@ class TvButton extends StatelessWidget {
             child: AnimatedContainer(
               duration: TvMetrics.focusDuration,
               curve: Curves.easeOutCubic,
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              constraints:
+                  const BoxConstraints(minHeight: TvMetrics.buttonHeight),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
               decoration: BoxDecoration(
                 color: background,
-                borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
+                borderRadius: BorderRadius.circular(TvMetrics.radius),
               ),
               foregroundDecoration: tvFocusRing(
                 focused && !lit,
-                radius: TvMetrics.controlRadius,
+                radius: TvMetrics.radius,
               ),
               child: Row(
                 mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
@@ -186,17 +187,17 @@ class TvButton extends StatelessWidget {
                 children: [
                   if (busy)
                     SizedBox(
-                      width: 18,
-                      height: 18,
+                      width: 22,
+                      height: 22,
                       child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
+                        strokeWidth: 2.6,
                         color: foreground,
                       ),
                     )
                   else if (icon != null)
                     Icon(
                       icon,
-                      size: 21,
+                      size: 26,
                       color: selected && !lit ? TvColors.primary : foreground,
                     ),
                   if (busy || icon != null) const SizedBox(width: 10),
@@ -206,7 +207,7 @@ class TvButton extends StatelessWidget {
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
-                      style: TvText.label.copyWith(color: foreground),
+                      style: TvText.button.copyWith(color: foreground),
                     ),
                   ),
                 ],
@@ -236,7 +237,7 @@ class TvTab extends StatelessWidget {
     this.onFocusChange,
   });
 
-  static const height = 48.0;
+  static const height = TvMetrics.controlHeight;
 
   final String label;
   final IconData? icon;
@@ -275,7 +276,7 @@ class TvTab extends StatelessWidget {
             curve: Curves.easeOutCubic,
             width: width,
             height: TvTab.height,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             decoration: BoxDecoration(
               color: focused
                   ? TvColors.primary
@@ -289,7 +290,7 @@ class TvTab extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 20, color: color),
+                  Icon(icon, size: 24, color: color),
                   const SizedBox(width: 10),
                 ],
                 Flexible(
@@ -298,7 +299,7 @@ class TvTab extends StatelessWidget {
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
-                    style: TvText.label.copyWith(color: color),
+                    style: TvText.control.copyWith(color: color),
                   ),
                 ),
                 if (selected) ...[
@@ -431,8 +432,8 @@ class TvPosterCard extends StatelessWidget {
           [TextScaler textScaler = TextScaler.noScaling]) =>
       width * 1.5 +
       14 +
-      textScaler.scale(13.5) * 1.2 +
-      textScaler.scale(11.5) * 1.2;
+      textScaler.scale(14) * 1.2 +
+      textScaler.scale(13) * 1.2;
 
   @override
   Widget build(BuildContext context) {
@@ -483,7 +484,7 @@ class TvPosterCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: focused ? TvColors.text : TvColors.textMuted,
-                fontSize: 13.5,
+                fontSize: 14,
                 height: 1.2,
                 fontWeight: FontWeight.w700,
               ),
@@ -495,7 +496,7 @@ class TvPosterCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: TvColors.textDim,
-                fontSize: 11.5,
+                fontSize: 13,
                 height: 1.2,
                 fontWeight: FontWeight.w500,
               ),
@@ -624,7 +625,7 @@ class TvLandscapeCard extends StatelessWidget {
                             maxLines: 1,
                             style: const TextStyle(
                               color: TvColors.primary,
-                              fontSize: 10.5,
+                              fontSize: 13,
                               fontWeight: FontWeight.w700,
                               letterSpacing: .5,
                             ),
@@ -651,7 +652,7 @@ class TvLandscapeCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Color(0xFFD0D0D0),
-                            fontSize: 12,
+                            fontSize: 13,
                             height: 1.2,
                             fontWeight: FontWeight.w500,
                           ),
@@ -785,7 +786,7 @@ class TvContinueCard extends StatelessWidget {
                         maxLines: 1,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 11.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -821,7 +822,7 @@ class TvContinueCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             color: Color(0xFFD0D0D0),
-                            fontSize: 12,
+                            fontSize: 13,
                             height: 1.2,
                             fontWeight: FontWeight.w500,
                           ),
@@ -1138,7 +1139,7 @@ class TvBadge extends StatelessWidget {
         maxLines: 1,
         style: TextStyle(
           color: color,
-          fontSize: 10.5,
+          fontSize: 13,
           fontWeight: FontWeight.w700,
           letterSpacing: .6,
         ),
@@ -1494,7 +1495,8 @@ class _TvOptionRow extends StatelessWidget {
         return AnimatedContainer(
           duration: TvMetrics.focusDuration,
           curve: Curves.easeOutCubic,
-          constraints: const BoxConstraints(minHeight: 50),
+          constraints:
+              const BoxConstraints(minHeight: TvMetrics.controlHeight),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
             color: focused ? TvColors.primary : Colors.transparent,
@@ -1507,12 +1509,12 @@ class _TvOptionRow extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TvText.label.copyWith(color: color),
+                  style: TvText.control.copyWith(color: color),
                 ),
               ),
               if (selected) ...[
                 const SizedBox(width: 12),
-                Icon(Icons.check_rounded, size: 22, color: color),
+                Icon(Icons.check_rounded, size: 24, color: color),
               ],
             ],
           ),
