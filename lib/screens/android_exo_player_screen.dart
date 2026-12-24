@@ -85,6 +85,9 @@ class _Chrome {
   static Color get text => tv ? TvColors.text : ExoPlayerColors.text;
   static Color get muted => tv ? TvColors.textMuted : ExoPlayerColors.muted;
 
+  /// The accent: the TV has its own, richer lime.
+  static Color get lime => tv ? TvColors.primary : ExoPlayerColors.lime;
+
   /// Text and icons on a lime fill.
   static Color get onLime =>
       tv ? TvColors.onPrimary : ExoPlayerColors.background;
@@ -2224,11 +2227,11 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const SizedBox(
+                        SizedBox(
                           width: 44,
                           height: 44,
                           child: CircularProgressIndicator(
-                            color: ExoPlayerColors.lime,
+                            color: _Chrome.lime,
                             strokeWidth: 3,
                           ),
                         ),
@@ -2700,7 +2703,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                           _format(position),
                           style: TextStyle(
                             color: _scrubTarget != null
-                                ? ExoPlayerColors.lime
+                                ? _Chrome.lime
                                 : ExoPlayerColors.text,
                             fontSize: _tv ? 14 : 12,
                             fontWeight: FontWeight.w700,
@@ -3571,10 +3574,10 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         future: _searchOnline(),
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Padding(
-              padding: EdgeInsets.all(28),
+            return Padding(
+              padding: const EdgeInsets.all(28),
               child: Center(
-                child: CircularProgressIndicator(color: ExoPlayerColors.lime),
+                child: CircularProgressIndicator(color: _Chrome.lime),
               ),
             );
           }
@@ -3885,7 +3888,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                 children: [
                   Icon(
                     _tv ? Icons.error_rounded : Icons.error_outline_rounded,
-                    color: ExoPlayerColors.lime,
+                    color: _Chrome.lime,
                     size: 42,
                   ),
                   const SizedBox(height: 14),
@@ -3902,8 +3905,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                     const SizedBox(height: 6),
                     Text(
                       diagnosis.title,
-                      style: const TextStyle(
-                        color: ExoPlayerColors.lime,
+                      style: TextStyle(
+                        color: _Chrome.lime,
                         fontSize: 14,
                         fontWeight: FontWeight.w800,
                       ),
@@ -3994,7 +3997,7 @@ class _NoticeChip extends StatelessWidget {
           border: _Chrome.tv
               ? null
               : Border.all(
-                  color: ExoPlayerColors.lime.withValues(alpha: .45),
+                  color: _Chrome.lime.withValues(alpha: .45),
                 ),
         ),
         child: Padding(
@@ -4091,7 +4094,7 @@ class _TimelineState extends State<_Timeline> {
                       child: Container(
                         height: _focused ? 7 : 5,
                         decoration: BoxDecoration(
-                          color: ExoPlayerColors.lime,
+                          color: _Chrome.lime,
                           borderRadius: BorderRadius.circular(99),
                         ),
                       ),
@@ -4147,7 +4150,7 @@ class _TimelineState extends State<_Timeline> {
                           decoration: BoxDecoration(
                             color: _focused && !_Chrome.tv
                                 ? ExoPlayerColors.lightLime
-                                : ExoPlayerColors.lime,
+                                : _Chrome.lime,
                             shape: BoxShape.circle,
                             // On TV a black edge lifts the knob off the lime
                             // track; the fill stays the one accent.
@@ -4219,7 +4222,7 @@ class _ExoButtonState extends State<_ExoButton> {
           duration: const Duration(milliseconds: 120),
           decoration: BoxDecoration(
             color: _focused
-                ? ExoPlayerColors.lime
+                ? _Chrome.lime
                 : widget.prominent
                     ? _Chrome.card.withValues(alpha: .92)
                     : _Chrome.card.withValues(alpha: tv ? .92 : .80),
@@ -4239,8 +4242,8 @@ class _ExoButtonState extends State<_ExoButton> {
               focusNode: widget.focusNode,
               autofocus: widget.autofocus,
               focusColor: Colors.transparent,
-              hoverColor: ExoPlayerColors.lime.withValues(alpha: .06),
-              splashColor: ExoPlayerColors.lime.withValues(alpha: .12),
+              hoverColor: _Chrome.lime.withValues(alpha: .06),
+              splashColor: _Chrome.lime.withValues(alpha: .12),
               borderRadius: radius,
               onFocusChange: (value) {
                 setState(() => _focused = value);
@@ -4363,7 +4366,7 @@ class _PanelTileState extends State<_PanelTile> {
         ? TvColors.onPrimary
         : widget.enabled
             ? (widget.selected || _focused
-                ? ExoPlayerColors.lime
+                ? _Chrome.lime
                 : _Chrome.text)
             : _Chrome.muted;
     return Padding(
@@ -4374,14 +4377,14 @@ class _PanelTileState extends State<_PanelTile> {
           color: tvFocus
               ? TvColors.primary
               : _focused
-                  ? ExoPlayerColors.lime.withValues(alpha: .14)
+                  ? _Chrome.lime.withValues(alpha: .14)
                   : widget.selected
                       ? _Chrome.card
                       : Colors.transparent,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: _focused && !tvFocus
-                ? ExoPlayerColors.lime
+                ? _Chrome.lime
                 : Colors.transparent,
             width: 1.6,
           ),
@@ -4437,7 +4440,7 @@ class _PanelTileState extends State<_PanelTile> {
                       Icons.check_rounded,
                       color: tvFocus
                           ? TvColors.onPrimary
-                          : ExoPlayerColors.lime,
+                          : _Chrome.lime,
                       size: 20,
                     ),
                 ],
@@ -4523,7 +4526,7 @@ class _AdjustTileState extends State<_AdjustTile> {
                 color: _tvFocus
                     ? TvColors.onPrimary
                     : _focused
-                        ? ExoPlayerColors.lime
+                        ? _Chrome.lime
                         : _Chrome.text,
               ),
             ),
@@ -4546,12 +4549,12 @@ class _AdjustTileState extends State<_AdjustTile> {
             color: _tvFocus
                 ? TvColors.primary
                 : _focused
-                    ? ExoPlayerColors.lime.withValues(alpha: .14)
+                    ? _Chrome.lime.withValues(alpha: .14)
                     : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: _focused && !_tvFocus
-                  ? ExoPlayerColors.lime
+                  ? _Chrome.lime
                   : Colors.transparent,
               width: 1.6,
             ),
@@ -4570,7 +4573,7 @@ class _AdjustTileState extends State<_AdjustTile> {
                           color: _tvFocus
                               ? TvColors.onPrimary
                               : _focused
-                                  ? ExoPlayerColors.lime
+                                  ? _Chrome.lime
                                   : _Chrome.text,
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -4616,7 +4619,7 @@ class _AdjustTileState extends State<_AdjustTile> {
                     style: TextStyle(
                       color: _tvFocus
                           ? TvColors.onPrimary
-                          : ExoPlayerColors.lime,
+                          : _Chrome.lime,
                       fontSize: 14,
                       fontWeight:
                           _Chrome.tv ? FontWeight.w700 : FontWeight.w800,

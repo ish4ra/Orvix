@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../models/media_item.dart';
+import '../tv/tv_theme.dart';
 
 /// Cinematic, title-aware loading surface shared by Orvix player engines.
 ///
@@ -188,12 +189,12 @@ class AiSinhalaPreparingCard extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const SizedBox(
+                  SizedBox(
                     width: 16,
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Color(0xFFB9FF45),
+                      color: large ? TvColors.primary : const Color(0xFFB9FF45),
                     ),
                   ),
                   const SizedBox(width: 12),

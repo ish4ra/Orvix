@@ -34,6 +34,7 @@ import '../services/skip_segment_service.dart';
 import '../services/watch_party/watch_party_player_adapter.dart';
 import '../services/watch_party/watch_party_service.dart';
 import '../services/watch_party/watch_party_session.dart';
+import '../tv/tv_theme.dart';
 import '../widgets/player_loading_overlay.dart';
 import '../widgets/watch_party_player_overlay.dart';
 
@@ -6936,7 +6937,7 @@ class _TvPlayerActionState extends State<_TvPlayerAction> {
   @override
   Widget build(BuildContext context) {
     final size = widget.prominent ? 64.0 : 48.0;
-    const lime = Color(0xFFB9FF45);
+    const lime = TvColors.primary;
     return Semantics(
       button: true,
       label: widget.semanticLabel ?? widget.label,
@@ -6946,7 +6947,7 @@ class _TvPlayerActionState extends State<_TvPlayerAction> {
           gradient: LinearGradient(
             colors: widget.prominent
                 ? (_focused
-                    ? const [Color(0xFFCBFF75), lime]
+                    ? const [lime, lime]
                     : const [lime, Color(0xFF92D934)])
                 : (_focused
                     ? const [Color(0xFF29411C), Color(0xFF182315)]
@@ -6955,7 +6956,7 @@ class _TvPlayerActionState extends State<_TvPlayerAction> {
           borderRadius: BorderRadius.circular(widget.prominent ? 32 : 14),
           border: Border.all(
             color: _focused
-                ? const Color(0xFFCBFF75)
+                ? lime
                 : widget.prominent
                     ? lime.withValues(alpha: .75)
                     : const Color(0x554F6550),
@@ -7047,7 +7048,7 @@ class _TvProgressBar extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: SizedBox(
                     width: constraints.maxWidth * played,
-                    child: const ColoredBox(color: Color(0xFFB9FF45)),
+                    child: const ColoredBox(color: TvColors.primary),
                   ),
                 ),
               ],

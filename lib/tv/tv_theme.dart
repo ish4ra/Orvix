@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 /// Android TV usually reports a 960x540 logical screen (1080p at 2x), so sizes
 /// here are logical pixels for that canvas.
 abstract final class TvColors {
-  static const primary = Color(0xFFB9FF45);
+  static const primary = Color(0xFFADFF00);
 
   /// Text and icons on a lime fill.
   static const onPrimary = Color(0xFF000000);

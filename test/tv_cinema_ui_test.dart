@@ -34,7 +34,7 @@ import 'support/orvix_shell_harness.dart';
 import 'support/tv_surface_audit.dart';
 import 'support/tv_visual.dart';
 
-const _lime = Color(0xFFB9FF45);
+const _lime = Color(0xFFADFF00);
 const _black = Color(0xFF000000);
 
 const _movie = MediaItem(
@@ -776,6 +776,23 @@ void main() {
       });
     }
 
+    /// The fills of the seek bar's played part and knob.
+    Set<Color> limesOnScreen(WidgetTester tester) => {
+          for (final box in tester
+              .widgetList<Container>(find.byType(Container))
+              .map((container) => container.decoration)
+              .whereType<BoxDecoration>())
+            if (box.color == TvColors.primary ||
+                box.color == ExoPlayerColors.lime)
+              box.color!,
+        };
+
+    testWidgets('the seek bar uses the TV lime', (tester) async {
+      await film(tester, tvCanvases['1080p']!);
+      await _press(tester, _up);
+      expect(limesOnScreen(tester), {TvColors.primary});
+    });
+
     testWidgets('phones keep their own player colours', (tester) async {
       PlatformProfile.debugAndroidTvOverride = false;
       await film(tester, const Size(844, 390));
@@ -783,6 +800,7 @@ void main() {
       expect(scaffold.backgroundColor, ExoPlayerColors.background);
       expect(ExoPlayerColors.surface, isNot(TvColors.surface));
       expect(ExoPlayerColors.card, isNot(TvColors.card));
+      expect(limesOnScreen(tester), {ExoPlayerColors.lime});
     });
   });
 }
