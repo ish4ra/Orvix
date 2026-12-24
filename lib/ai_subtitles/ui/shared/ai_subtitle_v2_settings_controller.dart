@@ -449,6 +449,9 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
           ProviderCredentialSyncResult.localOnly => 'Key saved on this device.',
           ProviderCredentialSyncResult.failed =>
             'Key saved on this device. Account sync will retry.',
+          ProviderCredentialSyncResult.notKept =>
+            'Key saved on this device. Your Orvix account did not keep it. '
+                '${AiCredentialSummary.pairOnTv}',
         };
         _testState = AiConnectionTestState.idle;
       });
@@ -481,8 +484,10 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
           _message = _hasKey || _hasOtherKey
               ? 'Key synced from your Orvix account.'
               : providerId == V2EnginePreferences.defaultProviderId
-                  ? 'No Gemini key in your Orvix account.'
-                  : 'No key for this provider in your Orvix account.';
+                  ? 'No Gemini key in your Orvix account. Save it on your '
+                      'phone, or use Pair via Phone QR.'
+                  : 'No key for this provider in your Orvix account. Save it '
+                      'on your phone, or use Pair via Phone QR.';
         } catch (_) {
           _message = 'Could not reach your Orvix account. Try again.';
         }
@@ -630,10 +635,16 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
       await _onProviderChanged();
       if (!result.hasKey) return;
       final sync = await _onKeySaved(result.keySlot);
-      if (sync == ProviderCredentialSyncResult.localOnly) return;
-      _message = sync == ProviderCredentialSyncResult.synced
-          ? 'Key received from your phone and synced to your Orvix account.'
-          : 'Key received from your phone. Account sync will retry.';
+      _message = switch (sync) {
+        // Nothing to add: this TV has the key, which is all it needs.
+        ProviderCredentialSyncResult.localOnly ||
+        ProviderCredentialSyncResult.notKept =>
+          _message,
+        ProviderCredentialSyncResult.synced =>
+          'Key received from your phone and synced to your Orvix account.',
+        ProviderCredentialSyncResult.failed =>
+          'Key received from your phone. Account sync will retry.',
+      };
       _changed();
     }());
   }

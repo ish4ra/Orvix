@@ -42,6 +42,9 @@ class LocalOrvixCloud {
   /// this repository, so a test can check what happens if it drops some.
   bool Function(String name) keeps = (_) => true;
 
+  /// Which credential names make a save fail as a whole, for the same reason.
+  bool Function(String name) refuses = (_) => false;
+
   /// The account's row in `orvix_user_state`, or null before the first sync.
   Map<String, dynamic>? userState;
 
@@ -140,6 +143,13 @@ class LocalOrvixCloud {
         return replyJson(response, credentials);
       case 'POST /rest/v1/rpc/save_orvix_credentials':
         final payload = request.json['p_payload'] as Map;
+        if (payload.keys.any((name) => refuses(name as String))) {
+          return replyJson(
+            response,
+            {'code': '22023', 'message': 'Unsupported credential'},
+            status: 400,
+          );
+        }
         credentials = {
           for (final entry in payload.entries)
             if (keeps(entry.key as String))
