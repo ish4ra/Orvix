@@ -44,7 +44,7 @@ abstract final class TvMetrics {
   /// Focus animations: quick enough to keep up with a held DPAD key.
   static const focusDuration = Duration(milliseconds: 130);
   static const navCollapsedWidth = 80.0;
-  static const navExpandedWidth = 224.0;
+  static const navExpandedWidth = 216.0;
 
   /// Content padding. Together with the navigation width this keeps every
   /// control inside the 5% overscan-safe area.
@@ -53,25 +53,34 @@ abstract final class TvMetrics {
   static const pageBottom = 32.0;
 
   /// Corners of cards, tiles and panels.
-  static const radius = 12.0;
+  static const radius = 10.0;
 
   /// Corners of buttons, tabs, fields and navigation entries.
-  static const controlRadius = 10.0;
+  static const controlRadius = 8.0;
 
   /// Corners of small labels such as badges.
-  static const badgeRadius = 5.0;
+  static const badgeRadius = 4.0;
 
   /// The focus ring around cards, tiles and fields.
-  static const focusBorder = 2.5;
+  static const focusBorder = 2.0;
 
   /// Height of the main buttons, and of everything else that is pressed:
   /// tabs, chips, icon buttons, dialog buttons, player tools.
-  static const buttonHeight = 56.0;
-  static const controlHeight = 52.0;
+  ///
+  /// Slim on purpose, in the proportions tvOS and Google TV use on this
+  /// canvas (33 to 40 points). A remote steps from control to control, so a
+  /// control has to stand out, not to be a big target: the lime fill does
+  /// that, and the page keeps its room for artwork and content.
+  static const buttonHeight = 40.0;
+  static const controlHeight = 36.0;
+
+  /// Icons next to a [TvText.button] and a [TvText.control] label.
+  static const buttonIcon = 20.0;
+  static const controlIcon = 18.0;
 
   /// Focus growth of buttons and tabs, and of wide tiles and rows.
-  static const focusScale = 1.05;
-  static const wideFocusScale = 1.012;
+  static const focusScale = 1.04;
+  static const wideFocusScale = 1.008;
 
   /// Extra space kept around a focused control when it is scrolled into view.
   static const revealMargin = 48.0;
@@ -86,14 +95,14 @@ abstract final class TvText {
     color: TvColors.text,
   );
   static const title = TextStyle(
-    fontSize: 27,
+    fontSize: 25,
     height: 1.15,
     fontWeight: FontWeight.w700,
     letterSpacing: -.5,
     color: TvColors.text,
   );
   static const section = TextStyle(
-    fontSize: 18.5,
+    fontSize: 17,
     height: 1.2,
     fontWeight: FontWeight.w700,
     letterSpacing: -.2,
@@ -107,19 +116,22 @@ abstract final class TvText {
   static const label = TextStyle(
     fontSize: 15,
     height: 1.2,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
   );
 
-  /// The label of a main button, and of the smaller controls.
+  /// The label of a main button, and of the smaller controls. Semibold: the
+  /// heavier weights fill in on a TV panel and look coarse at this size.
   static const button = TextStyle(
-    fontSize: 18,
+    fontSize: 15,
     height: 1.2,
-    fontWeight: FontWeight.w800,
+    fontWeight: FontWeight.w600,
+    letterSpacing: .1,
   );
   static const control = TextStyle(
-    fontSize: 17,
+    fontSize: 14,
     height: 1.2,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
+    letterSpacing: .1,
   );
 
   /// The smallest text on a TV.
@@ -160,6 +172,12 @@ abstract final class TvScrims {
     stops: [0, .4, .7, .87, 1],
   );
 }
+
+/// The soft shadow under a focused button. Always black, so it lifts the
+/// button off artwork and disappears on the black canvas; never a glow.
+const tvLift = <BoxShadow>[
+  BoxShadow(color: Color(0x80000000), blurRadius: 14, offset: Offset(0, 5)),
+];
 
 /// The lime ring drawn over a focused card. It is painted on top of the card,
 /// never added to its size, so nothing around it moves.
@@ -281,7 +299,7 @@ ThemeData orvixTvTheme() {
     borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
   );
   final panelShape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(TvMetrics.radius + 2),
+    borderRadius: BorderRadius.circular(TvMetrics.radius + 4),
   );
 
   // Material swaps in a component's text style whole instead of merging it, so
@@ -330,10 +348,12 @@ ThemeData orvixTvTheme() {
         minimumSize: const WidgetStatePropertyAll(
           Size(64, TvMetrics.controlHeight),
         ),
-        iconSize: const WidgetStatePropertyAll(24),
+        iconSize: const WidgetStatePropertyAll(TvMetrics.controlIcon),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         ),
+        // Material adds invisible height around a button for touch.
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         textStyle: WidgetStatePropertyAll(face.merge(TvText.control)),
       );
 
@@ -365,7 +385,7 @@ ThemeData orvixTvTheme() {
       barrierColor: const Color(0xCC000000),
       elevation: 0,
       shape: panelShape,
-      titleTextStyle: face.merge(TvText.section).copyWith(fontSize: 21),
+      titleTextStyle: face.merge(TvText.section).copyWith(fontSize: 19),
       contentTextStyle: face.merge(TvText.body),
     ),
     bottomSheetTheme: const BottomSheetThemeData(
@@ -376,6 +396,11 @@ ThemeData orvixTvTheme() {
       elevation: 0,
       modalElevation: 0,
       dragHandleColor: TvColors.borderStrong,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius:
+            BorderRadius.vertical(top: Radius.circular(TvMetrics.radius + 4)),
+      ),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: TvColors.cardRaised,
@@ -430,7 +455,9 @@ ThemeData orvixTvTheme() {
         minimumSize: const WidgetStatePropertyAll(
           Size.square(TvMetrics.controlHeight),
         ),
-        iconSize: const WidgetStatePropertyAll(26),
+        iconSize: const WidgetStatePropertyAll(TvMetrics.buttonIcon),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     ),
     chipTheme: ChipThemeData(
@@ -440,7 +467,7 @@ ThemeData orvixTvTheme() {
       surfaceTintColor: Colors.transparent,
       side: BorderSide.none,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
       ),
       labelStyle: face.merge(TvText.caption).copyWith(color: TvColors.text),
       secondaryLabelStyle:

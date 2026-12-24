@@ -434,7 +434,6 @@ class _PairingPanelState extends State<_PairingPanel> {
       decoration: BoxDecoration(
         color: TvColors.card,
         borderRadius: BorderRadius.circular(TvMetrics.radius),
-        border: Border.all(color: TvColors.borderStrong),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -445,7 +444,7 @@ class _PairingPanelState extends State<_PairingPanel> {
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
             ),
             child: QrImageView(
               key: const ValueKey('ai-v2-tv-pair-qr'),

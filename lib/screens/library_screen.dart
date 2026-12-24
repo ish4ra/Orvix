@@ -417,8 +417,8 @@ class TvCloudProviderTabs extends StatefulWidget {
   final CloudProvider provider;
   final ValueChanged<CloudProvider> onSelected;
 
-  static const tabWidth = 186.0;
-  static const gap = 12.0;
+  static const tabWidth = 156.0;
+  static const gap = 10.0;
 
   @override
   State<TvCloudProviderTabs> createState() => _TvCloudProviderTabsState();
@@ -469,8 +469,8 @@ class _TvCloudProviderTabsState extends State<TvCloudProviderTabs> {
       if (painter.width > widest) widest = painter.width;
       painter.dispose();
     }
-    // Padding, icon, gap, selected dot, border, plus a little slack.
-    return widest + 40 + 24 + 10 + 15 + 6 + 8;
+    // A little slack, so no label is ever cut.
+    return TvTab.widthFor(widest) + 12;
   }
 
   @override

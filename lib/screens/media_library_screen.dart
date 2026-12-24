@@ -99,8 +99,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
           const SizedBox(height: 18),
           TvTabGroup(
             child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final (filter, label, icon) in filters)
                 TvTab(
