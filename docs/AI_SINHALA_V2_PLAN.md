@@ -94,7 +94,8 @@ Present after Phase 1 (pure Dart):
 | `core/cancel_token.dart` | `CancelToken`, `CancelTokenSource`, `CancelledException`: cooperative cancellation |
 | `core/normalized_cue.dart` | `NormalizedCue`, `CueLine`, `CueFlags`, `normalizeForKey()`, timing-independent SHA-1 `textKey` |
 | `core/source_identity.dart` | `TimingTrust` (`exact`, `aligned`, `unverified`), `SourceIdentity`, SHA-256 `transcriptId` |
-| `core/subtitle_timeline.dart` | `SubtitleTimeline`: sorted cues with interval lookup, overlapping cues stacked in start order |
+| `core/coverage_set.dart` | `CoverageSet`: the parts of a title whose lines have been read |
+| `core/subtitle_timeline.dart` | `SubtitleTimeline`: sorted cues with interval lookup, overlapping cues stacked in start order; `knownUntil` says how far the lines after a position are known while a track is still being read |
 | `core/playback_clock.dart` | `PlaybackClock` interface and sealed `ClockEvent` types (seek, rate change, play state, track change, ended) |
 | `parse/text_decoder.dart` | BOM sniffing (UTF-8, UTF-16LE/BE); UTF-8 with a Windows-1252 fallback above 0.5 % U+FFFD |
 | `parse/srt_parser.dart` | tolerant SRT parser |
@@ -117,7 +118,7 @@ Added in Phase 2:
 | `translate/contract/json_protocol.dart` | `JsonProtocolParser` (strict JSON fallback), `ResponseProtocolSelector` (JSON after 2 malformed line replies) |
 | `translate/validation/error_taxonomy.dart` | `ErrorClass`, `ClassifiedError`, `TranslationFailure`, `ErrorClassifier` (HTTP status/body, `Retry-After`, Gemini `retryDelay`, refusals, network errors) |
 | `translate/validation/cue_validator.dart` | `CueValidator`: the ten per-item checks; good items commit even when others fail |
-| `translate/rate/rate_governor.dart` | `RateGovernor` (RPM/TPM buckets, AIMD concurrency, `Retry-After` pause, circuit breaker, halt on quota/auth/config), `CapacityEstimator` |
+| `translate/rate/rate_governor.dart` | `RateGovernor` (RPM/TPM buckets, AIMD concurrency, `Retry-After` pause, circuit breaker that waits 3 s and then longer, up to 30 s, halt on quota/auth/config), `CapacityEstimator` |
 | `translate/provider.dart` | `ProviderKind`, `ProviderDescriptor`, `TranslationRequest`, `ItemOk`/`ItemRejected`/`BatchFailed`, `ProbeResult`, `SubtitleTranslationProvider` |
 | `translate/provider_config.dart` | `ProviderConfig` (no secrets), `EndpointPolicy` (https, or http only for loopback, RFC 1918 and `*.local`) |
 | `translate/provider_registry.dart` | `ProviderRegistry`: presets (OpenRouter, Groq, DeepSeek, Together, Ollama, LM Studio, llama.cpp) and provider factory |
@@ -125,7 +126,8 @@ Added in Phase 2:
 | `translate/providers/gemini_direct_provider.dart` | BYOK Gemini: SSE streaming, JSON fallback, key in `x-goog-api-key` only |
 | `translate/providers/openai_compatible_provider.dart` | `/chat/completions` with SSE or JSON, optional bearer key |
 | `translate/providers/orvix_managed_provider.dart` | client side of the `v: 2` Edge Function contract (below) |
-| `translate/providers/key_fallback_provider.dart` | `KeyFallbackProvider`: Orvix Managed with the user's own Gemini key behind it. Moves over for the session on `auth`, `config`, `dailyQuota`, `quota_unavailable` or `ai_not_configured`, and when temporary errors go on for 20 s without a single line (`ManagedSession`); a shorter problem, or no network, stays with Orvix Managed |
+| `translate/providers/key_fallback_provider.dart` | `KeyFallbackProvider`: Orvix Managed with the user's own Gemini key behind it. Moves over for the session on `auth`, `config`, `dailyQuota`, `quota_unavailable` or `ai_not_configured`. On a temporary error the own key answers the same request at once, and Orvix Managed is asked again after 30 s, then less often, up to every 5 min (`ManagedSession`); refused lines stay with it |
+| `translate/providers/stall_guard.dart` | `StallGuard`: ends a request that has gone quiet (15 s before the first line, 12 s between two, 45 s for a reply in one piece), so its lines can be asked for again in time; a service that needs longer gets longer |
 | `translate/app_managed_auth.dart` | `AppManagedAuth`: the app's Orvix sign-in for Orvix Managed, shared by Settings and both players |
 | `translate/settings_provider_resolver.dart` | `SettingsProviderResolver`: the provider and key behind the user's settings, one lookup for playback, Settings and Test Connection |
 | `secrets/key_vault.dart` | `KeyVault`: `flutter_secure_storage` with read-back check, `0600` private-file fallback (D7), `KeyStorageBackend` |
@@ -136,11 +138,12 @@ Added in Phase 3:
 | --- | --- |
 | `schedule/session_state.dart` | `AiSubtitleSessionPhase` (`idle`, `acquiring`, `ready`, `catchingUp`, `degraded`, `stopped`), immutable `AiSubtitleSessionSnapshot`, `AiSubtitleMetrics` (local JSONL events T0–T5 plus `degraded`; every record redacted, and only numbers, booleans and identifier-like strings are written, so no key or cue text can be logged) |
 | `schedule/session_report.dart` | `AiSubtitleReport`: transcript, translator and last problem in fixed words and codes, for the ExoPlayer screen's Playback info and its copied report |
-| `schedule/translation_scheduler.dart` | `TranslationScheduler`: EDF over `d_i = (start_i - playhead) / speed`; batch size from `CapacityEstimator` so `estLatency(B) <= d_first - 2 s`, clamped to `[6, maxBatch]` (6–10 when `d_first < 4 s`); 10 min lookahead plus 30 s look-behind, whole title above 3x capacity; 250 ms seek debounce, then batches with no cue within 2 min of the playhead are cancelled and the rest adopted; `(sessionGen, timelineGen)` check on every emission; each validated item committed at once (memory, journal, glossary); missing or rejected items retried up to 3 attempts, the last in a batch of at most 2 in JSON; JSON for the session after 2 malformed line replies; refusals bisected to one cue, retried once with a faithful-fiction note, then left in English; D3 soft gate (3 s) and hard gate (30 s ahead and capacity >= 1.2x); `degraded` on `auth`, `dailyQuota`, `config` (halted), on `offline` and after 3 batches in a row without a usable line (both recover), cached cues stay on screen |
+| `schedule/translation_scheduler.dart` | `TranslationScheduler`: EDF over `d_i = (start_i - playhead) / speed`; batch size from `CapacityEstimator` so `estLatency(B) <= d_first - 2 s`, clamped to `[6, maxBatch]` (6–10 when `d_first < 4 s`); 10 min lookahead plus 30 s look-behind, the rest of the title once 10 min of it were watched (2 min with an own key); `updateTimeline` takes over a longer or better timed transcript in place, keeping translations, attempts and running requests; after a seek (250 ms debounce) running batches are only cancelled when the new place needs their slot; `(sessionGen, timelineGen)` check on every emission; each validated item committed at once (memory, journal, glossary); missing or rejected items retried up to 3 attempts, the last in a batch of at most 2 in JSON; JSON for the session after 2 malformed line replies; refusals bisected to one cue, retried once with a faithful-fiction note, then left in English; D3 soft gate (3 s) and hard gate (30 s ahead and capacity >= 1.2x); `degraded` on `auth`, `dailyQuota`, `config` (halted, asked again after 10 min), on `offline` and after 3 batches in a row without a usable line (both recover), cached cues stay on screen |
+| `schedule/session_notice.dart` | `SessionNotice`: the few words over the picture (see [A film without gaps](#a-film-without-gaps)), and `aiSubtitleHudText`, the same state in more detail for the subtitle menu |
 | `v2_engine_preferences.dart` | the kill switch and the V2 settings: `orvix_ai_sub_v2_provider_v1`, `_model_v1`, `_endpoint_v1`, `_tone_v1`, `_hard_gate_v1`, `_dual_sub_v1`, `_cache_budget_mb_v1` (separate from the legacy keys) |
-| `render/clocks/media_kit_clock.dart` | `MediaKitClock`: `PlaybackClock` over the MPV player's position, rate, playing and completed streams, interpolated between reports (capped at 1 s), seek detection above 1.5 s |
-| `render/sinhala_subtitle_layer.dart` | `SinhalaSubtitleLayer` (D4): ticker-driven, rebuilds only on change, `RepaintBoundary` + `IgnorePointer` + `ExcludeFocus`; `OrvixSubtitle` font, ZWJ conjuncts untouched, italics, top placement, stacked overlaps, user offset, dimmed English while catching up, dual subtitles, status chip with fixed copy per state and `ErrorClass`, which hides itself except while the line on screen, or else the next one, has no Sinhala |
-| `ai_subtitle_controller.dart` | `AiSubtitleController`: `attachClock`, `startSession`, `setTranscript` (the entry point for Phase 4 sources), `setUserOffset`, `stop`, `dispose` |
+| `render/clocks/media_kit_clock.dart` | `MediaKitClock`: `PlaybackClock` over the MPV player's position, rate, playing and completed streams, interpolated between reports (capped at 1 s), seek detection above 1.5 s; of a resumed film it says where that goes on until the player is there |
+| `render/sinhala_subtitle_layer.dart` | `SinhalaSubtitleLayer` (D4): ticker-driven, rebuilds only on change, `RepaintBoundary` + `IgnorePointer` + `ExcludeFocus`; `OrvixSubtitle` font, ZWJ conjuncts untouched, italics, top placement, stacked overlaps, user offset, dimmed English while catching up, dual subtitles, a chip with the session's notice |
+| `ai_subtitle_controller.dart` | `AiSubtitleController`: `attachClock`, `startSession`, `setTranscript` (the entry point for Phase 4 sources), `ownsSubtitles` (whether V2 or the player draws), `setUserOffset`, `stop`, `dispose` |
 | `render/mpv_ai_subtitle_v2.dart` | `MpvAiSubtitleV2`: what the MPV player screen creates when the kill switch and AI Sinhala are both on |
 
 Added in Phase 4 (`acquire/`):
@@ -155,9 +158,10 @@ Added in Phase 4 (`acquire/`):
 | `acquire/sources/exact_hash_source.dart` | OpenSubtitles movie hash (local engine `/opensubHash` or two Range reads) and the `opensubtitles-exact` function; only with `moviehash_match` |
 | `acquire/sources/torbox_sibling_source.dart` | English subtitle files next to the video in the same torrent or debrid folder |
 | `acquire/sources/addon_source.dart` | online transcripts (OpenSubtitles v3, SubDL fallback), `unverified` until aligned |
-| `acquire/sources/embedded_progressive_source.dart` | the embedded English text track, extracted in 30 s windows up to 90 s ahead of the playhead, restarted on a seek into an uncovered range; reports bitmap-only English tracks; not used on iOS |
-| `acquire/extraction/` | `SrtStreamParser`; `StreamServerBackend` (the progressive route below); `FfmpegKitTailBackend` (Android and macOS) |
-| `acquire/source_resolver.dart` | `SourceResolver`: cache first, then exact sources in parallel, online sources after a 600 ms grace (at once when no exact source applies, all came back empty, or the English track is a bitmap); a lower trust never replaces a higher one; anchors from embedded chunks align candidates; an embedded track that is still being read is handed on every 20 s, or after 3 s when the viewer is about to reach a line that waits; an aligned transcript that covers 80 % of the title stops embedded extraction and online sources |
+| `acquire/sources/embedded_progressive_source.dart` | the embedded English text track, extracted in windows of 30 s to 2 min, 90 s to 5 min ahead of the playhead, or the whole track where that is cheap; what is at the playhead first after a seek; tries again after a failure instead of ending; never a forced, signs or commentary track, or one with too few lines for the film; reports bitmap-only English tracks; not used on iOS |
+| `acquire/extraction/mkv_index_backend.dart`, `matroska.dart` | `MkvIndexBackend`: reads the text subtitles of an MKV with HTTP ranges through the file's own index, so without its video: 3.5 MB instead of 247 MB for a 40-minute episode, all of it within minutes. Not for torrents, other formats, or files whose index leaves the subtitles out |
+| `acquire/extraction/` | `SrtStreamParser`; `StreamServerBackend` (the progressive route below); `FfmpegKitTailBackend` (Android and macOS), which has to download the video again |
+| `acquire/source_resolver.dart` | `SourceResolver`: cache first, then exact sources in parallel, online sources after a 600 ms grace (at once when no exact source applies, all came back empty, or the English track is a bitmap); a lower trust never replaces a higher one; anchors from embedded chunks align candidates; what is read of an embedded track is handed on once a second; an aligned transcript that covers 80 % of the title stops embedded extraction and online sources, unless the whole track is on its way: its own lines then replace the online ones 20 s ahead of the playhead; a source that found nothing may try again later without anybody waiting for it |
 | `acquire/app_sources.dart` | the app's source list for a session (the exact-hash lookup only for signed-in users) |
 
 `AiSubtitleController.startSession(media: ...)` starts the race at once,
@@ -166,6 +170,38 @@ timeline goes to `setTranscript`; Sinhala already translated in the session is
 carried to the new timeline by English text, so a timing upgrade translates
 nothing twice. The snapshot reports `bitmapTrackDetected`,
 `acquisitionExhausted` and `needsManualSync` (an unverified transcript).
+
+### A film without gaps
+
+What keeps a subtitle on screen from the first line to the last, whatever the
+network and the translation service do. `test/ai_subtitles/whole_film_test.dart`
+plays two-hour films through slow and broken connections, rate limits, outages,
+a used up quota and jumps, and checks every line.
+
+1. **One subtitle is always there.** V2 draws a line in Sinhala, or in English
+   until its Sinhala arrives. Where it does not know the lines yet (at the
+   start, after a jump, when the video comes in too slowly to read ahead) it
+   lets go (`ownsSubtitles`), a second before it runs out, and the player shows
+   the film's own English track. The player selects that track for this, also
+   when the user prefers a language that the film does not have.
+2. **The lines are known early.** `MkvIndexBackend` reads a whole track in
+   minutes without the video. Where the video has to be read again, a failure
+   is retried for as long as the film runs.
+3. **They are translated early.** 10 minutes ahead at first, then the rest of
+   the title. A resumed film starts where it goes on. A growing transcript
+   changes nothing about requests that are under way.
+4. **Trouble with the service stays invisible.** A request that goes quiet is
+   given up after 15 s and asked for again. The own Gemini key, if there is
+   one, answers while Orvix Managed cannot, and for the rest of the session
+   once the day's quota is used up. Without one the film goes on in English.
+5. **Lines are not paid for twice.** A film costs about as many cues as it has
+   lines, and the server only counts what it delivered. The quota is spent in
+   the order the lines are spoken, so what it is enough for is one piece.
+6. **Nothing is said about all this over the picture**, except: "preparing"
+   for up to 8 seconds at the start, and a reason why there is no Sinhala,
+   once, for 8 seconds of watched film. A reason that may pass by itself is
+   only given after 30 seconds without Sinhala. How far ahead the translation
+   is stands in the subtitle menu and in Playback info.
 
 Stream-server route (`tools/patch_orvix_stream_server.py`, additive; no existing
 route changes): `GET /{infoHash}/{fileIdx}/embedded/{trackId}/progressive.srt`
@@ -230,7 +266,7 @@ steps.
 Until then, playback with Orvix Managed selected uses the Gemini key the user
 saved for AI Sinhala, if there is one (the V2 `provider.gemini` slot, else the
 legacy key). That key goes to Google only, never to Orvix. Without one, the
-English transcript stays on screen and the status chip says what to do.
+English transcript stays on screen and a notice says once what to do.
 
 ## Phases
 
@@ -297,8 +333,8 @@ from D8.
 - [ ] **Phase 6: Orvix Managed v2, key provisioning and settings** (D1, D2,
   D7; scope final). Restore point `c5938de`. The kill switch stays off:
   - Edge Function: additive `v: 2` path (signed-in users only, per-user
-    daily cue quota, Gemini SSE streamed as `id|si` lines, refund when
-    nothing was sent) with Deno tests for both paths. V1 code is moved
+    daily cue quota, Gemini SSE streamed as `id|si` lines, refund of what
+    was not sent) with Deno tests for both paths. V1 code is moved
     verbatim and answers old clients (v0.7.9, v0.7.10-beta.4) exactly as
     before. Not deployed; no migration applied.
   - Account credential sync: V2 provider keys and the choice of provider
