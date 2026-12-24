@@ -87,6 +87,10 @@ export function productionV2Deps(env: (name: string) => string | undefined, fetc
     quota,
     fetch: fetcher,
     now: () => new Date(),
+    background(work) {
+      const runtime = (globalThis as { EdgeRuntime?: { waitUntil?(work: Promise<void>): void } }).EdgeRuntime;
+      runtime?.waitUntil?.(work);
+    },
     log: (message) => console.error(message),
   };
 }

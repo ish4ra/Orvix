@@ -18,6 +18,9 @@
 //   `auth_required` otherwise.
 // - Each user has a daily cue quota (`ORVIX_AI_SI_V2_DAILY_CUE_LIMIT`, default
 //   1500 cues per UTC day): 429 `daily_quota` with `resetAt` when it is used up.
+//   Only cues that were delivered count.
+// - A model that says nothing for a while is given up on, so that the app can
+//   ask again while there is still time before the lines are spoken.
 // - The Gemini key goes only in the `x-goog-api-key` header.
 // - Nothing about a request's content, the user's token or the server key is
 //   ever logged: `log` receives fixed messages and numbers only.
@@ -40,6 +43,11 @@ export const DEFAULT_DAILY_CUE_LIMIT = 1500;
 export const MAX_ITEMS = 120;
 export const MAX_TOTAL_CHARS = 48000;
 export const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+
+/** How long the model may take to start its reply, and then for each piece of it. */
+export const MODEL_PATIENCE_MS = 20_000;
+/** The same for a reply that comes in one piece (`protocol: "json"`). */
+export const WHOLE_REPLY_PATIENCE_MS = 45_000;
 
 /** Relaxed so film dialogue (violence, insults, adult themes) is translated. */
 export const HARM_CATEGORIES = [
@@ -64,7 +72,7 @@ export interface QuotaStore {
    * stays within `limit`; `cues` 0 only reads. Throws when the store fails.
    */
   consume(userId: string, day: string, cues: number, limit: number): Promise<QuotaResult>;
-  /** Gives back cues charged for a request that produced nothing. Best effort. */
+  /** Gives back cues that were charged and not delivered. Best effort. */
   release(userId: string, day: string, cues: number): Promise<void>;
 }
 
@@ -78,6 +86,10 @@ export interface V2Deps {
   quota: QuotaStore;
   fetch: typeof fetch;
   now(): Date;
+  /** Keeps the function running for `work` after its reply is over. */
+  background?(work: Promise<void>): void;
+  /** Replaces both limits on the model's silence; for tests. */
+  modelPatienceMs?: number;
   /** Receives fixed messages and numbers only. */
   log(message: string): void;
 }
@@ -336,48 +348,68 @@ function absorb(decoded: unknown): { text: string; finishReason?: string; blockR
   return out;
 }
 
-/** Splits an SSE byte stream into the `data` of each event. */
-async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+/** The text of a reply as it comes in. Throws once `signal` fires, and lets go of the reply when left early. */
+async function* textOf(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onPiece: () => void,
+): AsyncGenerator<string> {
   const decoder = new TextDecoder();
-  let buffer = "";
-  let data: string[] = [];
   const reader = body.getReader();
+  const letGo = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", letGo);
   try {
     while (true) {
       const { value, done } = await reader.read();
-      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-      let newline: number;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        let line = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
-        if (line.endsWith("\r")) line = line.slice(0, -1);
-        if (line === "") {
-          if (data.length) yield data.join("\n");
-          data = [];
-        } else if (line.startsWith("data:")) {
-          data.push(line.slice(5).replace(/^ /, ""));
-        }
-      }
+      if (signal.aborted) throw new Error("gave_up");
       if (done) break;
+      onPiece();
+      yield decoder.decode(value, { stream: true });
     }
-    if (buffer.startsWith("data:")) data.push(buffer.slice(5).replace(/^ /, ""));
-    if (data.length) yield data.join("\n");
+    yield decoder.decode();
   } finally {
-    reader.releaseLock();
+    signal.removeEventListener("abort", letGo);
+    letGo();
   }
+}
+
+/** Splits SSE text into the `data` of each event. */
+async function* sseData(text: AsyncIterable<string>): AsyncGenerator<string> {
+  let buffer = "";
+  let data: string[] = [];
+  for await (const piece of text) {
+    buffer += piece;
+    let newline: number;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      let line = buffer.slice(0, newline);
+      buffer = buffer.slice(newline + 1);
+      if (line.endsWith("\r")) line = line.slice(0, -1);
+      if (line === "") {
+        if (data.length) yield data.join("\n");
+        data = [];
+      } else if (line.startsWith("data:")) {
+        data.push(line.slice(5).replace(/^ /, ""));
+      }
+    }
+  }
+  if (buffer.startsWith("data:")) data.push(buffer.slice(5).replace(/^ /, ""));
+  if (data.length) yield data.join("\n");
 }
 
 function sse(event: string | null, data: string): string {
   return `${event ? `event: ${event}\n` : ""}data: ${data}\n\n`;
 }
 
+/** Google says how long to wait in the body (`RetryInfo`), not in a header. */
+const RETRY_DELAY = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/;
+
 /** How a failed Gemini call is reported to the app. Never "auth": that would ask the user to sign in. */
-function upstreamFailure(status: number, retryAfter: string | null): {
+function upstreamFailure(status: number, text: string, retryAfter: string | null = null): {
   status: number;
   body: Record<string, unknown>;
 } {
   if (status === 429) {
-    const seconds = Number(retryAfter);
+    const seconds = Number(retryAfter) || Number(RETRY_DELAY.exec(text)?.[1]);
     return {
       status: 429,
       body: {
@@ -445,36 +477,71 @@ export async function handleV2(body: Record<string, unknown>, req: Request, deps
     return reply(429, { error: "daily_quota", resetAt: quota.resetAt || nextUtcMidnight(now), limit });
   }
 
-  const refund = async () => {
-    try {
-      await deps.quota.release(user!.id, day, cues);
-    } catch {
-      deps.log("translate-subtitle-si v2: quota refund failed");
-    }
+  const relay = new LineRelay(request.items.map((item) => item.id));
+  const abort = new AbortController();
+  const patience = deps.modelPatienceMs ??
+    (request.protocol === "json" ? WHOLE_REPLY_PATIENCE_MS : MODEL_PATIENCE_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const heard = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => abort.abort(), patience);
   };
 
-  let upstream: Response;
-  try {
-    upstream = await deps.fetch(geminiUrl(deps.model, request.protocol), {
+  /** Ends the request: gives back, once, the cues that were not delivered. */
+  let settled: Promise<void> | undefined;
+  const settle = () => {
+    clearTimeout(timer);
+    return settled ??= (async () => {
+      const undelivered = cues - relay.emitted;
+      if (undelivered === 0) return;
+      try {
+        await deps.quota.release(user!.id, day, undelivered);
+      } catch {
+        deps.log("translate-subtitle-si v2: quota refund failed");
+      }
+    })();
+  };
+
+  const key = deps.geminiApiKey;
+  const ask = () => {
+    heard();
+    return deps.fetch(geminiUrl(deps.model, request.protocol), {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-goog-api-key": deps.geminiApiKey,
+        "x-goog-api-key": key,
       },
       body: JSON.stringify(geminiBody(request)),
+      signal: abort.signal,
     });
-  } catch {
+  };
+  let upstream: Response | undefined;
+  // The model is often too busy for a moment only, so it is asked twice.
+  for (let attempt = 0; attempt < 2 && !abort.signal.aborted; attempt++) {
+    await upstream?.body?.cancel().catch(() => {});
+    try {
+      upstream = await ask();
+    } catch {
+      upstream = undefined;
+    }
+    if (upstream && upstream.status < 500) break;
+  }
+  if (!upstream) {
     deps.log("translate-subtitle-si v2: model request failed (network)");
-    await refund();
+    await settle();
     return reply(503, { error: "translation_unavailable", status: 503 });
   }
   if (!upstream.ok || !upstream.body) {
-    const failure = upstreamFailure(upstream.status, upstream.headers.get("retry-after"));
-    deps.log(`translate-subtitle-si v2: model returned ${upstream.status}`);
+    let text = "";
     try {
-      await upstream.body?.cancel();
-    } catch { /* nothing to free */ }
-    await refund();
+      for await (const piece of upstream.body ? textOf(upstream.body, abort.signal, heard) : []) {
+        text += piece;
+        if (text.length > 16 * 1024) break;
+      }
+    } catch { /* the status says enough */ }
+    const failure = upstreamFailure(upstream.status, text, upstream.headers.get("retry-after"));
+    deps.log(`translate-subtitle-si v2: model returned ${upstream.status}`);
+    await settle();
     const headers: Record<string, string> = {};
     if (typeof failure.body.retryAfterSeconds === "number") {
       headers["retry-after"] = String(failure.body.retryAfterSeconds);
@@ -482,26 +549,23 @@ export async function handleV2(body: Record<string, unknown>, req: Request, deps
     return reply(failure.status, failure.body, headers);
   }
 
-  const relay = new LineRelay(request.items.map((item) => item.id));
-  const source = upstream.body;
+  const source = textOf(upstream.body, abort.signal, heard);
   const encoder = new TextEncoder();
+  let calledOff = false;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const send = (text: string) => controller.enqueue(encoder.encode(text));
+      const send = (text: string) => {
+        if (!calledOff) controller.enqueue(encoder.encode(text));
+      };
       let finishReason: string | undefined;
       let failed = false;
       try {
         if (request.protocol === "json") {
           let text = "";
-          const decoder = new TextDecoder();
-          const reader = source.getReader();
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            text += decoder.decode(value, { stream: true });
+          for await (const piece of source) {
+            text += piece;
             if (text.length > 4 * 1024 * 1024) throw new Error("too_large");
           }
-          text += decoder.decode();
           const parsed = absorb(JSON.parse(text));
           finishReason = parsed.blockReason ?? parsed.finishReason;
           let items: unknown = [];
@@ -531,7 +595,7 @@ export async function handleV2(body: Record<string, unknown>, req: Request, deps
             const error = (decoded as Record<string, unknown>)?.error as Record<string, unknown> | undefined;
             if (error && typeof error === "object") {
               const code = typeof error.code === "number" ? error.code : 500;
-              const failure = upstreamFailure(code, null);
+              const failure = upstreamFailure(code, trimmed);
               deps.log(`translate-subtitle-si v2: model stream error ${code}`);
               send(sse("error", JSON.stringify(failure.body)));
               failed = true;
@@ -551,13 +615,20 @@ export async function handleV2(body: Record<string, unknown>, req: Request, deps
           send("data: [DONE]\n\n");
         }
       } catch {
-        deps.log("translate-subtitle-si v2: model stream failed");
+        if (!calledOff) deps.log("translate-subtitle-si v2: model stream failed");
         send(sse("error", JSON.stringify({ error: "translation_unavailable", status: 503 })));
-        failed = true;
       } finally {
-        if (relay.emitted === 0) await refund();
-        controller.close();
+        await settle();
+        if (!calledOff) controller.close();
       }
+    },
+    cancel() {
+      // Nobody reads the rest: the viewer jumped ahead or left the film.
+      calledOff = true;
+      abort.abort();
+      const refund = settle();
+      deps.background?.(refund);
+      return refund;
     },
   });
   return new Response(stream, {
