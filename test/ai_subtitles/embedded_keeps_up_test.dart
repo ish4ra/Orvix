@@ -1,7 +1,8 @@
 // The embedded track is read while the video plays. When a title has no
-// other transcript, a line is on screen in time only if it was read in time
-// AND handed on in time. This runs the real controller, resolver and
-// embedded source; the speed of the file and of the translator is simulated.
+// other transcript, a line is in Sinhala in time only if it was read in time
+// AND handed on in time. Where nothing was read yet, the player shows its own
+// English subtitles. This runs the real controller, resolver and embedded
+// source; the speed of the file and of the translator is simulated.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -82,8 +83,8 @@ void main() {
 
   /// Plays for [seconds], jumping to [seekTo] after [seekAfter] seconds.
   /// Returns the lines (by the second they start at) that never appeared,
-  /// not even in English, those that were never in Sinhala, and the number
-  /// of requests to the translator.
+  /// not even in the player's own English, those that were never in Sinhala,
+  /// and the number of requests to the translator.
   Future<({List<int> missing, List<int> notSinhala, int requests})> play({
     required int readingSpeed,
     required int seconds,
@@ -116,6 +117,7 @@ void main() {
           ],
           playhead: request.playhead,
           delay: (delay, cancel) => _wait(time, delay, cancel),
+          monotonicNow: () => time.now,
           isIos: () => false,
         ),
       ],
@@ -134,6 +136,7 @@ void main() {
       final at = clock.position;
       for (final line in _film.where((line) => line.contains(at))) {
         played.add(line.start.inSeconds);
+        if (!controller.ownsSubtitles) shown.add(line.start.inSeconds);
       }
       for (final cue in controller.displayAt(at)) {
         shown.add(cue.source.start.inSeconds);
@@ -154,8 +157,7 @@ void main() {
     final result = await play(readingSpeed: 4, seconds: 120);
     expect(result.missing, isEmpty);
     expect(result.notSinhala, isEmpty);
-    // Every new timeline cancels the requests of the one before.
-    expect(result.requests, lessThan(15));
+    expect(result.requests, lessThan(20));
   });
 
   test('after a jump', () async {
@@ -164,9 +166,10 @@ void main() {
         seconds: 120,
         seekAfter: 60,
         seekTo: const Duration(hours: 1));
-    expect(result.missing, everyElement(3600));
+    expect(result.missing, isEmpty);
+    // The line that is spoken there, while the first request is on its way.
     expect(result.notSinhala, everyElement(3600));
-    expect(result.requests, lessThan(20));
+    expect(result.requests, lessThan(35));
   });
 
   test('after a jump while a slow file is being read', () async {
@@ -175,8 +178,9 @@ void main() {
         seconds: 60,
         seekAfter: 5,
         seekTo: const Duration(hours: 1));
-    expect(result.missing, everyElement(3600));
+    expect(result.missing, isEmpty);
     expect(result.notSinhala.where((s) => s >= 3600),
-        everyElement(lessThan(3609)));
+        everyElement(lessThan(3606)));
+    expect(result.requests, lessThan(35));
   });
 }

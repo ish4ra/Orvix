@@ -67,9 +67,9 @@ final class FullTranscript extends TranscriptUpdate {
 
 /// More cues from a progressive (embedded) extraction, exactly timed.
 ///
-/// [coveredFrom]..[coveredTo] is the media time the extractor has read; cues
-/// inside it are complete. Chunks may arrive for several windows after a
-/// seek; they never overlap within one window.
+/// [coveredFrom]..[coveredTo] is the media time the extractor has read:
+/// every line that starts in it is known. Chunks may arrive for several
+/// windows after a seek; they never overlap within one window.
 final class CueChunk extends TranscriptUpdate {
   CueChunk(
     super.sourceId, {
@@ -78,6 +78,7 @@ final class CueChunk extends TranscriptUpdate {
     required this.coveredFrom,
     required this.coveredTo,
     this.isFinal = false,
+    this.wholeTrackIsComing = false,
   }) : cues = List<NormalizedCue>.unmodifiable(cues);
 
   final List<NormalizedCue> cues;
@@ -85,8 +86,11 @@ final class CueChunk extends TranscriptUpdate {
   final Duration coveredFrom;
   final Duration coveredTo;
 
-  /// The extractor reached the end of the track.
+  /// The whole track has been read, not just its end.
   final bool isFinal;
+
+  /// The rest of the track follows soon, however long the title is.
+  final bool wholeTrackIsComing;
 
   @override
   String toString() => 'CueChunk($sourceId, ${cues.length} cues, '
@@ -113,7 +117,8 @@ final class BitmapTrackDetected extends TranscriptUpdate {
   String toString() => 'BitmapTrackDetected($sourceId, $codec)';
 }
 
-/// The source gave up. [reason] is fixed text without URLs or keys.
+/// The source gave up, or cannot go on for now. [reason] is fixed text
+/// without URLs or keys.
 final class SourceFailed extends TranscriptUpdate {
   const SourceFailed(
     super.sourceId, {

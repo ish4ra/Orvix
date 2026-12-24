@@ -1,3 +1,4 @@
+import 'coverage_set.dart';
 import 'normalized_cue.dart';
 
 /// An immutable, time-sorted list of cues with fast lookup of what is on
@@ -7,8 +8,11 @@ import 'normalized_cue.dart';
 /// they were given in. Cues may overlap: every cue that covers a moment is
 /// returned, stacked in start order. A cue covers `[start, end)`.
 class SubtitleTimeline {
-  SubtitleTimeline(Iterable<NormalizedCue> cues)
-      : cues = List<NormalizedCue>.unmodifiable(_sorted(cues)) {
+  /// [read]: the parts of the title that [cues] come from, while the rest
+  /// has not been read yet. Null for the whole title.
+  SubtitleTimeline(Iterable<NormalizedCue> cues, {CoverageSet? read})
+      : cues = List<NormalizedCue>.unmodifiable(_sorted(cues)),
+        _read = read == null ? null : CoverageSet.of(read) {
     _maxEndUpTo = List<Duration>.filled(this.cues.length, Duration.zero);
     var maxEnd = Duration.zero;
     for (var i = 0; i < this.cues.length; i++) {
@@ -21,6 +25,7 @@ class SubtitleTimeline {
       SubtitleTimeline(const <NormalizedCue>[]);
 
   final List<NormalizedCue> cues;
+  final CoverageSet? _read;
 
   /// `_maxEndUpTo[i]` is the latest end among `cues[0..i]`. It never
   /// decreases, which lets a lookup stop walking back as soon as no earlier
@@ -30,6 +35,14 @@ class SubtitleTimeline {
   int get length => cues.length;
   bool get isEmpty => cues.isEmpty;
   bool get isNotEmpty => cues.isNotEmpty;
+
+  /// Whether these are the lines of the whole title.
+  bool get isComplete => _read == null;
+
+  /// Until when every line from [at] on is known: [at] itself where nothing
+  /// has been read, null when nothing is missing up to the end. Without a
+  /// cue the title is silent up to then, and unknown after it.
+  Duration? knownUntil(Duration at) => _read?.coveredUntil(at);
 
   /// The end of the last cue to finish, or zero when empty.
   Duration get endTime => cues.isEmpty ? Duration.zero : _maxEndUpTo.last;

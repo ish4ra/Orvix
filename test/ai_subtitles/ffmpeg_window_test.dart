@@ -34,8 +34,15 @@ class _RealFfmpeg implements FfmpegRunner {
   }
 
   @override
-  Future<bool> run(List<String> arguments) async =>
-      (await Process.run(_ffmpeg, arguments)).exitCode == 0;
+  Future<bool> run(List<String> arguments, CancelToken cancel) async {
+    final process = await Process.start(_ffmpeg, arguments);
+    final stopListening = cancel.onCancel((_) => process.kill());
+    process.stdout.drain<void>().ignore();
+    process.stderr.drain<void>().ignore();
+    final code = await process.exitCode;
+    stopListening();
+    return code == 0;
+  }
 }
 
 /// Serves [file] in ranges, as a debrid server does, and counts the bytes.
@@ -46,17 +53,31 @@ class _VideoHost {
       final range = RegExp(r'bytes=(\d+)-')
           .firstMatch(request.headers.value('range') ?? '');
       final from = int.parse(range?[1] ?? '0');
+      final ends = endsAfter;
+      if (ends != null && sent >= ends) {
+        request.response.statusCode = 403;
+        await request.response.close();
+        return;
+      }
       final response = request.response
         ..statusCode = range == null ? 200 : 206
         ..contentLength = size - from
         ..headers.set('accept-ranges', 'bytes')
         ..headers.set('content-range', 'bytes $from-${size - 1}/$size');
       try {
-        await response.addStream(file.openRead(from).map((bytes) {
-          sent += bytes.length;
-          return bytes;
-        }));
-        await response.close();
+        final socket = await response.detachSocket();
+        try {
+          await for (final bytes in file.openRead(from)) {
+            socket.add(bytes);
+            await socket.flush();
+            sent += bytes.length;
+            if (ends != null && sent >= ends) break;
+            // About 80 times as fast as the film plays.
+            await Future<void>.delayed(const Duration(milliseconds: 15));
+          }
+        } finally {
+          socket.destroy();
+        }
       } on Exception {
         // FFmpeg had enough and hung up.
       }
@@ -66,6 +87,10 @@ class _VideoHost {
   final HttpServer _server;
   final File file;
   int sent = 0;
+
+  /// The server hangs up after this many bytes, and the link to the film
+  /// has run out.
+  int? endsAfter;
 
   MediaContext get media => MediaContext(
         mediaUrl: 'http://127.0.0.1:${_server.port}/film.mkv',
@@ -123,10 +148,41 @@ void main() {
             .toList();
         expect(chunks.last.windowDone, isTrue);
         final cues = <NormalizedCue>[for (final c in chunks) ...c.cues];
-        expect(cues.length, inInclusiveRange(10, 11), reason: 'from $from');
-        expect(cues.last.start, lessThan(from + const Duration(seconds: 30)));
+        // On to the first line past the window, and what else FFmpeg read
+        // before it was stopped.
+        expect(cues.length, inInclusiveRange(11, 40), reason: 'from $from');
+        expect(chunks.last.coveredTo,
+            greaterThanOrEqualTo(from + const Duration(seconds: 30)));
         expect(host.sent, lessThan(size ~/ 3), reason: 'of $size bytes');
       }
     }, skip: skip);
   }
+
+  // FFmpeg 8 calls that a success, unless it is told not to.
+  test('a part of the film that never arrived does not count as silence',
+      () async {
+    final host = await film(startAt: 0);
+    final size = await host.file.length();
+    final backend = FfmpegKitTailBackend(
+      runner: _RealFfmpeg(),
+      tempDirectory: () async => temp,
+      platformSupported: () => true,
+    );
+    final probe = (await backend.probeTracks(host.media, CancelToken.none))!;
+    // Two of the ten minutes arrive.
+    host
+      ..sent = 0
+      ..endsAfter = size ~/ 5;
+    final chunks = await backend
+        .extractWindow(host.media, probe.tracks.single,
+            from: Duration.zero,
+            window: const Duration(minutes: 9),
+            probe: probe,
+            cancel: CancelToken.none)
+        .toList();
+    expect(chunks.any((chunk) => chunk.windowDone), isFalse);
+    for (final chunk in chunks) {
+      expect(chunk.coveredTo, lessThan(const Duration(minutes: 3)));
+    }
+  }, skip: skip);
 }

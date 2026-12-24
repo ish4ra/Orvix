@@ -109,6 +109,7 @@ class CacheSource implements TranscriptSource {
         continue;
       }
       if (entry == null || entry.cues.length < minCues) continue;
+      if (entry.sourceKind == 'embedded' && !entry.isWhole) continue;
       if (_language(entry.language) != _language(context.preferredTrackLang)) {
         continue;
       }

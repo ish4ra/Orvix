@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orvix/screens/settings_screen.dart';
 
+import 'local_internet.dart';
+
 export 'local_internet.dart';
 export 'local_orvix_cloud.dart';
 
@@ -35,6 +37,34 @@ Future<void> pumpFor(WidgetTester tester, {int rounds = 25}) async {
   for (var i = 0; i < rounds; i++) {
     await _round(tester);
   }
+}
+
+/// Lets [seconds] on the clock pass. The network, which knows only real
+/// time, gets to answer everything first.
+Future<void> watchFor(WidgetTester tester, {required int seconds}) async {
+  for (var i = 0; i < seconds; i++) {
+    while (LocalInternet.isBusy) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1)),
+      );
+      await tester.pump();
+    }
+    await _round(tester);
+    await tester.pump(const Duration(milliseconds: 980));
+  }
+}
+
+/// Lets time pass until the page shows [text], for at most [seconds].
+Future<void> watchUntilText(
+  WidgetTester tester,
+  String text, {
+  required int seconds,
+}) async {
+  final shown = find.textContaining(text);
+  for (var i = 0; i < seconds && shown.evaluate().isEmpty; i++) {
+    await watchFor(tester, seconds: 1);
+  }
+  expect(shown, findsOneWidget);
 }
 
 /// Shows [page] the way the app shell does, on a phone-wide or TV screen.

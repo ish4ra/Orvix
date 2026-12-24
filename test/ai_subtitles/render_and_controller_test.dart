@@ -462,7 +462,19 @@ void main() {
       h.controller.dispose();
     });
 
-    testWidgets('HUD chip: preparing, progress, ready, then auto-hides',
+    /// The film plays for [seconds]; [check] looks at every one of them.
+    Future<void> play(WidgetTester tester, _Harness h, int seconds,
+        [void Function()? check]) async {
+      for (var i = 0; i < seconds; i++) {
+        h.time.advance(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        check?.call();
+      }
+    }
+
+    final chip = find.byKey(const ValueKey<String>('ai-sub-hud'));
+
+    testWidgets('HUD chip: preparing until the first line, and never "ready"',
         (tester) async {
       final h = _Harness();
       h.controller.attachClock(h.clock);
@@ -472,47 +484,42 @@ void main() {
       expect(find.text('සිංහල • preparing'), findsOneWidget);
 
       await h.controller.setTranscript(
-        SubtitleTimeline(dialogueCues(40)),
+        SubtitleTimeline(dialogueCues(400)),
         source: _embedded,
       );
+      h.clock.play();
       h.provider.calls.first.item('1');
-      h.provider.calls.first.item('2');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.textContaining('% ready ahead'), findsOneWidget);
-
-      h.provider.calls.first.replyAll();
-      h.provider.calls[1].replyAll();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('සිංහල • ready'), findsOneWidget);
-
-      await tester.pump(const Duration(seconds: 6));
-      await tester.pump();
-      expect(find.byKey(const ValueKey<String>('ai-sub-hud')), findsNothing);
+      expect(chip, findsNothing);
+      // Lines keep coming, sometimes just in time, for ten minutes.
+      for (var i = 0; i < 40; i++) {
+        await play(tester, h, 15, () => expect(chip, findsNothing));
+        for (final call in h.provider.open) {
+          call.replyAll();
+        }
+      }
       h.controller.dispose();
     });
 
-    testWidgets('HUD chip: a problem hides only while Sinhala is still there',
+    testWidgets('HUD chip: why Sinhala stopped, once, when it runs out',
         (tester) async {
-      final chip = find.byKey(const ValueKey<String>('ai-sub-hud'));
       final h = _Harness();
       await h.start(dialogueCues(200));
+      h.clock.play();
       await tester.pumpWidget(_host(h.controller));
+      // Eight lines, up to 0:24.
       h.provider.calls.first.replyAll();
       h.provider.calls[1].fail(ErrorClass.dailyQuota);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
+      await play(tester, h, 20, () {
+        expect(chip, findsNothing, reason: 'the next lines are translated');
+      });
+      await play(tester, h, 6);
       expect(find.text('සිංහල paused • daily limit reached'), findsOneWidget);
-
-      await tester.pump(const Duration(seconds: 6));
-      await tester.pump();
-      expect(chip, findsNothing, reason: 'the next lines are translated');
-
-      h.clock.seek(const Duration(minutes: 5));
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pump(const Duration(seconds: 30));
-      expect(find.text('සිංහල paused • daily limit reached'), findsOneWidget);
+      await play(tester, h, 8);
+      expect(chip, findsNothing);
+      // Back to where it is in Sinhala, and on again.
+      h.clock.seek(Duration.zero);
+      await play(tester, h, 60, () => expect(chip, findsNothing));
       h.controller.dispose();
     });
 

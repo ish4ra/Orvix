@@ -259,6 +259,7 @@ void main() {
       // The key goes to Google only.
       final orvix = asked.where((host) => host == 'orvix.example').length;
       expect(orvix, inInclusiveRange(2, 6), reason: 'asked now and then');
+      expect(controller.notice, isNull, reason: 'nothing to tell');
       controller.dispose();
     });
   }

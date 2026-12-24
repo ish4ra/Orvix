@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orvix/ai_subtitles/ai_subtitle_controller.dart';
 import 'package:orvix/ai_subtitles/v2_engine_preferences.dart';
 import 'package:orvix/models/media_item.dart';
 import 'package:orvix/screens/android_exo_player_screen.dart';
@@ -20,6 +21,10 @@ void playbackTest(
   Future<void> Function(WidgetTester tester) body,
 ) =>
     testWidgets(description, (tester) async {
+      final start = tester.binding.clock.now();
+      AiSubtitleController.debugMonotonicNow =
+          () => tester.binding.clock.now().difference(start);
+      addTearDown(() => AiSubtitleController.debugMonotonicNow = null);
       await body(tester);
       await tester.pumpWidget(const SizedBox());
       await pumpFor(tester, rounds: 5);

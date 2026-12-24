@@ -71,11 +71,12 @@ void main() {
     };
     internet.offline.add(LocalOrvixCloud.host);
     await playback.open(tester);
-    await pumpUntilText(tester, 'offline', rounds: 1200);
+    await pumpUntilText(tester, 'This is what they say', rounds: 600);
+    await watchUntilText(tester, 'offline', seconds: 60);
     expect(translations, 0);
 
     internet.offline.clear();
-    await pumpUntilText(tester, sinhalaFor(1), rounds: 1200);
+    await watchUntilText(tester, sinhalaFor(1), seconds: 60);
   });
 
   playbackTest('asks to sign in when the account signed out everywhere',

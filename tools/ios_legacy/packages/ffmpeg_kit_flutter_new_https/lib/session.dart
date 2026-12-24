@@ -11,6 +11,8 @@ abstract class Session {
 
   final List<String> arguments;
 
+  int? getSessionId() => null;
+
   List<String> getArguments() => List.unmodifiable(arguments);
 
   Future<ReturnCode?> getReturnCode() async =>
@@ -24,6 +26,9 @@ abstract class Session {
 
 class FFmpegSession extends Session {
   FFmpegSession(super.arguments);
+
+  static Future<FFmpegSession> create(List<String> argumentsArray) async =>
+      FFmpegSession(argumentsArray);
 }
 
 class FFprobeSession extends Session {

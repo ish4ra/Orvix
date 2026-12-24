@@ -125,3 +125,20 @@ class CancelTokenSource {
     unlink?.call();
   }
 }
+
+/// Waits for a while or until the token is cancelled, whichever is first.
+typedef CancellableDelay = Future<void> Function(
+  Duration delay,
+  CancelToken cancel,
+);
+
+/// The [CancellableDelay] outside of tests.
+Future<void> cancellableDelay(Duration delay, CancelToken cancel) {
+  final done = Completer<void>();
+  final timer = Timer(delay, done.complete);
+  final unlink = cancel.onCancel((_) {
+    timer.cancel();
+    if (!done.isCompleted) done.complete();
+  });
+  return done.future.whenComplete(unlink);
+}
