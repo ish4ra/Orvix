@@ -11,6 +11,9 @@ import '../tv/tv_theme.dart';
 import '../tv/tv_widgets.dart';
 import '../utils/tv_keys.dart';
 
+/// The margin beside a page without the menu, as on the details page.
+const _tvPickerHorizontal = TvMetrics.pageHorizontal + 8;
+
 /// Android TV source picker.
 ///
 /// Remote-first Android TV source picker.
@@ -316,8 +319,8 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
         builder: (context, setDialogState) => AlertDialog(
           title: const Text('Source priority'),
           content: SizedBox(
-            width: 620,
-            height: 420,
+            width: 560,
+            height: 360,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -328,14 +331,14 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
                 Expanded(
                   child: ListView.separated(
                     itemCount: working.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    separatorBuilder: (_, __) => const SizedBox(height: 6),
                     itemBuilder: (context, index) {
                       final criterion = working[index];
                       return Container(
                         key: ValueKey(criterion.name),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 9,
+                          horizontal: 8,
+                          vertical: 6,
                         ),
                         decoration: BoxDecoration(
                           color: TvColors.cardRaised,
@@ -344,10 +347,11 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
                         ),
                         child: Row(
                           children: [
-                            TvGlyphTile(
-                              size: 40,
+                            SizedBox(
+                              width: 36,
                               child: Text(
                                 '${index + 1}',
+                                textAlign: TextAlign.center,
                                 style: TvText.label
                                     .copyWith(color: TvColors.primary),
                               ),
@@ -533,19 +537,19 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
           const Positioned.fill(child: _TvSourceScrim()),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(36, 22, 36, 0),
+              padding: const EdgeInsets.fromLTRB(
+                  _tvPickerHorizontal, 24, _tvPickerHorizontal, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       _TvHeaderButton(
                         tooltip: 'Back',
                         icon: Icons.arrow_back_rounded,
                         onPressed: () => Navigator.of(context).maybePop(),
                       ),
-                      const SizedBox(width: 18),
+                      const SizedBox(width: 16),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -554,38 +558,42 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
                             const Text(
                               'Choose source',
                               style: TextStyle(
-                                color: TvColors.primary,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: .4,
+                                color: TvColors.textMuted,
+                                fontSize: 13,
+                                height: 1.2,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: .3,
                               ),
                             ),
-                            const SizedBox(height: 3),
-                            Text(
-                              title,
+                            const SizedBox(height: 2),
+                            // One line: when it is too long the details go
+                            // first, then the end of the title.
+                            Text.rich(
+                              TextSpan(
+                                text: title,
+                                children: [
+                                  if (subtitle.isNotEmpty)
+                                    TextSpan(
+                                      text: '    $subtitle',
+                                      style: const TextStyle(
+                                        color: TvColors.textMuted,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w500,
+                                        letterSpacing: 0,
+                                      ),
+                                    ),
+                                ],
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: TvColors.text,
-                                fontSize: 25,
-                                height: 1.15,
+                                fontSize: 22,
+                                height: 1.2,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: -.5,
+                                letterSpacing: -.3,
                               ),
                             ),
-                            if (subtitle.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: TvColors.textMuted,
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
@@ -595,7 +603,7 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
                           shown: visibleCount,
                           total: _results.length,
                         ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 14),
                       _TvHeaderButton(
                         tooltip: 'Refresh',
                         icon: Icons.refresh_rounded,
@@ -604,9 +612,9 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
                   _sourceControls(),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Expanded(child: _body()),
                 ],
               ),
@@ -631,107 +639,100 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // How the list is ordered, and what it shows.
-        SizedBox(
+        // How the list is ordered and what it shows, then the actions at the
+        // right edge.
+        _TvControlRow(
+          key: const ValueKey('tv-sources-controls'),
           height: rowHeight(TvMetrics.controlHeight),
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            children: [
-              _TvModeGroup(
-                children: [
-                  _TvFilterChip(
-                    selected: _sort == _TvSourceSort.free,
-                    segment: true,
-                    label: 'Free P2P',
-                    icon: Icons.bolt_rounded,
-                    onPressed: () =>
-                        setState(() => _sort = _TvSourceSort.free),
-                  ),
-                  _TvFilterChip(
-                    selected: _sort == _TvSourceSort.smooth,
-                    segment: true,
-                    label: 'Smooth',
-                    icon: Icons.speed_rounded,
-                    onPressed: () =>
-                        setState(() => _sort = _TvSourceSort.smooth),
-                  ),
-                  _TvFilterChip(
-                    selected: _sort == _TvSourceSort.best,
-                    segment: true,
-                    label: 'Default',
-                    icon: Icons.tune_rounded,
-                    onPressed: () =>
-                        setState(() => _sort = _TvSourceSort.best),
-                  ),
-                ],
-              ),
-              const _TvControlDivider(),
-              _TvFilterChip(
-                selected: _compatibilityOnly,
-                toggle: true,
-                label: 'Compatible only',
-                icon: Icons.tv_rounded,
-                onPressed: () => setState(
-                  () => _compatibilityOnly = !_compatibilityOnly,
-                ),
-              ),
-              const SizedBox(width: 6),
-              _TvFilterChip(
-                selected: false,
-                label: 'Order',
-                icon: Icons.swap_vert_rounded,
-                onPressed: () => unawaited(_showPriorityEditor()),
-              ),
-              const SizedBox(width: 6),
-              _TvFilterChip(
-                selected: false,
-                label: 'What are these?',
-                icon: Icons.help_rounded,
-                onPressed: () => unawaited(_showSourceModeHelp()),
-              ),
-              if (free) ...[
-                const SizedBox(width: 6),
+          leading: [
+            _TvModeGroup(
+              children: [
                 _TvFilterChip(
-                  selected: false,
-                  busy: _liveProbe.isRunning,
-                  label: 'Re-check live',
-                  icon: Icons.radar_rounded,
-                  onPressed: _recheckLive,
+                  selected: _sort == _TvSourceSort.free,
+                  segment: true,
+                  label: 'Free P2P',
+                  icon: Icons.bolt_rounded,
+                  onPressed: () => setState(() => _sort = _TvSourceSort.free),
                 ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        // Which provider's results are listed.
-        SizedBox(
-          height: rowHeight(TvMetrics.controlHeight),
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            children: [
-              _TvProviderTab(
-                selected: _providerFilter == null,
-                label: 'All',
-                count: _loading ? null : countFor(null),
-                onPressed: () => setState(() => _providerFilter = null),
-              ),
-              for (final provider in _providers) ...[
-                const SizedBox(width: 4),
-                _TvProviderTab(
-                  selected: _providerFilter == provider,
-                  label: provider,
-                  count: countFor(provider),
+                _TvFilterChip(
+                  selected: _sort == _TvSourceSort.smooth,
+                  segment: true,
+                  label: 'Smooth',
+                  icon: Icons.speed_rounded,
                   onPressed: () =>
-                      setState(() => _providerFilter = provider),
+                      setState(() => _sort = _TvSourceSort.smooth),
+                ),
+                _TvFilterChip(
+                  selected: _sort == _TvSourceSort.best,
+                  segment: true,
+                  label: 'Default',
+                  icon: Icons.tune_rounded,
+                  onPressed: () => setState(() => _sort = _TvSourceSort.best),
                 ),
               ],
+            ),
+            const SizedBox(width: 12),
+            _TvFilterChip(
+              selected: _compatibilityOnly,
+              toggle: true,
+              label: 'Compatible only',
+              icon: Icons.tv_rounded,
+              onPressed: () => setState(
+                () => _compatibilityOnly = !_compatibilityOnly,
+              ),
+            ),
+            const SizedBox(width: 8),
+            _TvFilterChip(
+              selected: false,
+              label: 'Order',
+              icon: Icons.swap_vert_rounded,
+              onPressed: () => unawaited(_showPriorityEditor()),
+            ),
+          ],
+          trailing: [
+            if (free) ...[
+              _TvFilterChip(
+                selected: false,
+                busy: _liveProbe.isRunning,
+                label: 'Re-check live',
+                icon: Icons.radar_rounded,
+                onPressed: _recheckLive,
+              ),
+              const SizedBox(width: 8),
             ],
-          ),
+            _TvFilterChip(
+              selected: false,
+              iconOnly: true,
+              label: 'What are these?',
+              icon: Icons.question_mark_rounded,
+              onPressed: () => unawaited(_showSourceModeHelp()),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        // Which provider's results are listed.
+        _TvControlRow(
+          height: rowHeight(_TvProviderTab.height),
+          leading: [
+            _TvProviderTab(
+              selected: _providerFilter == null,
+              label: 'All',
+              count: _loading ? null : countFor(null),
+              onPressed: () => setState(() => _providerFilter = null),
+            ),
+            for (final provider in _providers) ...[
+              const SizedBox(width: 2),
+              _TvProviderTab(
+                selected: _providerFilter == provider,
+                label: provider,
+                count: countFor(provider),
+                onPressed: () => setState(() => _providerFilter = provider),
+              ),
+            ],
+          ],
         ),
         if (free && liveSummary != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Row(
             children: [
               Icon(
@@ -874,7 +875,7 @@ class _TvSourceBrowserScreenState extends State<TvSourceBrowserScreen> {
           return Padding(
             key: ValueKey(rowKey(source)),
             padding: EdgeInsets.only(
-              bottom: index == visible.length - 1 ? 0 : 8,
+              bottom: index == visible.length - 1 ? 0 : 6,
             ),
             child: _TvSourceRow(
               source: source,
@@ -973,7 +974,7 @@ class _TvSourceCount extends StatelessWidget {
             text: filtered ? '$shown' : '$total',
             style: const TextStyle(
               color: TvColors.text,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
             ),
           ),
           TextSpan(text: filtered ? ' of $total sources' : ' sources'),
@@ -1111,20 +1112,24 @@ class _TvSourceRowState extends State<_TvSourceRow> {
     final focused = _focused;
     final reported = widget.freeP2p ? ' reported' : '';
     final assessment = widget.assessment;
-    final facts = <(IconData, String)>[
-      (Icons.extension_rounded, source.provider),
-      if (source.sizeLabel != null) (Icons.sd_storage_rounded, source.sizeLabel!),
+    // What decides between two sources is brighter; an icon marks only what
+    // is out of the ordinary.
+    final facts = <Widget>[
+      _TvSourceFact(source.provider, focused: focused),
+      if (source.sizeLabel != null)
+        _TvSourceFact(source.sizeLabel!, strong: true, focused: focused),
       if (source.seeders != null)
-        (Icons.arrow_upward_rounded, '${source.seeders} seeders$reported'),
+        _TvSourceFact('${source.seeders} seeders$reported',
+            strong: true, focused: focused),
       if (source.peers != null)
-        (Icons.people_alt_rounded, '${source.peers} peers$reported'),
-      if (source.cached) (Icons.bolt_rounded, 'Cached'),
-      (source.isMagnet ? Icons.hub_rounded : Icons.link_rounded,
-          source.isMagnet ? 'P2P' : 'Direct'),
-      if (source.preferredGroup) (Icons.star_rounded, 'Preferred group'),
+        _TvSourceFact('${source.peers} peers$reported', focused: focused),
+      _TvSourceFact(source.isMagnet ? 'P2P' : 'Direct', focused: focused),
+      if (source.cached)
+        _TvSourceFact('Cached', icon: Icons.bolt_rounded, focused: focused),
+      if (source.preferredGroup)
+        _TvSourceFact('Preferred group',
+            icon: Icons.star_rounded, focused: focused),
     ];
-    final recommended = assessment?.recommended ?? false;
-    final warning = assessment?.warning ?? false;
 
     return Focus(
       autofocus: widget.autofocus,
@@ -1161,82 +1166,45 @@ class _TvSourceRowState extends State<_TvSourceRow> {
               onTap: widget.busy ? null : widget.onPressed,
               onLongPress: widget.busy ? null : widget.onPinRequest,
               borderRadius: BorderRadius.circular(TvMetrics.radius),
-              child: IntrinsicHeight(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 9, 14, 9),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Recommended (live or reliable) sources carry a lime edge.
-                    AnimatedContainer(
-                      duration: TvMetrics.focusDuration,
-                      width: 4,
-                      margin: const EdgeInsets.symmetric(vertical: 12),
-                      decoration: BoxDecoration(
-                        color: recommended
-                            ? TvColors.primary
-                            : warning
-                                ? const Color(0xFF9B5A5A)
-                                : Colors.transparent,
-                        borderRadius: const BorderRadius.horizontal(
-                          right: Radius.circular(4),
-                        ),
+                    _TvQualityLabel(source: source, focused: focused),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tvSourceReleaseName(source.title),
+                            // The full name when focused, one tidy line
+                            // otherwise.
+                            maxLines: focused ? 2 : 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: focused
+                                  ? TvColors.text
+                                  : const Color(0xFFDADADA),
+                              fontSize: 15,
+                              height: 1.3,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(spacing: 14, runSpacing: 3, children: facts),
+                          if (assessment != null) ...[
+                            const SizedBox(height: 4),
+                            _TvAssessmentLine(assessment: assessment),
+                          ],
+                        ],
                       ),
                     ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 12, 16, 12),
-                        child: Row(
-                          children: [
-                            _TvQualityTile(source: source, focused: focused),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(
-                                    tvSourceReleaseName(source.title),
-                                    // The full name when focused, one tidy
-                                    // line otherwise.
-                                    maxLines: focused ? 2 : 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: focused
-                                          ? TvColors.text
-                                          : const Color(0xFFDADADA),
-                                      fontSize: 15,
-                                      height: 1.3,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 7),
-                                  Wrap(
-                                    spacing: 14,
-                                    runSpacing: 4,
-                                    children: [
-                                      for (final (icon, label) in facts)
-                                        _TvSourceFact(
-                                          icon: icon,
-                                          label: label,
-                                          focused: focused,
-                                        ),
-                                    ],
-                                  ),
-                                  if (assessment != null) ...[
-                                    const SizedBox(height: 8),
-                                    _TvAssessmentLine(assessment: assessment),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            _TvPlayAffordance(
-                              focused: focused,
-                              busy: widget.busy,
-                              pinned: widget.pinned,
-                            ),
-                          ],
-                        ),
-                      ),
+                    const SizedBox(width: 16),
+                    _TvPlayAffordance(
+                      focused: focused,
+                      busy: widget.busy,
+                      pinned: widget.pinned,
                     ),
                   ],
                 ),
@@ -1249,10 +1217,10 @@ class _TvSourceRowState extends State<_TvSourceRow> {
   }
 }
 
-/// Resolution, large, with the release type under it: 4K in lime, 1080p in
-/// white, everything else quieter.
-class _TvQualityTile extends StatelessWidget {
-  const _TvQualityTile({required this.source, required this.focused});
+/// Resolution with the release type under it, as a column of plain text:
+/// 4K and 1080p in white, everything else quieter.
+class _TvQualityLabel extends StatelessWidget {
+  const _TvQualityLabel({required this.source, required this.focused});
 
   final SourceResult source;
   final bool focused;
@@ -1260,19 +1228,14 @@ class _TvQualityTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = tvSourceQualityLabel(source);
-    final top = label == '4K';
-    final hd = top || label == '1080p';
+    final hd = label == '4K' || label == '1080p';
     final kind = source.quality != null ? source.releaseQuality : null;
-    return Container(
-      width: 84,
-      constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      decoration: BoxDecoration(
-        color: focused ? const Color(0xFF2E2E2E) : TvColors.cardRaised,
-        borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
-      ),
+    return SizedBox(
+      // Holds "1080p" and "WEB-DL", also with the TV's larger text.
+      width: MediaQuery.textScalerOf(context).scale(56).clamp(56.0, 84.0),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
@@ -1280,13 +1243,9 @@ class _TvQualityTile extends StatelessWidget {
             overflow: TextOverflow.fade,
             softWrap: false,
             style: TextStyle(
-              color: top
-                  ? TvColors.primary
-                  : hd
-                      ? TvColors.text
-                      : TvColors.textMuted,
-              fontSize: 19,
-              height: 1.1,
+              color: hd ? TvColors.text : TvColors.textMuted,
+              fontSize: 18,
+              height: 1.15,
               fontWeight: FontWeight.w700,
               letterSpacing: -.2,
             ),
@@ -1298,11 +1257,11 @@ class _TvQualityTile extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.fade,
               softWrap: false,
-              style: const TextStyle(
-                color: TvColors.textMuted,
+              style: TextStyle(
+                color: focused ? TvColors.textMuted : TvColors.textDim,
                 fontSize: 13,
                 height: 1.2,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],
@@ -1313,37 +1272,41 @@ class _TvQualityTile extends StatelessWidget {
 }
 
 class _TvSourceFact extends StatelessWidget {
-  const _TvSourceFact({
-    required this.icon,
-    required this.label,
+  const _TvSourceFact(
+    this.label, {
+    this.icon,
+    this.strong = false,
     required this.focused,
   });
 
-  final IconData icon;
   final String label;
+  final IconData? icon;
+  final bool strong;
   final bool focused;
 
   @override
   Widget build(BuildContext context) {
+    final text = Text(
+      label,
+      style: TvText.caption.copyWith(
+        height: 1.25,
+        color: strong || focused ? const Color(0xFFD6D6D6) : TvColors.textDim,
+      ),
+    );
+    if (icon == null) return text;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon,
-            size: 16, color: focused ? TvColors.textMuted : TvColors.textDim),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: TvText.caption.copyWith(
-            color: focused ? const Color(0xFFD6D6D6) : TvColors.textMuted,
-          ),
-        ),
+        Icon(icon, size: 14, color: TvColors.primary),
+        const SizedBox(width: 4),
+        text,
       ],
     );
   }
 }
 
-/// The Free P2P status: a small label (RECOMMENDED, LIVE, STALLED…) and the
-/// reason in one line.
+/// The Free P2P status (RECOMMENDED, LIVE, STALLED…) behind a small light,
+/// and the reason in the same line.
 class _TvAssessmentLine extends StatelessWidget {
   const _TvAssessmentLine({required this.assessment});
 
@@ -1358,14 +1321,29 @@ class _TvAssessmentLine extends StatelessWidget {
             : TvColors.textMuted;
     return Row(
       children: [
-        TvBadge(assessment.label, color: color),
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 7),
+        Text(
+          assessment.label,
+          maxLines: 1,
+          style: TvText.caption.copyWith(
+            color: const Color(0xFFD6D6D6),
+            height: 1.25,
+            fontWeight: FontWeight.w600,
+            letterSpacing: .4,
+          ),
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: Text(
             assessment.detail,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TvText.caption,
+            style: TvText.caption.copyWith(height: 1.25),
           ),
         ),
       ],
@@ -1373,7 +1351,9 @@ class _TvAssessmentLine extends StatelessWidget {
   }
 }
 
-/// Play on OK; the hint under it tells that holding OK pins the source.
+/// Play on OK. The focused row also tells that holding OK pins the source; a
+/// pinned one always says so. The space is the same in every state, so
+/// nothing moves with the focus.
 class _TvPlayAffordance extends StatelessWidget {
   const _TvPlayAffordance({
     required this.focused,
@@ -1387,65 +1367,63 @@ class _TvPlayAffordance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (busy) {
-      return const SizedBox(
-        width: TvMetrics.controlHeight,
-        height: TvMetrics.controlHeight,
-        child: Padding(
-          padding: EdgeInsets.all(10),
-          child: CircularProgressIndicator(
-            strokeWidth: 3,
-            color: TvColors.primary,
-          ),
-        ),
-      );
-    }
-    final hintColor = pinned
-        ? TvColors.primary
-        : focused
-            ? TvColors.textMuted
-            : TvColors.textDim;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 76),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AnimatedContainer(
-            duration: TvMetrics.focusDuration,
-            width: TvMetrics.controlHeight,
-            height: TvMetrics.controlHeight,
-            decoration: BoxDecoration(
-              color: focused ? TvColors.primary : TvColors.cardRaised,
-              borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
-            ),
-            child: Icon(
-              Icons.play_arrow_rounded,
-              size: 34,
-              color: focused ? TvColors.onPrimary : TvColors.textMuted,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                size: 14,
-                color: hintColor,
-              ),
-              const SizedBox(width: 3),
-              Text(
-                pinned ? 'Pinned' : 'Hold OK',
-                style: TextStyle(
-                  color: hintColor,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+    final hint = pinned
+        ? 'Pinned'
+        : focused && !busy
+            ? 'Hold OK'
+            : null;
+    final hintColor = pinned ? TvColors.primary : TvColors.textMuted;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 70),
+          child: hint == null
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Icon(
+                      pinned
+                          ? Icons.push_pin_rounded
+                          : Icons.push_pin_outlined,
+                      size: 14,
+                      color: hintColor,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      hint,
+                      style: TvText.caption.copyWith(color: hintColor),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+        ),
+        const SizedBox(width: 12),
+        AnimatedContainer(
+          duration: TvMetrics.focusDuration,
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: focused && !busy ? TvColors.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
           ),
-        ],
-      ),
+          child: busy
+              ? const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: TvColors.primary,
+                  ),
+                )
+              : TvIcon(
+                  Icons.play_arrow_rounded,
+                  size: 18,
+                  color: focused ? TvColors.onPrimary : TvColors.textDim,
+                ),
+        ),
+      ],
     );
   }
 }
@@ -1475,15 +1453,51 @@ class _TvModeGroup extends StatelessWidget {
   }
 }
 
-class _TvControlDivider extends StatelessWidget {
-  const _TvControlDivider();
+/// One line of controls: [leading] from the left, [trailing] at the right
+/// edge. When large text makes them wider than the screen, the line scrolls
+/// with the focus instead of cutting a control off.
+class _TvControlRow extends StatelessWidget {
+  const _TvControlRow({
+    super.key,
+    required this.height,
+    required this.leading,
+    this.trailing = const [],
+  });
+
+  final double height;
+  final List<Widget> leading;
+  final List<Widget> trailing;
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      child: VerticalDivider(
-          width: 1, thickness: 1, color: TvColors.borderStrong),
+    return SizedBox(
+      height: height,
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: constraints.maxWidth),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: leading,
+                ),
+                if (trailing.isNotEmpty)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [const SizedBox(width: 12), ...trailing],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1501,6 +1515,7 @@ class _TvFilterChip extends StatefulWidget {
     this.segment = false,
     this.toggle = false,
     this.busy = false,
+    this.iconOnly = false,
   });
 
   final bool selected;
@@ -1516,6 +1531,9 @@ class _TvFilterChip extends StatefulWidget {
 
   /// A running action (Re-check live): the icon turns into a spinner.
   final bool busy;
+
+  /// Shows [label] over the icon only while it has the focus.
+  final bool iconOnly;
 
   @override
   State<_TvFilterChip> createState() => _TvFilterChipState();
@@ -1541,60 +1559,79 @@ class _TvFilterChipState extends State<_TvFilterChip> {
       foreground = widget.segment ? TvColors.textMuted : TvColors.text;
     }
     final icon = selected && widget.toggle ? Icons.check_rounded : widget.icon;
+    final glyph = widget.busy
+        ? SizedBox.square(
+            dimension: TvMetrics.controlIcon,
+            child: Padding(
+              padding: const EdgeInsets.all(1),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: foreground,
+              ),
+            ),
+          )
+        : Icon(icon, size: TvMetrics.controlIcon, color: foreground);
+    final control = AnimatedContainer(
+      duration: TvMetrics.focusDuration,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
+        boxShadow: focused ? tvLift : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          focusColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          splashColor: Colors.transparent,
+          onFocusChange: (value) {
+            setState(() => _focused = value);
+            if (value) tvReveal(context, margin: 24);
+          },
+          onTap: widget.onPressed,
+          borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
+          child: widget.iconOnly
+              ? SizedBox(width: TvMetrics.controlHeight, child: glyph)
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(11, 0, 14, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      glyph,
+                      const SizedBox(width: 7),
+                      Text(
+                        widget.label,
+                        style: TvText.control.copyWith(color: foreground),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
     return Semantics(
       button: true,
       selected: selected,
       label: widget.label,
       excludeSemantics: true,
-      child: AnimatedContainer(
-        duration: TvMetrics.focusDuration,
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            focusColor: Colors.transparent,
-            hoverColor: Colors.transparent,
-            splashColor: Colors.transparent,
-            onFocusChange: (value) {
-              setState(() => _focused = value);
-              if (value) tvReveal(context, margin: 24);
-            },
-            onTap: widget.onPressed,
-            borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.busy)
-                    SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.4,
-                        color: foreground,
-                      ),
-                    )
-                  else
-                    Icon(icon, size: 24, color: foreground),
-                  const SizedBox(width: 7),
-                  Text(
-                    widget.label,
-                    style: TextStyle(
-                      color: foreground,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+      child: !widget.iconOnly
+          ? control
+          : Stack(
+              clipBehavior: Clip.none,
+              fit: StackFit.passthrough,
+              children: [
+                control,
+                if (focused)
+                  Positioned(
+                    right: 0,
+                    bottom: TvMetrics.controlHeight + 1,
+                    child: Text(
+                      widget.label,
+                      style: TvText.caption.copyWith(color: TvColors.text),
                     ),
                   ),
-                ],
-              ),
+              ],
             ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1608,6 +1645,8 @@ class _TvProviderTab extends StatefulWidget {
     required this.count,
     required this.onPressed,
   });
+
+  static const height = 32.0;
 
   final bool selected;
   final String label;
@@ -1654,34 +1693,28 @@ class _TvProviderTabState extends State<_TvProviderTab> {
             onTap: widget.onPressed,
             borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (widget.label != 'All') ...[
-                        Icon(Icons.extension_rounded, size: 20, color: color),
-                        const SizedBox(width: 6),
-                      ],
                       Text(
                         widget.label,
-                        style: TextStyle(
+                        style: TvText.control.copyWith(
                           color: color,
-                          fontSize: 16,
                           fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
+                              selected ? FontWeight.w600 : FontWeight.w500,
                         ),
                       ),
                       if (widget.count != null) ...[
                         const SizedBox(width: 6),
                         Text(
                           '${widget.count}',
-                          style: TextStyle(
+                          style: TvText.caption.copyWith(
                             color: color.withValues(alpha: .7),
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
+                            height: 1.2,
                           ),
                         ),
                       ],
@@ -1690,8 +1723,8 @@ class _TvProviderTabState extends State<_TvProviderTab> {
                   const SizedBox(height: 3),
                   AnimatedContainer(
                     duration: TvMetrics.focusDuration,
-                    height: 2.5,
-                    width: selected && !focused ? 22 : 0,
+                    height: 2,
+                    width: selected && !focused ? 18 : 0,
                     decoration: BoxDecoration(
                       color: TvColors.primary,
                       borderRadius: BorderRadius.circular(2),
@@ -1741,6 +1774,7 @@ class _TvHeaderButtonState extends State<_TvHeaderButton> {
         decoration: BoxDecoration(
           color: _focused ? TvColors.primary : TvColors.cardRaised,
           borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
+          boxShadow: _focused ? tvLift : null,
         ),
         child: Material(
           color: Colors.transparent,
@@ -1755,7 +1789,7 @@ class _TvHeaderButtonState extends State<_TvHeaderButton> {
             child: Center(
               child: Icon(
                 widget.icon,
-                size: 28,
+                size: TvMetrics.buttonIcon,
                 color: _focused
                     ? TvColors.onPrimary
                     : enabled

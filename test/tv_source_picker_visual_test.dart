@@ -213,6 +213,121 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  group('1080p layout', () {
+    const labels = [
+      'Free P2P',
+      'Smooth',
+      'Default',
+      'Compatible only',
+      'Order',
+      'Re-check live',
+      'What are these?',
+    ];
+    Finder control(String label) => find.byWidgetPredicate((widget) =>
+        widget.runtimeType.toString() == '_TvFilterChip' &&
+        (widget as dynamic).label == label);
+
+    Future<bool> open(WidgetTester tester, {required bool free}) async {
+      if (!await loadTvFonts()) {
+        markTestSkipped('Flutter SDK fonts not found');
+        return false;
+      }
+      setTvCanvas(tester, tvCanvases['1080p']!);
+      await tester.pumpWidget(MaterialApp(
+        theme: orvixTvTheme(),
+        home: TvSourceBrowserScreen(
+          sources: _Sources(),
+          item: _show,
+          episode: _episode,
+          resultsFuture: Future.value(_results()),
+          preferFreeP2p: free,
+        ),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return true;
+    }
+
+    testWidgets('every filter fits on one line, with room to spare',
+        (tester) async {
+      if (!await open(tester, free: true)) return;
+      final rects = [
+        for (final label in labels) tester.getRect(control(label)),
+      ];
+      for (final (index, rect) in rects.indexed) {
+        expect(rect.height, TvMetrics.controlHeight, reason: labels[index]);
+        expect(rect.top, rects.first.top, reason: labels[index]);
+        // Inside the 44 point page margins, not under the TV's edge.
+        expect(rect.left, greaterThanOrEqualTo(44), reason: labels[index]);
+        expect(rect.right, lessThanOrEqualTo(960 - 44), reason: labels[index]);
+        if (index > 0) {
+          expect(rect.left, greaterThanOrEqualTo(rects[index - 1].right),
+              reason: labels[index]);
+        }
+      }
+      expect(rects[5].left - rects[4].right, greaterThan(80),
+          reason: 'open space before Re-check live');
+    });
+
+    testWidgets('most of the screen shows sources', (tester) async {
+      int whole() => find
+          .byWidgetPredicate(
+              (widget) => widget.runtimeType.toString() == '_TvSourceRow')
+          .evaluate()
+          .where((element) {
+        final box = element.renderObject! as RenderBox;
+        return box.localToGlobal(Offset.zero).dy + box.size.height <= 540;
+      }).length;
+
+      if (!await open(tester, free: true)) return;
+      expect(whole(), greaterThanOrEqualTo(4), reason: 'with live checks');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open(tester, free: false);
+      expect(whole(), greaterThanOrEqualTo(5), reason: 'without them');
+    });
+
+    testWidgets('the remote reaches Re-check live, and nothing moves',
+        (tester) async {
+      if (!await open(tester, free: true)) return;
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      bool focused(String label) {
+        final node = FocusManager.instance.primaryFocus?.context;
+        final target = tester.element(control(label));
+        var inside = false;
+        node?.visitAncestorElements((element) {
+          inside = element == target;
+          return !inside;
+        });
+        return inside;
+      }
+
+      final before = [
+        for (final label in labels) tester.getRect(control(label)),
+      ];
+      await press(LogicalKeyboardKey.arrowUp);
+      await press(LogicalKeyboardKey.arrowUp);
+      for (var i = 0; i < labels.length && !focused(labels.first); i++) {
+        await press(LogicalKeyboardKey.arrowLeft);
+      }
+      for (final label in labels) {
+        expect(focused(label), isTrue, reason: 'the remote reaches $label');
+        expect(
+          [for (final label in labels) tester.getRect(control(label))],
+          before,
+          reason: 'focus on $label moves nothing',
+        );
+        await press(LogicalKeyboardKey.arrowRight);
+      }
+      expect(focused(labels.last), isTrue, reason: 'Right stops at the end');
+    });
+  });
+
   test('release names drop the duplicated stats line', () {
     expect(
       tvSourceReleaseName('${_stats('BluRay', '1080P', 5, '1 GB')}\nName.1080p'),
