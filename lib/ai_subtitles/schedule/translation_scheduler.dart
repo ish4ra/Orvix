@@ -84,6 +84,7 @@ class SchedulerConfig {
     this.safetyMargin = const Duration(seconds: 2),
     this.lookahead = const Duration(minutes: 10),
     this.wholeTitleAfter = const Duration(minutes: 10),
+    this.wholeTitle = false,
     this.lookBehind = const Duration(seconds: 30),
     this.patience = const Duration(seconds: 25),
     this.seekDebounce = const Duration(milliseconds: 250),
@@ -131,6 +132,10 @@ class SchedulerConfig {
   /// need as well. From then on neither a slow service nor a lost connection
   /// can catch up with the film. Zero: the whole title from the start.
   final Duration wholeTitleAfter;
+
+  /// Every line of the title is wanted, wherever the playhead is: first the
+  /// ones from there on, then the ones before it.
+  final bool wholeTitle;
 
   /// How far behind the playhead cues are still translated (after
   /// everything ahead), so a short rewind finds Sinhala.
@@ -186,6 +191,7 @@ class SchedulerConfig {
     StartGatePolicy? gatePolicy,
     Duration? lookahead,
     Duration? wholeTitleAfter,
+    bool? wholeTitle,
   }) =>
       SchedulerConfig(
         minBatch: minBatch,
@@ -197,6 +203,7 @@ class SchedulerConfig {
         safetyMargin: safetyMargin,
         lookahead: lookahead ?? this.lookahead,
         wholeTitleAfter: wholeTitleAfter ?? this.wholeTitleAfter,
+        wholeTitle: wholeTitle ?? this.wholeTitle,
         lookBehind: lookBehind,
         patience: patience,
         seekDebounce: seekDebounce,
@@ -364,11 +371,13 @@ class TranslationScheduler {
     SchedulerTimerFactory? timerFactory,
     Duration Function()? monotonicNow,
     Map<String, String> carriedTranslations = const <String, String>{},
+    bool preparing = false,
   })  : glossary = glossary ?? Glossary(),
         metrics = metrics ?? AiSubtitleMetrics.disabled(),
         _timer = timerFactory ?? dartSchedulerTimer,
         _now = monotonicNow ?? _stopwatch(),
         _timingTrust = timingTrust,
+        _preparing = preparing,
         _protocol = ResponseProtocolSelector(
           malformedLimit: config.malformedSwitchLimit,
         ) {
@@ -417,6 +426,9 @@ class TranslationScheduler {
 
   int _timelineGen = 0;
   bool _started = false;
+
+  /// The video waits for the translation, so no line is due yet.
+  bool _preparing;
   bool _disposed = false;
   bool _firstCueMarked = false;
   bool _awaitingSeekRecovery = false;
@@ -482,6 +494,32 @@ class TranslationScheduler {
 
   int get translatedCueCount =>
       _lines.where((line) => line.sinhala != null).length;
+
+  /// Lines with words in them, which is all there is to translate.
+  int get spokenCueCount => _lines.where((line) => !line.cue.isEmpty).length;
+
+  /// The whole transcript is known and nothing of it is left to translate.
+  /// Lines that failed for good count as finished: they stay in English.
+  bool get isWholeTitleDone =>
+      timeline.isComplete &&
+      _lines.every((line) => line.isDone || line.cue.isEmpty);
+
+  /// Whether [other] has only lines of this session, so that going on with
+  /// it (for its timing) needs no further request.
+  bool hasLinesOf(SubtitleTimeline other) {
+    final mine = <String>{for (final line in _lines) line.cue.textKey};
+    return other.cues.every((cue) =>
+        cue.isEmpty ||
+        _known.containsKey(cue.textKey) ||
+        mine.contains(cue.textKey));
+  }
+
+  /// The video starts now: from here on the lines have deadlines.
+  void endPreparation() {
+    if (!_preparing) return;
+    _preparing = false;
+    _pump();
+  }
 
   bool isTranslated(int cueIndex) => translatedCue(cueIndex) != null;
 
@@ -958,6 +996,15 @@ class TranslationScheduler {
 
   List<_Line> _pendingLines() {
     final playhead = clock.position;
+    if (config.wholeTitle) {
+      final before = <_Line>[];
+      final after = <_Line>[];
+      for (final line in _lines) {
+        if (!line.isPending) continue;
+        (line.cue.end > playhead ? after : before).add(line);
+      }
+      return after..addAll(before);
+    }
     final horizonEnd = playhead + _horizon;
     final behindStart = playhead - config.lookBehind;
     final ahead = <_Line>[];
@@ -1021,6 +1068,11 @@ class TranslationScheduler {
     );
   }
 
+  /// Nobody waits for [line] at the moment: the video has not started, or is
+  /// past it already.
+  bool _hasNoDeadline(_Line line) =>
+      config.wholeTitle && (_preparing || line.cue.end <= clock.position);
+
   void _pump() {
     if (_disposed || !_started) return;
     if (_degradedReason != null && governor.haltedBy != null) return;
@@ -1028,7 +1080,9 @@ class TranslationScheduler {
       final order = _pendingLines();
       if (order.isEmpty) return;
       final first = order.first;
-      var size = batchSizeFor(deadlineSeconds(first.index));
+      var size = batchSizeFor(_hasNoDeadline(first)
+          ? config.requestTimeout.inSeconds / 2
+          : deadlineSeconds(first.index));
       if (first.attempts >= config.maxAttempts - 1) {
         size = math.min(size, config.finalAttemptBatch);
       }
@@ -1077,8 +1131,11 @@ class TranslationScheduler {
   /// gives the model less to go by.
   bool _canWait(List<_Line> picked, int size) =>
       !timeline.isComplete &&
-      picked.length < math.min(size, config.initialSteadyBatch) &&
-      !_isDueSoon(picked.first) &&
+      picked.length <
+          (_hasNoDeadline(picked.first)
+              ? size
+              : math.min(size, config.initialSteadyBatch)) &&
+      (_hasNoDeadline(picked.first) || !_isDueSoon(picked.first)) &&
       _lines
           .skip(picked.last.index + 1)
           .every((line) => line.isDone || line.cue.isEmpty);

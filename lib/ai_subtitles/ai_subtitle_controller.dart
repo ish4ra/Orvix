@@ -12,6 +12,7 @@ import 'core/playback_clock.dart';
 import 'core/source_identity.dart';
 import 'core/subtitle_timeline.dart';
 import 'parse/cue_normalizer.dart';
+import 'schedule/full_translation.dart';
 import 'schedule/session_notice.dart';
 import 'schedule/session_report.dart';
 import 'schedule/session_state.dart';
@@ -48,6 +49,7 @@ class AcquisitionRequest {
     required this.titleKey,
     required this.storeRoot,
     required this.playhead,
+    this.wantsWholeTrack,
   });
 
   final MediaContext media;
@@ -60,6 +62,9 @@ class AcquisitionRequest {
 
   /// The player's position, for progressive extraction.
   final Duration Function() playhead;
+
+  /// See [EmbeddedProgressiveSource.wantsWholeTrack].
+  final bool Function()? wantsWholeTrack;
 }
 
 /// Builds the transcript sources for one session (Phase 4).
@@ -197,6 +202,29 @@ class AiSubtitleController extends ChangeNotifier {
   bool _acquisitionExhausted = false;
   final Map<String, String> _carried = <String, String>{};
 
+  /// How long the session waits for a better transcript than one whose
+  /// timing is unknown, or whose rest may never come, before it translates
+  /// that one in full.
+  static const Duration _betterTranscriptWithin = Duration(seconds: 15);
+
+  /// This session translates the whole title (see [startSession]).
+  bool _wholeTitle = false;
+
+  /// The video waits for that translation.
+  bool _preparing = false;
+
+  /// No transcript is to be had but the video's own track, and all of it is
+  /// needed before the video starts.
+  bool _readWholeTrack = false;
+  TranscriptResolved? _held;
+  Duration? _heldSince;
+  late final Duration Function() _now = _monotonicNow ?? _stopwatch();
+
+  static Duration Function() _stopwatch() {
+    final watch = Stopwatch()..start();
+    return () => watch.elapsed;
+  }
+
   PlaybackClock? get clock => _clock;
 
   /// The running scheduler, for diagnostics; null without a transcript.
@@ -282,6 +310,72 @@ class AiSubtitleController extends ChangeNotifier {
         problem: _scheduler?.lastError?.summary ?? _setupProblem,
       );
 
+  /// Whether the video still waits for the whole title (see [startSession]).
+  bool get isPreparing => _preparing && !_disposed;
+
+  /// How far the translation of the whole title is, for a session that was
+  /// started with `wholeTitleFirst`.
+  FullTranslationProgress get fullTranslation {
+    final scheduler = _scheduler;
+    final state = snapshot;
+    final reason = state.phase == AiSubtitleSessionPhase.degraded
+        ? state.degradedReason
+        : null;
+    final nothingFound = _acquisitionExhausted && _pendingTimeline == null;
+    if (scheduler == null || scheduler.isDisposed) {
+      return FullTranslationProgress(
+        providerKind: _providerKind ??
+            (_settings.providerId == V2EnginePreferences.defaultProviderId
+                ? ProviderKind.orvixManaged
+                : null),
+        problem: reason,
+        isStopped: _failed || nothingFound,
+        foundNoSubtitle: nothingFound && !_failed,
+      );
+    }
+    final timeline = scheduler.timeline;
+    return FullTranslationProgress(
+      isReading: !timeline.isComplete,
+      isDone: scheduler.isWholeTitleDone,
+      translated: scheduler.translatedCueCount,
+      total: scheduler.spokenCueCount,
+      readShare: _readShare(timeline),
+      provider: scheduler.provider.descriptor.displayName,
+      providerKind: scheduler.provider.descriptor.kind,
+      problem: reason,
+      isStopped: switch (reason) {
+        ErrorClass.auth || ErrorClass.dailyQuota || ErrorClass.config => true,
+        _ => false,
+      },
+    );
+  }
+
+  double? _readShare(SubtitleTimeline timeline) {
+    if (timeline.isComplete) return 1;
+    final length = _sourceResolver?.embeddedDuration ?? _media?.mediaDuration;
+    if (length == null || length <= Duration.zero) return null;
+    return (timeline.readLength.inMicroseconds / length.inMicroseconds)
+        .clamp(0.0, 1.0);
+  }
+
+  /// The video starts now, whether everything is translated or not. What is
+  /// missing is translated while it plays.
+  void endPreparation() {
+    if (_disposed || !_preparing) return;
+    _preparing = false;
+    _readWholeTrack = false;
+    _scheduler?.endPreparation();
+    _releaseHeld();
+    _changed();
+  }
+
+  /// Completes when every translated line is on disk.
+  Future<void> flushTranslations() async {
+    try {
+      await _scheduler?.journal?.flush();
+    } catch (_) {}
+  }
+
   /// Uses [clock] for timing. A running transcript moves to the new clock.
   void attachClock(PlaybackClock clock) {
     if (_disposed || identical(_clock, clock)) return;
@@ -303,24 +397,35 @@ class AiSubtitleController extends ChangeNotifier {
   /// With [media] (and a [TranscriptSourcesFactory]) the transcript race
   /// starts at once, alongside loading the settings and the player opening
   /// the video.
+  ///
+  /// With [wholeTitleFirst] the video waits for the translation of the whole
+  /// title (see [fullTranslation]) until [endPreparation]. The video's own
+  /// subtitle track is preferred then, and nothing is translated before it is
+  /// clear which transcript it will be.
   Future<void> startSession({
     required String mediaIdentity,
     TitleMetadata metadata = const TitleMetadata(),
     MediaContext? media,
+    bool wholeTitleFirst = false,
   }) =>
       _starting = _startSession(
         mediaIdentity: mediaIdentity,
         metadata: metadata,
         media: media,
+        wholeTitleFirst: wholeTitleFirst,
       );
 
   Future<void> _startSession({
     required String mediaIdentity,
     required TitleMetadata metadata,
     required MediaContext? media,
+    required bool wholeTitleFirst,
   }) async {
     if (_disposed) return;
     final gen = ++_sessionGen;
+    // At once: the player looks at [isPreparing] right after this call.
+    _wholeTitle = wholeTitleFirst;
+    _preparing = wholeTitleFirst;
     await _stopAcquisition();
     await _stopScheduler();
     if (_disposed || gen != _sessionGen) return;
@@ -336,6 +441,8 @@ class AiSubtitleController extends ChangeNotifier {
     _storageBackend = null;
     _bitmapTrackDetected = false;
     _acquisitionExhausted = false;
+    _readWholeTrack = false;
+    _held = null;
     _managed = ManagedSession(clock: _monotonicNow);
     _carried.clear();
     _notice = SessionNotice();
@@ -381,6 +488,7 @@ class AiSubtitleController extends ChangeNotifier {
         titleKey: titleKeyFor(mediaIdentity),
         storeRoot: root,
         playhead: playhead,
+        wantsWholeTrack: _wholeTitle ? () => _readWholeTrack : null,
       ));
     } catch (error) {
       _failUnexpectedly(error, gen);
@@ -388,7 +496,8 @@ class AiSubtitleController extends ChangeNotifier {
     }
     final resolver = SourceResolver(
       sources: sources,
-      config: resolverConfig,
+      config:
+          _wholeTitle ? resolverConfig.withLead('embedded') : resolverConfig,
       playhead: playhead,
       timerFactory: _resolverTimerFactory,
       monotonicNow: _monotonicNow,
@@ -405,19 +514,7 @@ class AiSubtitleController extends ChangeNotifier {
     if (_disposed || gen != _sessionGen) return;
     switch (event) {
       case TranscriptResolved():
-        // One timeline at a time, in order; each waits for the settings.
-        _applying = _applying.then((_) async {
-          await _settingsLoaded;
-          if (_disposed || gen != _sessionGen) return;
-          _acquisitionExhausted = false;
-          await setTranscript(
-            event.timeline,
-            source: event.source,
-            alignment: event.alignment,
-          );
-        }).catchError((Object error) {
-          _failUnexpectedly(error, gen);
-        });
+        _apply(event, gen);
       case BitmapOnlyDetected():
         _bitmapTrackDetected = true;
         _changed();
@@ -427,7 +524,70 @@ class AiSubtitleController extends ChangeNotifier {
     }
   }
 
+  /// One timeline at a time, in order; each waits for the settings.
+  void _apply(TranscriptResolved event, int gen, {bool isDecided = false}) {
+    _applying = _applying.then((_) async {
+      await _settingsLoaded;
+      if (_disposed || gen != _sessionGen) return;
+      _acquisitionExhausted = false;
+      if (_wholeTitle && !isDecided && !_takesForWholeTitle(event)) return;
+      await setTranscript(
+        event.timeline,
+        source: event.source,
+        alignment: event.alignment,
+      );
+    }).catchError((Object error) {
+      _failUnexpectedly(error, gen);
+    });
+  }
+
+  /// Whether a session for the whole title goes on with [event]. Translating
+  /// a transcript that is replaced a moment later would cost a film's worth
+  /// of requests, so a doubtful one is held back for a while.
+  bool _takesForWholeTitle(TranscriptResolved event) {
+    final scheduler = _scheduler;
+    if (scheduler != null && scheduler.isWholeTitleDone) {
+      // It is finished. Better timing is welcome, other words are not.
+      return scheduler.hasLinesOf(event.timeline);
+    }
+    final ownTrackIsComing = _sourceResolver?.isEmbeddedTrackComing ?? false;
+    final take = !_preparing ||
+        event.wasUsedForThisFile ||
+        event.trust == TimingTrust.exact &&
+            (!event.isProgressive || ownTrackIsComing || _readWholeTrack) ||
+        event.trust == TimingTrust.aligned && !ownTrackIsComing;
+    if (take) {
+      _held = null;
+      return true;
+    }
+    if (_held == null) _heldSince = _now();
+    _held = event;
+    return false;
+  }
+
+  /// Goes on with the transcript that was held back once nothing better can
+  /// be expected.
+  void _decideHeld() {
+    final held = _held;
+    if (held == null || !_preparing) return;
+    final resolver = _sourceResolver;
+    final waited = _now() - _heldSince!;
+    if (waited < _betterTranscriptWithin &&
+        (resolver?.isSearchingElsewhere ?? false)) {
+      return;
+    }
+    if (held.isProgressive) _readWholeTrack = true;
+    _releaseHeld();
+  }
+
+  void _releaseHeld() {
+    final held = _held;
+    _held = null;
+    if (held != null) _apply(held, _sessionGen, isDecided: true);
+  }
+
   Future<void> _stopAcquisition() async {
+    _held = null;
     _acquisitionGen++;
     final sub = _resolverSub;
     final resolver = _sourceResolver;
@@ -523,6 +683,7 @@ class AiSubtitleController extends ChangeNotifier {
         wholeTitleAfter: resolved.config.kind == ProviderKind.orvixManaged
             ? null
             : const Duration(minutes: 2),
+        wholeTitle: _wholeTitle,
       ),
       metrics: metrics,
       sessionGen: gen,
@@ -531,6 +692,7 @@ class AiSubtitleController extends ChangeNotifier {
       timerFactory: _timerFactory,
       monotonicNow: _monotonicNow,
       carriedTranslations: _carried,
+      preparing: _preparing,
     );
     _scheduler = scheduler;
     _retired = null;
@@ -773,6 +935,7 @@ class AiSubtitleController extends ChangeNotifier {
     _heartbeat = (_timerFactory ?? dartSchedulerTimer)(_beat, () {
       _heartbeat = null;
       if (_disposed) return;
+      _decideHeld();
       if (_look(_clock?.playing ?? false ? _beat : Duration.zero)) _changed();
       _scheduleHeartbeat();
     });
