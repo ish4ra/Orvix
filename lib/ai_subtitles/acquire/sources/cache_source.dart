@@ -87,6 +87,7 @@ class CacheSource implements TranscriptSource {
         label: 'cached',
       ),
       alignment: sameFile ? best.alignment : null,
+      wasUsedForThisFile: sameFile,
     );
   }
 

@@ -34,6 +34,9 @@ class FakeMpvPlayback implements PlaybackService {
   /// Set to make the source fail to open.
   final Object? openError;
 
+  /// How often a source was opened.
+  int opens = 0;
+
   @override
   final FakeMpvPlayer player = FakeMpvPlayer();
 
@@ -48,6 +51,7 @@ class FakeMpvPlayback implements PlaybackService {
     bool play = true,
     bool Function()? isCancelled,
   }) async {
+    opens++;
     final error = openError;
     if (error != null) throw error;
     player.emit(

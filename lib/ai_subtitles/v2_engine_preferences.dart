@@ -12,6 +12,7 @@ class V2EngineSettings {
     this.tone = TranslationTone.spoken,
     this.hardGate = false,
     this.dualSubtitles = false,
+    this.pretranslateFull = false,
     this.cacheBudgetMb = V2EnginePreferences.defaultCacheBudgetMb,
   });
 
@@ -30,6 +31,10 @@ class V2EngineSettings {
 
   /// Show a small English line under the Sinhala.
   final bool dualSubtitles;
+
+  /// Translate the whole subtitle before the video starts, instead of ahead
+  /// of the playhead while it plays.
+  final bool pretranslateFull;
   final int cacheBudgetMb;
 
   int get cacheBudgetBytes => cacheBudgetMb * 1024 * 1024;
@@ -60,6 +65,8 @@ class V2EnginePreferences {
   static const String toneKey = 'orvix_ai_sub_v2_tone_v1';
   static const String hardGateKey = 'orvix_ai_sub_v2_hard_gate_v1';
   static const String dualSubtitlesKey = 'orvix_ai_sub_v2_dual_sub_v1';
+  static const String pretranslateFullKey =
+      'orvix_ai_sub_v2_pretranslate_full_v1';
   static const String cacheBudgetMbKey = 'orvix_ai_sub_v2_cache_budget_mb_v1';
 
   /// Every key this class owns.
@@ -71,6 +78,7 @@ class V2EnginePreferences {
     toneKey,
     hardGateKey,
     dualSubtitlesKey,
+    pretranslateFullKey,
     cacheBudgetMbKey,
   ];
 
@@ -90,6 +98,17 @@ class V2EnginePreferences {
       return value is bool ? value : engineEnabledDefault;
     } catch (_) {
       return engineEnabledDefault;
+    }
+  }
+
+  /// Whether a video waits until its whole subtitle is translated. False
+  /// unless it was explicitly set to true.
+  Future<bool> isPretranslateFullEnabled() async {
+    try {
+      final prefs = await _prefs();
+      return prefs.get(pretranslateFullKey) == true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -131,6 +150,7 @@ class V2EnginePreferences {
       tone: tone,
       hardGate: flag(hardGateKey),
       dualSubtitles: flag(dualSubtitlesKey),
+      pretranslateFull: flag(pretranslateFullKey),
       cacheBudgetMb: budget is int
           ? budget.clamp(minCacheBudgetMb, maxCacheBudgetMb).toInt()
           : defaultCacheBudgetMb,
@@ -167,6 +187,7 @@ class V2EnginePreferences {
     await prefs.setString(toneKey, settings.tone.name);
     await prefs.setBool(hardGateKey, settings.hardGate);
     await prefs.setBool(dualSubtitlesKey, settings.dualSubtitles);
+    await prefs.setBool(pretranslateFullKey, settings.pretranslateFull);
     await prefs.setInt(
       cacheBudgetMbKey,
       settings.cacheBudgetMb.clamp(minCacheBudgetMb, maxCacheBudgetMb).toInt(),

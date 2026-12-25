@@ -44,6 +44,10 @@ class SubtitleTimeline {
   /// cue the title is silent up to then, and unknown after it.
   Duration? knownUntil(Duration at) => _read?.coveredUntil(at);
 
+  /// How much of the title has been read, while it is not complete.
+  Duration get readLength => (_read?.ranges ?? const <(Duration, Duration)>[])
+      .fold(Duration.zero, (sum, range) => sum + (range.$2 - range.$1));
+
   /// The end of the last cue to finish, or zero when empty.
   Duration get endTime => cues.isEmpty ? Duration.zero : _maxEndUpTo.last;
 

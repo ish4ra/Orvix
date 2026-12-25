@@ -42,6 +42,7 @@ class AppTranscriptSources {
                 FfmpegKitTailBackend(),
               ],
               playhead: request.playhead,
+              wantsWholeTrack: request.wantsWholeTrack,
             ),
             if (item != null) onlineSource(item: item, episode: episode),
           ];

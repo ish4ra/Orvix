@@ -470,6 +470,61 @@ void main() {
     expect(controller.message ?? '', isNot(contains(_secretKey)));
   });
 
+  for (final (surface, key, size, page) in <(
+    String,
+    String,
+    Size,
+    Widget Function(AiSubtitleV2SettingsController)
+  )>[
+    (
+      'phone',
+      'ai-v2-pretranslate',
+      const Size(400, 800),
+      (controller) => AiSubtitleV2PhoneSettings(controller: controller)
+    ),
+    (
+      'desktop',
+      'ai-v2-pretranslate',
+      const Size(1200, 800),
+      (controller) => AiSubtitleV2DesktopSettings(controller: controller)
+    ),
+    (
+      'TV',
+      'ai-v2-tv-pretranslate',
+      const Size(1280, 720),
+      (controller) => AiSubtitleV2TvSettings(controller: controller)
+    ),
+  ]) {
+    testWidgets(
+        '$surface: "Translate full subtitle before playing" is off, and one '
+        'tap turns it on for good', (tester) async {
+      PlatformProfile.debugAndroidTvOverride = surface == 'TV';
+      await _pump(tester, page(_Harness().controller()), size);
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.containsKey(V2EnginePreferences.pretranslateFullKey),
+          isFalse);
+      final tile = find.byKey(ValueKey(key));
+      await tester.scrollUntilVisible(tile, 200,
+          scrollable: find.byType(Scrollable).first);
+      await _settle(tester);
+      expect(
+          find.descendant(
+              of: tile,
+              matching: find.text('Translate full subtitle before playing')),
+          findsOneWidget);
+      await tester.tap(tile);
+      await _settle(tester);
+      expect(await V2EnginePreferences().isPretranslateFullEnabled(), isTrue);
+      expect(await V2EnginePreferences().isV2EngineEnabled(), isFalse,
+          reason: 'it is not the V2 switch');
+      await tester.tap(tile);
+      await _settle(tester);
+      expect(await V2EnginePreferences().isPretranslateFullEnabled(), isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester);
+    });
+  }
+
   testWidgets('desktop says plainly when the key is in the private file',
       (tester) async {
     final h = _Harness(backend: KeyStorageBackend.privateAppFile);
@@ -531,6 +586,7 @@ void main() {
       'ai-v2-tv-test',
       'ai-v2-tv-tone',
       'ai-v2-tv-gate',
+      'ai-v2-tv-pretranslate',
       'ai-v2-tv-dual',
       'ai-v2-tv-clear-cache',
     ]) {
@@ -539,7 +595,7 @@ void main() {
     }
 
     // Back up to Stop pairing and press it.
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 6; i++) {
       await _key(tester, LogicalKeyboardKey.arrowUp);
     }
     _expectFocus(tester, 'ai-v2-tv-pair-stop');

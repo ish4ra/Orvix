@@ -91,6 +91,7 @@ class EmbeddedProgressiveSource implements TranscriptSource {
     required List<ProgressiveExtractionBackend> backends,
     required this.playhead,
     this.config = const EmbeddedExtractionConfig(),
+    this.wantsWholeTrack,
     CancellableDelay? delay,
     Duration Function()? monotonicNow,
     bool Function()? isIos,
@@ -109,6 +110,10 @@ class EmbeddedProgressiveSource implements TranscriptSource {
   /// The player's position.
   final Duration Function() playhead;
   final EmbeddedExtractionConfig config;
+
+  /// Whether all of the track is needed now, however much of the video has to
+  /// be read for it. Null: never.
+  final bool Function()? wantsWholeTrack;
   final CancellableDelay _delay;
   final Duration Function() _now;
   final bool Function() _isIos;
@@ -216,6 +221,7 @@ class EmbeddedProgressiveSource implements TranscriptSource {
       timingTrust: TimingTrust.exact,
       label: track.title.isEmpty ? 'embedded' : track.title,
     );
+    var duration = probe.duration ?? context.mediaDuration;
     CueChunk chunkOf(List<NormalizedCue> cues, Duration from, Duration to,
             {bool isFinal = false}) =>
         CueChunk(id,
@@ -224,9 +230,9 @@ class EmbeddedProgressiveSource implements TranscriptSource {
             coveredFrom: from,
             coveredTo: to,
             isFinal: isFinal,
-            wholeTrackIsComing: probe.readsOnlySubtitles);
+            wholeTrackIsComing: probe.readsOnlySubtitles,
+            mediaDuration: duration);
 
-    var duration = probe.duration ?? context.mediaDuration;
     final opened = _now();
     _speed = null;
     // Runs in a row that brought nothing.
@@ -236,7 +242,8 @@ class EmbeddedProgressiveSource implements TranscriptSource {
       final part = _nextPart(
         now,
         duration,
-        lookahead: probe.readsOnlySubtitles && duration != null
+        lookahead: duration != null &&
+                (probe.readsOnlySubtitles || (wantsWholeTrack?.call() ?? false))
             ? null
             : _between(
                 config.lookahead, _now() - opened, config.longestLookahead),

@@ -413,6 +413,16 @@ class _AiSubtitleV2DesktopSettingsState
           onSelected: _controller.setHardGate,
         ),
         SwitchListTile.adaptive(
+          key: const ValueKey('ai-v2-pretranslate'),
+          value: _controller.settings.pretranslateFull,
+          onChanged: _controller.setPretranslateFull,
+          title: const Text('Translate full subtitle before playing'),
+          subtitle: const Text(
+              'The video waits until every line is in Sinhala: a few '
+              'minutes the first time, no wait after that.',
+              style: TextStyle(color: _muted)),
+        ),
+        SwitchListTile.adaptive(
           key: const ValueKey('ai-v2-dual'),
           value: _controller.settings.dualSubtitles,
           onChanged: _controller.setDualSubtitles,

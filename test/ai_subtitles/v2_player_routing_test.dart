@@ -179,8 +179,9 @@ void main() {
       expect(exo, contains('this.allowAiSinhalaV2 = false,'));
       expect(
         exo,
-        contains('if (widget.allowAiSinhalaV2) '
-            'unawaited(_attachAiV2IfEnabled());'),
+        contains('if (widget.allowAiSinhalaV2) {\n'
+            '      _aiV2FirstAttach = '
+            '_attachAiV2IfEnabled(beforePlayback: true);'),
       );
     });
   });

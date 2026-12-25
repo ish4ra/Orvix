@@ -49,6 +49,7 @@ final class TranscriptResolved extends ResolverEvent {
     required this.sourceId,
     this.alignment = AlignmentParams.identity,
     this.isProgressive = false,
+    this.wasUsedForThisFile = false,
   });
 
   final SubtitleTimeline timeline;
@@ -60,6 +61,9 @@ final class TranscriptResolved extends ResolverEvent {
   /// The timeline is the part of an embedded track extracted so far; more
   /// will follow. Not worth caching yet.
   final bool isProgressive;
+
+  /// See [FullTranscript.wasUsedForThisFile].
+  final bool wasUsedForThisFile;
 
   TimingTrust get trust => source.timingTrust;
 
@@ -95,6 +99,8 @@ class SourceResolverConfig {
     this.switchLead = const Duration(seconds: 20),
     this.coverageShare = 0.8,
     this.stopEmbeddedOnAligned = true,
+    this.leadSourceId,
+    this.leadPatience = const Duration(seconds: 20),
   });
 
   /// How long online (fallback) sources wait for an exact source.
@@ -115,6 +121,22 @@ class SourceResolverConfig {
   /// Stop embedded extraction once an external transcript is aligned
   /// (saves bandwidth). Off, anchors keep arriving for drift updates.
   final bool stopEmbeddedOnAligned;
+
+  /// The exact source that is asked first and alone. The others start when it
+  /// has nothing, cannot deliver the whole transcript soon, or is silent for
+  /// [leadPatience]. Null: every exact source starts at once.
+  final String? leadSourceId;
+  final Duration leadPatience;
+
+  SourceResolverConfig withLead(String sourceId) => SourceResolverConfig(
+        addonGrace: addonGrace,
+        growthInterval: growthInterval,
+        switchLead: switchLead,
+        coverageShare: coverageShare,
+        stopEmbeddedOnAligned: stopEmbeddedOnAligned,
+        leadSourceId: sourceId,
+        leadPatience: leadPatience,
+      );
 }
 
 /// Races transcript sources and turns their results into timelines.
@@ -183,6 +205,10 @@ class SourceResolver {
   bool _disposed = false;
   bool _bitmapReported = false;
   void Function()? _graceTimer;
+  void Function()? _leadTimer;
+
+  /// The exact sources that wait for [SourceResolverConfig.leadSourceId].
+  List<TranscriptSource>? _waiting;
   void Function()? _growthTimer;
 
   // Unverified full transcripts waiting for anchors.
@@ -194,6 +220,7 @@ class SourceResolver {
   SourceIdentity? _embeddedIdentity;
   String? _embeddedSourceId;
   bool _embeddedFinal = false;
+  Duration? _embeddedDuration;
 
   /// Every embedded line will be here soon (see
   /// [CueChunk.wholeTrackIsComing]).
@@ -252,6 +279,28 @@ class SourceResolver {
     unawaited(_run(context));
   }
 
+  /// Every line of the video's own track is on its way and will be here soon.
+  bool get isEmbeddedTrackComing =>
+      _embeddedFinal || _embeddedIsComing && _embeddedDuration != null;
+
+  /// Whether the rest of an incomplete [current] can still be expected: a
+  /// source is at work, or about to start. Without the length of the title its
+  /// own track never counts as complete.
+  bool get isRestComing =>
+      isSearchingElsewhere ||
+      _running.isNotEmpty &&
+          !((_current?.isProgressive ?? false) && _embeddedDuration == null);
+
+  /// How long the title is, once its own track was opened.
+  Duration? get embeddedDuration => _embeddedDuration;
+
+  /// Whether a source other than the one behind [current] may still find
+  /// something.
+  bool get isSearchingElsewhere =>
+      _waiting != null ||
+      _graceTimer != null ||
+      _running.keys.any((id) => id != _current?.sourceId && _isLooking(id));
+
   /// Stops one running source (for example embedded extraction once an
   /// external transcript covers the title).
   void stopSource(String id, [String reason = 'not needed']) {
@@ -270,6 +319,7 @@ class SourceResolver {
     if (_disposed) return;
     _disposed = true;
     _graceTimer?.call();
+    _leadTimer?.call();
     _growthTimer?.call();
     _cancel.cancel('resolver disposed');
     final subs = List<StreamSubscription<TranscriptUpdate>>.of(_subs.values);
@@ -298,6 +348,31 @@ class SourceResolver {
     final exact = applicable
         .where((source) => source.tier == SourceTier.exact)
         .toList(growable: false);
+    final lead = config.leadSourceId;
+    if (lead != null && exact.any((source) => source.id == lead)) {
+      _waiting = <TranscriptSource>[
+        for (final source in exact)
+          if (source.id != lead) source,
+      ];
+      _leadTimer = _timer(config.leadPatience, _endLead);
+      _launch(exact.firstWhere((source) => source.id == lead), context);
+      return;
+    }
+    _startExact(exact, context);
+  }
+
+  /// Starts the sources that let the lead go first.
+  void _endLead() {
+    final waiting = _waiting;
+    if (waiting == null) return;
+    _waiting = null;
+    _leadTimer?.call();
+    _leadTimer = null;
+    if (_disposed || _settled) return;
+    _startExact(waiting, _context!);
+  }
+
+  void _startExact(List<TranscriptSource> exact, MediaContext context) {
     for (final source in exact) {
       _launch(source, context);
     }
@@ -386,6 +461,7 @@ class SourceResolver {
 
   void _afterSourceDone(TranscriptSource source) {
     if (_disposed || _settled) return;
+    if (source.id == config.leadSourceId) _endLead();
     _afterExact(source);
     if (source.id == _embeddedSourceId && !_embeddedFinal) {
       // Extraction stopped: issue what there is.
@@ -423,6 +499,17 @@ class SourceResolver {
       BitmapTrackDetected(:final codec) => 'pictures, not text ($codec)',
       SourceFailed(:final reason) => reason,
     };
+    if (source.id == config.leadSourceId) {
+      if (update is CueChunk &&
+          update.wholeTrackIsComing &&
+          update.mediaDuration != null) {
+        // It delivers. If it stops doing so, it says so.
+        _leadTimer?.call();
+        _leadTimer = null;
+      } else if (update is! CueChunk || !update.isFinal) {
+        _endLead();
+      }
+    }
     switch (update) {
       case FullTranscript():
         _onFull(source, update);
@@ -453,7 +540,8 @@ class SourceResolver {
       _candidates.add(update);
       if (_current == null) {
         _issue(_unverifiedTimeline(update), update.identity, update.sourceId,
-            ResolveReason.initial);
+            ResolveReason.initial,
+            wasUsedForThisFile: update.wasUsedForThisFile);
       }
       _tryAlign();
       return;
@@ -482,6 +570,7 @@ class SourceResolver {
     _embeddedIdentity ??= update.identity;
     _embeddedSourceId ??= update.sourceId;
     _embeddedIsComing = update.wholeTrackIsComing;
+    _embeddedDuration ??= update.mediaDuration;
     final known = _anchors.length;
     for (final cue in update.cues) {
       // The same object for the same cue, so nothing has to be compared to
@@ -718,6 +807,9 @@ class SourceResolver {
   void _settle() {
     if (_settled) return;
     _settled = true;
+    _waiting = null;
+    _leadTimer?.call();
+    _leadTimer = null;
     _graceTimer?.call();
     _graceTimer = null;
     _growthTimer?.call();
@@ -734,6 +826,7 @@ class SourceResolver {
     ResolveReason reason, {
     AlignmentParams alignment = AlignmentParams.identity,
     bool isProgressive = false,
+    bool wasUsedForThisFile = false,
   }) {
     if (_disposed) return;
     final event = TranscriptResolved(
@@ -743,6 +836,7 @@ class SourceResolver {
       sourceId: sourceId,
       alignment: alignment,
       isProgressive: isProgressive,
+      wasUsedForThisFile: wasUsedForThisFile,
     );
     _current = event;
     _emit(event);

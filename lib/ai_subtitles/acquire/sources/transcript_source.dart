@@ -52,6 +52,7 @@ final class FullTranscript extends TranscriptUpdate {
     required List<NormalizedCue> cues,
     required this.identity,
     this.alignment,
+    this.wasUsedForThisFile = false,
   }) : cues = List<NormalizedCue>.unmodifiable(cues);
 
   final List<NormalizedCue> cues;
@@ -59,6 +60,9 @@ final class FullTranscript extends TranscriptUpdate {
 
   /// Alignment already applied to [cues] (for example from the cache).
   final AlignmentParams? alignment;
+
+  /// The transcript an earlier session settled on for this very file.
+  final bool wasUsedForThisFile;
 
   @override
   String toString() => 'FullTranscript($sourceId, ${cues.length} cues, '
@@ -79,6 +83,7 @@ final class CueChunk extends TranscriptUpdate {
     required this.coveredTo,
     this.isFinal = false,
     this.wholeTrackIsComing = false,
+    this.mediaDuration,
   }) : cues = List<NormalizedCue>.unmodifiable(cues);
 
   final List<NormalizedCue> cues;
@@ -91,6 +96,9 @@ final class CueChunk extends TranscriptUpdate {
 
   /// The rest of the track follows soon, however long the title is.
   final bool wholeTrackIsComing;
+
+  /// How long the title is, when the extractor knows it.
+  final Duration? mediaDuration;
 
   @override
   String toString() => 'CueChunk($sourceId, ${cues.length} cues, '

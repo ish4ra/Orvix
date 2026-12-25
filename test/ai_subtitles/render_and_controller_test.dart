@@ -133,7 +133,7 @@ void main() {
         expect(key, isNot(startsWith('orvix_ai_sinhala_')));
         expect(key, endsWith('_v1'));
       }
-      expect(V2EnginePreferences.allKeys.toSet(), hasLength(8));
+      expect(V2EnginePreferences.allKeys.toSet(), hasLength(9));
     });
 
     test('settings round-trip with defaults and clamping', () async {

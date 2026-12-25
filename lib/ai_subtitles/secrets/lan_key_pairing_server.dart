@@ -446,6 +446,7 @@ class LanKeyPairingServer {
       endpoint: result.endpoint,
       tone: current.tone,
       hardGate: current.hardGate,
+      pretranslateFull: current.pretranslateFull,
       dualSubtitles: current.dualSubtitles,
       cacheBudgetMb: current.cacheBudgetMb,
     ));

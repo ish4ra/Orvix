@@ -7,6 +7,8 @@ import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../ai_subtitles/render/full_translation_hold.dart';
+import '../ai_subtitles/render/full_translation_screen.dart';
 import '../ai_subtitles/render/mpv_ai_subtitle_v2.dart';
 import '../ai_subtitles/render/sinhala_subtitle_layer.dart';
 import '../ai_subtitles/v2_engine_preferences.dart';
@@ -31,6 +33,7 @@ import '../services/subtitle_preferences_service.dart';
 import '../services/subtitle_render_policy.dart';
 import '../services/video_black_bar_crop_service.dart';
 import '../services/skip_segment_service.dart';
+import '../services/screen_awake_service.dart';
 import '../services/watch_party/watch_party_player_adapter.dart';
 import '../services/watch_party/watch_party_service.dart';
 import '../services/watch_party/watch_party_session.dart';
@@ -201,6 +204,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   // (default off). Null unless the switch and AI Sinhala are both on.
   MpvAiSubtitleV2? _aiV2;
   int _aiV2Gen = 0;
+
+  /// "Translate full subtitle before playing": the video is not opened before
+  /// this lets it go. Null at any other time, and always with the option off.
+  FullTranslationHold? _fullTranslation;
+  Future<void>? _aiV2FirstAttach;
 
   /// Counts subtitle choices, so a slow download never undoes a later one.
   int _subtitleAction = 0;
@@ -929,7 +937,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           widget.playback.player.stream.subtitle.listen(_onEmbeddedSubtitleCue);
       unawaited(_loadManualSync());
     }
-    unawaited(_attachAiV2IfEnabled());
+    _aiV2FirstAttach = _attachAiV2IfEnabled(beforePlayback: true);
     _open();
     _scheduleHide();
     _saveTimer =
@@ -1672,6 +1680,38 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  /// Keeps the video closed until its whole subtitle is translated or the
+  /// viewer starts it. Returns at once when AI Sinhala V2 is not running.
+  Future<void> _waitForFullTranslation() async {
+    try {
+      await _aiV2FirstAttach;
+    } catch (_) {}
+    final v2 = _aiV2;
+    if (!mounted || _closing || v2 == null || !v2.controller.isPreparing) {
+      return;
+    }
+    final hold = FullTranslationHold(v2.controller);
+    hold.addListener(_onFullTranslationChanged);
+    setState(() => _fullTranslation = hold);
+    unawaited(ScreenAwakeService.hold(true));
+    final release = await hold.released;
+    unawaited(ScreenAwakeService.hold(false));
+    if (mounted && !_closing) {
+      setState(() => _fullTranslation = null);
+      if (release == FullTranslationRelease.cancelled) {
+        _detachAiV2();
+        unawaited(_handleBackButton());
+      } else {
+        _focusNode.requestFocus();
+      }
+    }
+    hold.dispose();
+  }
+
+  void _onFullTranslationChanged() {
+    if (mounted && !_closing) setState(() {});
+  }
+
   Future<void> _open() async {
     try {
       _playbackStarted = false;
@@ -1697,6 +1737,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
         setState(() => _aiPreferenceEnabled = aiSettingEnabled && !aiV2Selected);
       } else {
         _aiPreferenceEnabled = aiSettingEnabled && !aiV2Selected;
+      }
+      if (aiV2Selected &&
+          await V2EnginePreferences().isPretranslateFullEnabled()) {
+        await _waitForFullTranslation();
+        if (!mounted || _closing) return;
       }
       final aiPreferred =
           widget.allowAiSinhala && aiSettingEnabled && !aiV2Selected;
@@ -2670,7 +2715,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// Creates V2 when its kill switch and AI Sinhala are on. With
   /// [forChosenSubtitle] the user asked to translate one subtitle file: only
   /// the kill switch counts, and V2 does not look for a transcript itself.
-  Future<void> _attachAiV2IfEnabled({bool forChosenSubtitle = false}) async {
+  /// [beforePlayback]: the video has not been opened yet.
+  Future<void> _attachAiV2IfEnabled({
+    bool forChosenSubtitle = false,
+    bool beforePlayback = false,
+  }) async {
     if (!widget.allowAiSinhala || _closing || _aiV2 != null) return;
     final gen = ++_aiV2Gen;
     final v2 = await MpvAiSubtitleV2.attachIfEnabled(
@@ -2679,6 +2728,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ? () async => true
           : AiSinhalaPreferencesService.isEnabled,
       userOffset: _subtitleDelay,
+      beforePlayback: beforePlayback,
       title: widget.title,
       item: widget.item,
       episode: widget.episode,
@@ -3755,6 +3805,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _preparePlayerExitInternal() async {
     _closing = true;
+    if (_fullTranslation != null) {
+      _fullTranslation!.cancel();
+      _detachAiV2();
+    }
     // Before the pause and stop below, so they are not read as the host
     // pausing and rewinding the room.
     _watchParty?.detach();
@@ -3843,6 +3897,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    // There is no video to control yet, only one to leave.
+    if ((_fullTranslation?.isVisible ?? false) &&
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
 
     // Once a real TV control has focus, let Flutter's normal focus traversal
     // and ActivateIntent handle DPAD/OK. The root player shortcut layer should
@@ -6048,6 +6108,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _closing = true;
+    _fullTranslation?.cancel();
     _detachAiV2();
     _aiV2Status.dispose();
     _watchParty?.detach();
@@ -6250,6 +6311,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 if (_nextCountdown > 0) _nextEpisodeOverlay(),
                 if (_error == null && _playbackStarted)
                   WatchPartyPlayerOverlay(controlsVisible: _controlsVisible),
+                if (_fullTranslation case final hold? when hold.isVisible)
+                  FullTranslationScreen(hold: hold, title: widget.title),
               ],
             ),
           ),

@@ -104,6 +104,21 @@ class ExoNativeBridgeContractTest(unittest.TestCase):
         )
         self.assertIn("exoPlayer?.releaseAll()", CONFIGURE)
 
+    def test_screen_stays_awake_while_dart_asks_for_it(self):
+        # A film that waits for its subtitle has no player yet.
+        handler = KOTLIN.index('if (call.method == "holdScreenOn") {')
+        self.assertLess(handler, KOTLIN.index('val id = number(call, "id")'))
+        self.assertRegex(
+            KOTLIN[handler:handler + 250],
+            r'screenOnRequested = call\.argument<Boolean>\("on"\) == true\s+updateKeepScreenOn\(\)',
+        )
+        self.assertIn(
+            "val playing = screenOnRequested || sessions.values.any { it.isPlayingNow() }",
+            KOTLIN,
+        )
+        release = KOTLIN[KOTLIN.index("fun releaseAll()"):]
+        self.assertIn("screenOnRequested = false", release[:200])
+
     def test_media3_version_is_unchanged(self):
         self.assertIn('implementation("androidx.media3:media3-exoplayer:1.9.2")', CONFIGURE)
 
