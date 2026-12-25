@@ -84,6 +84,7 @@ class OrvixExoPlayerChannel(
     private val sessions = HashMap<Long, OrvixExoSession>()
     private var nextId = 1L
     private var keepingScreenOn = false
+    private var screenOnRequested = false
 
     /**
      * The "orvix/exo_surface" platform view: a SurfaceView for the session
@@ -136,6 +137,12 @@ class OrvixExoPlayerChannel(
                 )
                 return
             }
+            if (call.method == "holdScreenOn") {
+                screenOnRequested = call.argument<Boolean>("on") == true
+                updateKeepScreenOn()
+                result.success(null)
+                return
+            }
             val id = number(call, "id")
             val session = if (id == null) null else sessions[id]
             if (id == null || session == null) {
@@ -182,9 +189,11 @@ class OrvixExoPlayerChannel(
      * Keeps the display awake while any Orvix ExoPlayer is playing, as the
      * MPV player does, so an Android TV screensaver or a phone's screen
      * timeout never interrupts a film. Paused or closed players release it.
+     * Dart asks for the same ("holdScreenOn") while a film waits for its
+     * subtitle to be translated.
      */
     private fun updateKeepScreenOn() {
-        val playing = sessions.values.any { it.isPlayingNow() }
+        val playing = screenOnRequested || sessions.values.any { it.isPlayingNow() }
         if (playing == keepingScreenOn) return
         val window = activityRef.get()?.window ?: return
         keepingScreenOn = playing
@@ -196,6 +205,7 @@ class OrvixExoPlayerChannel(
     }
 
     fun releaseAll() {
+        screenOnRequested = false
         for (session in sessions.values) session.release()
         sessions.clear()
         updateKeepScreenOn()
