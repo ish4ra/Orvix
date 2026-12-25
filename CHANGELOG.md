@@ -2,6 +2,17 @@
 
 This file tracks user-visible changes to Orvix. Entries from v0.5.8 onward were reconciled with the tagged source and the published GitHub Release notes. Dates are GitHub Release publication dates (UTC). Versions with an `-alpha` or `-beta` suffix are **prereleases**. v0.7.8 was also published as a prerelease; every other version without a suffix is a stable release. Prerelease lines are summarized as one entry; each prerelease's own notes are on its GitHub Release.
 
+## v0.7.10-beta.8 — public beta (prerelease), 2026-12-25
+
+**Prerelease, Android only** (Android Mobile and Android TV). v0.7.9 remains the current stable release.
+
+- **Android TV look:** a richer lime (`#ADFF00`) and the full official Orvix logo in the side menu, About and Account. Buttons, tabs and menus are slim and compact, and the Home hero and details page are calmer. The source picker fits all its filters on one line and shows more sources at once.
+- **MPV player on Android TV:** the controls now match the ExoPlayer controls and can be reached with the remote. Up or Down shows them and starts on Play. Audio and subtitles, speed, picture size, *Skip intro* and *Up next* all work with the D-pad.
+- **AI Sinhala Engine V2 (opt-in Beta, still default off), the whole film without gaps:** V2 reads the subtitle track of an indexed MKV directly, without downloading the video a second time. It translates 10 minutes ahead at first, and the rest of the film in the background once you keep watching. While a line is still being translated, its English subtitle shows instead of an empty screen.
+- **Quieter AI Sinhala V2:** one short *preparing* notice at the start replaces the "ready" banner that kept coming back. If there will be no Sinhala, V2 says why once. Details stay in the subtitle menu and *Playback info*.
+- **AI Sinhala V2 when the translation service has trouble:** a request that does not answer is given up after 15 seconds, and your own saved Gemini key takes over when there is one. Orvix's translation function (`v2.ts`) is changed to count only delivered lines against the daily quota; this takes effect when the function is redeployed on the server.
+- **Gemini key from phone to TV:** the Orvix account store now keeps every AI key name, so a key saved on the phone can reach the TV with *Sync now*. If the account has no Gemini key, *Sync now* on the TV says so and explains how to add one. Open Orvix on the phone once before pressing *Sync now* on the TV.
+
 ## v0.7.10-beta.7 — public beta (prerelease), 2026-12-23
 
 **Prerelease, Android only** (Android Mobile and Android TV). v0.7.9 remains the current stable release.
