@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orvix/ai_subtitles/secrets/ai_credential_sync.dart';
+import 'package:orvix/ai_subtitles/ui/shared/ai_subtitle_v2_settings_controller.dart';
 import 'package:orvix/screens/account_screen.dart';
 import 'package:orvix/screens/settings_screen.dart';
 import 'package:orvix/services/ai_translation_credentials_service.dart';
@@ -62,6 +63,28 @@ void main() {
       find.descendant(
         of: find.byKey(const ValueKey('tv-settings-gemini')),
         matching: find.text('Configured'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a key saved for Engine V2 on the phone shows on the TV as that',
+      (tester) async {
+    await tester.runAsync(() async {
+      final settings = AiSubtitleV2SettingsController();
+      await settings.load();
+      await settings.selectProvider('gemini');
+      await settings.saveKey(_key);
+      expect(settings.message, 'Key saved and synced to your Orvix account.');
+      settings.dispose();
+      await tv.start();
+    });
+    await showPage(tester, const SettingsScreen(), tv: true);
+    await pumpFor(tester);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('tv-settings-gemini')),
+        matching: find.text('Engine V2 only'),
       ),
       findsOneWidget,
     );

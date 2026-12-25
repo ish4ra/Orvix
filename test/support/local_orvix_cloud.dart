@@ -42,6 +42,9 @@ class LocalOrvixCloud {
   /// this repository, so a test can check what happens if it drops some.
   bool Function(String name) keeps = (_) => true;
 
+  /// Which credential names make a save fail as a whole, for the same reason.
+  bool Function(String name) refuses = (_) => false;
+
   /// The account's row in `orvix_user_state`, or null before the first sync.
   Map<String, dynamic>? userState;
 
@@ -55,6 +58,11 @@ class LocalOrvixCloud {
   /// everywhere.
   bool renewsSignIns = true;
   var _issued = 0;
+  var _ranOut = 0;
+
+  /// The access tokens issued so far have run out, whatever the clock of the
+  /// device that holds them says.
+  void runOutTokens() => _ranOut = _issued;
 
   /// The preferences stored in [userState].
   Map<String, dynamic> get preferences =>
@@ -69,6 +77,7 @@ class LocalOrvixCloud {
           utf8.decode(base64Url.decode(base64Url.normalize(parts[1])))) as Map;
       return claims['sub'] == userId &&
           claims['role'] == 'authenticated' &&
+          int.parse('${claims['session_id']}'.split('-').last) > _ranOut &&
           (claims['exp'] as int) * 1000 > DateTime.now().millisecondsSinceEpoch;
     } catch (_) {
       return false;
@@ -140,6 +149,13 @@ class LocalOrvixCloud {
         return replyJson(response, credentials);
       case 'POST /rest/v1/rpc/save_orvix_credentials':
         final payload = request.json['p_payload'] as Map;
+        if (payload.keys.any((name) => refuses(name as String))) {
+          return replyJson(
+            response,
+            {'code': '22023', 'message': 'Unsupported credential'},
+            status: 400,
+          );
+        }
         credentials = {
           for (final entry in payload.entries)
             if (keeps(entry.key as String))

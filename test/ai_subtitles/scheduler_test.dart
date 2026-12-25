@@ -3,9 +3,12 @@
 // so every test is deterministic.
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orvix/ai_subtitles/core/coverage_set.dart';
 import 'package:orvix/ai_subtitles/core/normalized_cue.dart';
+import 'package:orvix/ai_subtitles/core/source_identity.dart';
 import 'package:orvix/ai_subtitles/core/subtitle_timeline.dart';
 import 'package:orvix/ai_subtitles/schedule/session_state.dart';
 import 'package:orvix/ai_subtitles/schedule/translation_scheduler.dart';
@@ -31,6 +34,7 @@ class _Rig {
     AiSubtitleMetrics? metrics,
     int sessionGen = 1,
     List<NormalizedCue>? cueList,
+    SubtitleTimeline? timeline,
     ScriptedProvider? provider,
   }) : time = ManualTimeSource() {
     clock = FakePlaybackClock(time: time, position: position, playing: playing);
@@ -43,10 +47,9 @@ class _Rig {
       ),
       clock: () => time.now,
     );
-    timeline = SubtitleTimeline(cueList ?? dialogueCues(cues));
     scheduler = TranslationScheduler(
       clock: clock,
-      timeline: timeline,
+      timeline: timeline ?? SubtitleTimeline(cueList ?? dialogueCues(cues)),
       provider: this.provider,
       governor: governor,
       journal: journal,
@@ -62,7 +65,6 @@ class _Rig {
   late final FakePlaybackClock clock;
   late final ScriptedProvider provider;
   late final RateGovernor governor;
-  late final SubtitleTimeline timeline;
   late final TranslationScheduler scheduler;
   final TranslationJournal? journal;
 
@@ -176,8 +178,9 @@ void main() {
       expect(shown.single.isTranslated, isTrue);
       expect(shown.single.sinhala!.text, fakeSinhalaFor('1'));
       // Timing is the English cue's, untouched.
-      expect(shown.single.sinhala!.start, rig.timeline.cues.first.start);
-      expect(shown.single.sinhala!.end, rig.timeline.cues.first.end);
+      expect(
+          shown.single.sinhala!.start, rig.scheduler.timeline.cues.first.start);
+      expect(shown.single.sinhala!.end, rig.scheduler.timeline.cues.first.end);
 
       call.item('2');
       await rig.settle();
@@ -251,17 +254,14 @@ void main() {
   });
 
   group('seek', () {
-    test('a 250 ms debounce, then far batches are cancelled and near ones kept',
+    test('after a 250 ms debounce one request makes room, the farthest',
         () async {
-      // 400 cues, one every 3 s (20 minutes). Concurrency 2: two batches.
+      // 400 cues, one every 3 s (20 minutes). Two requests at a time.
       final rig = _Rig(cues: 400, concurrency: 2);
       rig.scheduler.start();
       await rig.settle();
-      expect(rig.provider.calls, hasLength(2));
-      final first = rig.provider.calls[0];
-      final second = rig.provider.calls[1];
+      final [first, second] = rig.provider.calls;
 
-      // Seek 90 s ahead: still within 2 minutes of both batches' cues.
       rig.clock.seek(const Duration(seconds: 90));
       await rig.advance(const Duration(milliseconds: 100));
       expect(rig.scheduler.timelineGen, 0, reason: 'still debouncing');
@@ -272,12 +272,34 @@ void main() {
       await rig.advance(const Duration(milliseconds: 60));
       expect(rig.scheduler.timelineGen, 1);
 
-      // Both early batches are > 2 min from 15:00: cancelled.
-      expect(first.cancelled, isTrue);
-      expect(second.cancelled, isTrue);
       // New work starts at the new playhead (cue 301 starts at 900 s).
-      final fresh = rig.provider.calls.skip(2).first;
-      expect(fresh.cueNumbers.first, 301);
+      expect(first.cancelled, isTrue);
+      expect(rig.provider.calls, hasLength(3));
+      expect(rig.last.cueNumbers.first, 301);
+      // The other one is paid for, and its lines are kept for a way back.
+      expect(second.cancelled, isFalse);
+      second.replyAll();
+      await rig.settle();
+      expect(rig.scheduler.isTranslated(second.cueNumbers.first - 1), isTrue);
+      await rig.dispose();
+    });
+
+    test('nothing is cancelled while there is room for the new lines',
+        () async {
+      final rig = _Rig(
+        cueList: <NormalizedCue>[
+          ...dialogueCues(8),
+          ...dialogueCues(20, start: const Duration(minutes: 15)),
+        ],
+        concurrency: 2,
+      );
+      rig.scheduler.start();
+      await rig.settle();
+      final first = rig.provider.calls.single;
+      rig.clock.seek(const Duration(minutes: 15));
+      await rig.advance(const Duration(milliseconds: 300));
+      expect(rig.last.cueNumbers.first, 9);
+      expect(first.cancelled, isFalse);
       await rig.dispose();
     });
 
@@ -616,6 +638,48 @@ void main() {
       await rig.dispose();
     });
 
+    test('asks once more ten minutes after the daily limit', () async {
+      final rig = _Rig(cues: 400, concurrency: 1, playing: true);
+      rig.scheduler.start();
+      await rig.settle();
+      rig.last.fail(ErrorClass.dailyQuota);
+      await rig.settle();
+      await rig.advance(const Duration(minutes: 9));
+      expect(rig.provider.calls, hasLength(1));
+      // Still used up: one request, and nothing changes on screen.
+      await rig.advance(const Duration(minutes: 1, seconds: 1));
+      expect(rig.provider.calls, hasLength(2));
+      expect(rig.scheduler.snapshot.degradedReason, ErrorClass.dailyQuota);
+      rig.last.fail(ErrorClass.dailyQuota);
+      await rig.settle();
+      await rig.advance(const Duration(minutes: 9));
+      expect(rig.provider.calls, hasLength(2));
+      // A new day.
+      await rig.advance(const Duration(minutes: 1, seconds: 1));
+      expect(rig.provider.calls, hasLength(3));
+      rig.last.replyAll();
+      await rig.settle();
+      expect(rig.scheduler.snapshot.degradedReason, isNull);
+      expect(rig.last.isOpen, isTrue, reason: 'it goes on');
+      await rig.dispose();
+    });
+
+    test('a reply that breaks off half-way holds nothing back', () async {
+      final rig = _Rig(cues: 60, concurrency: 1);
+      rig.scheduler.start();
+      await rig.settle();
+      final first = rig.last;
+      for (final id in first.ids.take(3)) {
+        first.item(id);
+      }
+      first.fail(ErrorClass.transient);
+      await rig.settle();
+      expect(rig.provider.calls, hasLength(2), reason: 'no pause');
+      expect(rig.last.ids.first, first.ids[3]);
+      expect(rig.scheduler.snapshot.degradedReason, isNull);
+      await rig.dispose();
+    });
+
     test('what stopped the provider is not replaced by a later hiccup',
         () async {
       final rig = _Rig(cues: 60, concurrency: 2);
@@ -628,6 +692,177 @@ void main() {
       second.fail(ErrorClass.transient);
       await rig.settle();
       expect(rig.scheduler.snapshot.degradedReason, ErrorClass.dailyQuota);
+      await rig.dispose();
+    });
+  });
+
+  group('a transcript that is still being read', () {
+    // The lines up to [to], and what is known of the title with them.
+    SubtitleTimeline read(List<NormalizedCue> film, Duration to,
+            {Duration from = Duration.zero}) =>
+        SubtitleTimeline(
+          film.where((cue) => cue.start >= from && cue.start < to),
+          read: CoverageSet()..add(from, to),
+        );
+
+    final film = dialogueCues(400);
+    const minute = Duration(minutes: 1);
+
+    test('no request is lost and no line is asked for twice', () async {
+      final rig = _Rig(timeline: read(film, minute), concurrency: 2);
+      rig.scheduler.start();
+      await rig.settle();
+      final [first, second] = rig.provider.calls;
+      expect([...first.cueNumbers, ...second.cueNumbers],
+          [for (var i = 1; i <= 20; i++) i]);
+      // It grows every second, as it does while a film is read.
+      for (var seconds = 61; seconds < 120; seconds++) {
+        rig.scheduler.updateTimeline(read(film, Duration(seconds: seconds)));
+        await rig.advance(const Duration(seconds: 1));
+      }
+      expect(first.cancelled || second.cancelled, isFalse);
+      first.replyAll();
+      second.replyAll();
+      await rig.settle();
+      expect(rig.scheduler.translatedCueCount, 20);
+      final asked = rig.provider.calls.expand((call) => call.ids).toList();
+      expect(asked.toSet(), hasLength(asked.length));
+      await rig.dispose();
+    });
+
+    test('an answer finds its line after earlier lines came in', () async {
+      // Resumed at 10:00; the part before it is read later.
+      const resumed = Duration(minutes: 10);
+      final rig = _Rig(
+          timeline: read(film, const Duration(minutes: 11), from: resumed),
+          position: resumed,
+          concurrency: 1);
+      rig.scheduler.start();
+      await rig.settle();
+      expect(rig.last.ids.first, '1');
+      rig.scheduler.updateTimeline(SubtitleTimeline(film));
+      rig.last.item('1');
+      await rig.settle();
+      expect(rig.scheduler.isTranslated(0), isFalse);
+      expect(rig.scheduler.isTranslated(200), isTrue);
+      expect(
+          rig.scheduler
+              .cuesAt(resumed + const Duration(seconds: 1))
+              .single
+              .isTranslated,
+          isTrue);
+      await rig.dispose();
+    });
+
+    test('better timing moves the Sinhala and the running requests along',
+        () async {
+      final rig = _Rig(cueList: film.sublist(0, 20), concurrency: 1);
+      rig.scheduler.start();
+      await rig.settle();
+      final call = rig.last..item('1');
+      await rig.settle();
+      const later = Duration(seconds: 40);
+      rig.scheduler.updateTimeline(
+        SubtitleTimeline(<NormalizedCue>[
+          for (final cue in film.sublist(0, 20))
+            cue.copyWith(start: cue.start + later, end: cue.end + later),
+        ]),
+        timingTrust: TimingTrust.aligned,
+      );
+      expect(call.cancelled, isFalse);
+      call.item('2');
+      await rig.settle();
+      expect(rig.scheduler.cuesAt(const Duration(seconds: 1)), isEmpty);
+      for (final at in <int>[41, 44]) {
+        final shown = rig.scheduler.cuesAt(Duration(seconds: at)).single;
+        expect(shown.sinhala?.start, shown.source.start);
+      }
+      expect(rig.scheduler.snapshot.timingTrust, TimingTrust.aligned);
+      await rig.dispose();
+    });
+
+    test('a request for lines that are not in the film is given up', () async {
+      final rig = _Rig(cueList: film.sublist(0, 8), concurrency: 1);
+      rig.scheduler.start();
+      await rig.settle();
+      final stale = rig.last;
+      rig.scheduler.updateTimeline(SubtitleTimeline(<NormalizedCue>[
+        for (final cue in dialogueCues(8))
+          cue.copyWith(lines: <CueLine>[
+            CueLine('Another film says ${cue.start.inSeconds} here'),
+          ]),
+      ]));
+      await rig.settle();
+      expect(stale.cancelled, isTrue);
+      expect(rig.last, isNot(same(stale)));
+      expect(rig.last.cueNumbers.first, 1);
+      await rig.dispose();
+    });
+
+    test('a few lines that can wait go with the next ones', () async {
+      final rig = _Rig(
+        timeline: read(film, minute),
+        concurrency: 1,
+        playing: true,
+      );
+      rig.scheduler.start();
+      await rig.settle();
+      rig.last.replyAll();
+      await rig.settle();
+      rig.last.replyAll();
+      await rig.settle();
+      expect(rig.scheduler.translatedCueCount, 20);
+      final before = rig.provider.calls.length;
+      // Two more lines, due in a minute.
+      rig.scheduler.updateTimeline(read(film, const Duration(seconds: 66)));
+      await rig.settle();
+      expect(rig.provider.calls, hasLength(before));
+      // Nothing else comes: they go out in time all the same.
+      await rig.advance(const Duration(seconds: 40));
+      expect(rig.last.cueNumbers, <int>[21, 22]);
+      await rig.dispose();
+    });
+
+    test('its end is not the end of the film', () async {
+      final rig = _Rig(timeline: read(film, minute), concurrency: 2);
+      rig.scheduler.start();
+      await rig.settle();
+      for (final call in rig.provider.calls) {
+        call.replyAll();
+      }
+      await rig.settle();
+      expect(rig.scheduler.snapshot.readyAhead, minute);
+      // At 0:55 there are five seconds left, whatever comes after them.
+      rig.clock.seek(const Duration(seconds: 55));
+      await rig.advance(const Duration(milliseconds: 300));
+      expect(rig.scheduler.snapshot.phase, AiSubtitleSessionPhase.catchingUp);
+      expect(rig.scheduler.snapshot.lacksSinhala, isFalse);
+      rig.clock.seek(minute);
+      await rig.advance(const Duration(milliseconds: 300));
+      expect(rig.scheduler.snapshot.lacksSinhala, isTrue);
+      await rig.dispose();
+    });
+  });
+
+  group('how far ahead', () {
+    test('ten minutes at first, the whole title once it is being watched',
+        () async {
+      // Two hours, one cue every 3 s.
+      final rig = _Rig(cues: 2400, concurrency: 1, playing: true);
+      rig.scheduler.start();
+      int lastPending() =>
+          rig.scheduler.pendingInDeadlineOrder().reduce(math.max);
+      await rig.settle();
+      expect(lastPending(), inInclusiveRange(199, 201));
+      await rig.advance(const Duration(minutes: 9));
+      expect(lastPending(), lessThan(400));
+      // A pause is not watching.
+      rig.clock.pause();
+      await rig.advance(const Duration(minutes: 30));
+      expect(lastPending(), lessThan(400));
+      rig.clock.play();
+      await rig.advance(const Duration(minutes: 2));
+      expect(lastPending(), 2399);
       await rig.dispose();
     });
   });

@@ -5,10 +5,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orvix/ai_subtitles/secrets/ai_credential_sync.dart';
 import 'package:orvix/ai_subtitles/ui/shared/ai_subtitle_v2_settings_controller.dart';
 import 'package:orvix/screens/account_screen.dart';
+import 'package:orvix/services/ai_sinhala_preferences_service.dart';
 import 'package:orvix/services/ai_translation_credentials_service.dart';
 import 'package:orvix/services/orvix_account_service.dart';
 
@@ -105,7 +107,8 @@ void main() {
     // the debrid names, this is what the app would see.
     cloud.keeps = (name) => !name.startsWith('orvix_ai_');
     await addGeminiKeyInSettings(tester, _key);
-    await pumpUntilText(tester, 'It did not reach your Orvix account yet');
+    await pumpUntilText(tester, 'Your Orvix account did not keep it');
+    expect(find.textContaining('use Pair via Phone QR'), findsOneWidget);
 
     await showPage(tester, AccountScreen(onAuthChanged: () {}));
     await pumpUntilText(tester, 'Sync now');
@@ -140,6 +143,92 @@ void main() {
       _groqKeyName,
       'orvix.ai_subtitles.v2.provider_choice',
     });
+  });
+
+  testWidgets('a TV with AI Sinhala on is told that no key is there to copy',
+      (tester) async {
+    await tester.runAsync(() async {
+      await tv.start();
+      await AiSinhalaPreferencesService.setEnabled(true);
+    });
+    final realFont = await loadTvFonts();
+    setTvCanvas(tester, tvCanvases['1080p']!);
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(brightness: Brightness.dark, fontFamily: 'Roboto'),
+      home: Scaffold(body: AccountScreen(onAuthChanged: () {})),
+    ));
+    await tester.pump();
+    await syncNowOnTv(tester);
+    expect(
+        messageOnTv(tester),
+        endsWith('\nAI Sinhala: Your account has no Gemini key yet. Save it in '
+            'Settings on your phone, signed in to this account, or use Pair '
+            'via Phone QR in AI Sinhala V2 settings.'));
+    if (realFont) {
+      final paragraph = tester.renderObject<RenderParagraph>(find.descendant(
+          of: find.byKey(const ValueKey('tv-account-message')),
+          matching: find.byType(RichText)));
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(paragraph.localToGlobal(Offset(0, paragraph.size.height)).dy,
+          lessThanOrEqualTo(540));
+    }
+  });
+
+  testWidgets('without AI Sinhala, Sync now does not talk about its keys',
+      (tester) async {
+    await tester.runAsync(tv.start);
+    await showPage(tester, AccountScreen(onAuthChanged: () {}), tv: true);
+    await tester.pump();
+    await syncNowOnTv(tester);
+    expect(messageOnTv(tester), isNot(contains('AI Sinhala')));
+  });
+
+  test('a fresh TV still takes "AI Sinhala on" from the account', () async {
+    // Asking whether it is on stores "off" when nothing was stored yet.
+    cloud.userState = {
+      'preferences': {'orvix_ai_sinhala_enabled_v5': true},
+    };
+    final fresh = TestDevice.tv();
+    await fresh.start();
+    await fresh.signIn();
+    expect(await AiSinhalaPreferencesService.isEnabled(), isTrue);
+  });
+
+  test('a store that refuses the AI names does not stop the providers',
+      () async {
+    const debrid = 'orvix_torbox_api_token_v1';
+    cloud.refuses = (name) => name.startsWith('orvix_ai_');
+    await const FlutterSecureStorage()
+        .write(key: debrid, value: 'made-up-torbox-token');
+    await AiTranslationCredentialsService.setGeminiApiKey(_key);
+
+    expect(await OrvixAccountService.aiTranslationKeySaved(),
+        ProviderCredentialSyncResult.notKept);
+    expect(cloud.credentials, {debrid: 'made-up-torbox-token'});
+
+    final result = await OrvixAccountService.mergeCloudIntoLocal();
+    expect(result.hasFailure, isFalse);
+    expect(result.providers!.ai.notKept, {'Gemini'});
+
+    // The next sync delivers it once the store takes it.
+    cloud.refuses = (_) => false;
+    await OrvixAccountService.mergeCloudIntoLocal();
+    expect(cloud.credentials, {
+      debrid: 'made-up-torbox-token',
+      AiTranslationCredentialsService.accountKey: _key,
+    });
+  });
+
+  test('a save that fails for another reason is still a failed sync',
+      () async {
+    cloud.refuses = (_) => true;
+    await AiTranslationCredentialsService.setGeminiApiKey(_key);
+    await const FlutterSecureStorage()
+        .write(key: 'orvix_torbox_api_token_v1', value: 'made-up-torbox-token');
+    expect(await OrvixAccountService.aiTranslationKeySaved(),
+        ProviderCredentialSyncResult.failed);
+    expect((await OrvixAccountService.mergeCloudIntoLocal()).credentialsFailed,
+        isTrue);
   });
 
   test('a key this device cannot save or read is named', () async {

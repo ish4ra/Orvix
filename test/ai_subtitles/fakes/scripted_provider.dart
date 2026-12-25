@@ -94,6 +94,8 @@ class ScriptedProvider implements SubtitleTranslationProvider {
 
   final List<ScriptedCall> calls = <ScriptedCall>[];
 
+  ScriptedCall get last => calls.last;
+
   List<ScriptedCall> get open =>
       calls.where((call) => call.isOpen).toList(growable: false);
 

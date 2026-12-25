@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:orvix/ai_subtitles/acquire/media_context.dart';
 import 'package:orvix/ai_subtitles/acquire/sources/transcript_source.dart';
 import 'package:orvix/ai_subtitles/ai_subtitle_controller.dart';
-import 'package:orvix/ai_subtitles/core/normalized_cue.dart';
 import 'package:orvix/ai_subtitles/core/source_identity.dart';
 import 'package:orvix/ai_subtitles/render/mpv_ai_subtitle_v2.dart';
 import 'package:orvix/ai_subtitles/render/sinhala_subtitle_layer.dart';
@@ -177,8 +176,9 @@ void main() {
       await h.settle();
       expect(h.controller.snapshot.timingTrust, TimingTrust.aligned);
       expect(h.controller.snapshot.needsManualSync, isFalse);
-      // A new timeline, translated by a new scheduler.
-      expect(identical(h.controller.scheduler, firstScheduler), isFalse);
+      // The same scheduler goes on with the new timeline, so no line that is
+      // being translated is lost.
+      expect(h.controller.scheduler, same(firstScheduler));
       // An aligned transcript that covers the title stops extraction.
       expect(h.embedded.cancelled, isTrue);
       expect(h.addon.cancelled, isTrue);

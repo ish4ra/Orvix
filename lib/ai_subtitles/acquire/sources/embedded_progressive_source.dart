@@ -1,108 +1,108 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import '../../core/cancel_token.dart';
+import '../../core/coverage_set.dart';
+import '../../core/normalized_cue.dart';
 import '../../core/source_identity.dart';
 import '../extraction/extraction_backend.dart';
 import '../media_context.dart';
 import 'transcript_source.dart';
 
-/// Media-time intervals already extracted, merged and sorted.
-class CoverageSet {
-  final List<(Duration, Duration)> _ranges = <(Duration, Duration)>[];
-
-  List<(Duration, Duration)> get ranges =>
-      List<(Duration, Duration)>.unmodifiable(_ranges);
-
-  bool get isEmpty => _ranges.isEmpty;
-
-  void add(Duration from, Duration to) {
-    if (to <= from) return;
-    var start = from;
-    var end = to;
-    final kept = <(Duration, Duration)>[];
-    for (final range in _ranges) {
-      if (range.$2 < start || range.$1 > end) {
-        kept.add(range);
-      } else {
-        if (range.$1 < start) start = range.$1;
-        if (range.$2 > end) end = range.$2;
-      }
-    }
-    kept.add((start, end));
-    kept.sort((a, b) => a.$1.compareTo(b.$1));
-    _ranges
-      ..clear()
-      ..addAll(kept);
-  }
-
-  bool covers(Duration at) =>
-      _ranges.any((range) => range.$1 <= at && at < range.$2);
-
-  /// The end of the covered run containing [at], or [at] when uncovered.
-  Duration coveredUntil(Duration at) {
-    for (final range in _ranges) {
-      if (range.$1 <= at && at < range.$2) return range.$2;
-    }
-    return at;
-  }
-}
-
 class EmbeddedExtractionConfig {
   const EmbeddedExtractionConfig({
     this.window = const Duration(seconds: 30),
+    this.longestWindow = const Duration(minutes: 2),
+    this.timePerWindow = const Duration(seconds: 15),
     this.lookahead = const Duration(seconds: 90),
+    this.longestLookahead = const Duration(minutes: 5),
     this.preroll = const Duration(seconds: 3),
+    this.headStart = const Duration(seconds: 10),
     this.idlePoll = const Duration(seconds: 1),
+    this.firstRetry = const Duration(seconds: 2),
+    this.longestRetry = const Duration(seconds: 15),
+    this.patience = 3,
+    this.probeRetries = const <Duration>[
+      Duration(seconds: 10),
+      Duration(minutes: 1),
+      Duration(minutes: 5),
+    ],
     this.minEnglishScore = 1,
   });
 
-  /// Media time read by one extraction run.
+  /// Media time read by one extraction run, until it is known how fast the
+  /// video can be read.
   final Duration window;
+  final Duration longestWindow;
 
-  /// Bandwidth cap: never read more than this far ahead of the playhead.
+  /// How long one run should take. Every run opens the video again, so a
+  /// fast connection reads more of it at once.
+  final Duration timePerWindow;
+
+  /// Bandwidth cap: how far ahead of the playhead the video is read at
+  /// first. The cap grows with the time spent on the title, up to
+  /// [longestLookahead]. A title that is given up soon costs little, and in
+  /// one that is watched a few minutes are in hand when the connection drops
+  /// or slows down.
   final Duration lookahead;
+  final Duration longestLookahead;
 
   /// Start this much before the playhead, so the cue on screen is read.
   final Duration preroll;
 
-  /// How often the playhead is checked while the lookahead is full.
+  /// When the video cannot be read as fast as it plays, the next run starts
+  /// far enough ahead to have its last line this long before it is spoken.
+  final Duration headStart;
+
+  /// How often the playhead is checked.
   final Duration idlePoll;
+
+  /// Pause after a run that failed. It doubles up to [longestRetry].
+  final Duration firstRetry;
+  final Duration longestRetry;
+
+  /// Failures in a row after which a video that never gave a line is left to
+  /// the next backend, and after which the resolver hears that there is
+  /// trouble with one that did.
+  final int patience;
+
+  /// When no backend could open the video, how long until they are all asked
+  /// again. The first time is the busiest moment, while the player fills its
+  /// buffer.
+  final List<Duration> probeRetries;
 
   /// Tracks scoring below this are used only when they are safely unlabeled.
   final int minEnglishScore;
 }
 
-/// Waits [delay] or until [cancel] fires, whichever is first.
-typedef CancellableDelay = Future<void> Function(
-  Duration delay,
-  CancelToken cancel,
-);
-
-Future<void> _defaultDelay(Duration delay, CancelToken cancel) =>
-    Future.any(<Future<void>>[
-      Future<void>.delayed(delay),
-      cancel.whenCancelled,
-    ]);
-
 /// The video's own English text track, extracted while it plays: exact
 /// timing, delivered as [CueChunk]s from the playhead on.
 ///
-/// Backends are tried in order (stream server route, then FFmpegKit). The
-/// extractor stays at most [EmbeddedExtractionConfig.lookahead] ahead of the
-/// playhead, keeps track of what it covered, and restarts at the playhead
-/// after a seek into an uncovered part. On iOS it never applies (D8:
-/// external text subtitles only).
+/// Backends are tried in order. The first one that can open the video reads
+/// on until the whole track is known or the session ends: it follows the
+/// playhead after a seek and starts over after a lost connection. A backend
+/// that has to download the video for its lines stays within
+/// [EmbeddedExtractionConfig.lookahead]; one that reads the lines alone (see
+/// [ProbedTracks.readsOnlySubtitles]) goes straight through. On iOS it never
+/// applies (D8: external text subtitles only).
 class EmbeddedProgressiveSource implements TranscriptSource {
   EmbeddedProgressiveSource({
     required List<ProgressiveExtractionBackend> backends,
     required this.playhead,
     this.config = const EmbeddedExtractionConfig(),
     CancellableDelay? delay,
+    Duration Function()? monotonicNow,
     bool Function()? isIos,
   })  : backends = List<ProgressiveExtractionBackend>.unmodifiable(backends),
-        _delay = delay ?? _defaultDelay,
+        _delay = delay ?? cancellableDelay,
+        _now = monotonicNow ?? _stopwatch(),
         _isIos = isIos ?? (() => Platform.isIOS);
+
+  static Duration Function() _stopwatch() {
+    final watch = Stopwatch()..start();
+    return () => watch.elapsed;
+  }
 
   final List<ProgressiveExtractionBackend> backends;
 
@@ -110,9 +110,18 @@ class EmbeddedProgressiveSource implements TranscriptSource {
   final Duration Function() playhead;
   final EmbeddedExtractionConfig config;
   final CancellableDelay _delay;
+  final Duration Function() _now;
   final bool Function() _isIos;
 
+  /// The parts of the title whose lines are known.
   final CoverageSet coverage = CoverageSet();
+
+  /// The whole track was delivered.
+  bool _knowsAll = false;
+
+  /// How many times faster than it plays the video is read, opening it
+  /// included. Null until that was measured.
+  double? _speed;
 
   /// The backend in use, once one probed successfully.
   ProgressiveExtractionBackend? activeBackend;
@@ -142,156 +151,238 @@ class EmbeddedProgressiveSource implements TranscriptSource {
       yield SourceFailed(id, reason: 'not on iOS', notFound: true);
       return;
     }
-    for (final backend in backends) {
-      if (cancel.isCancelled) return;
-      if (!backend.isSupported(context)) continue;
-      ProbedTracks? probe;
-      try {
-        probe = await backend.probeTracks(context, cancel);
-      } catch (_) {
-        probe = null;
-      }
-      if (cancel.isCancelled) return;
-      if (probe == null) continue;
-
-      final choice = chooseTrack(probe.tracks,
-          preferredLanguage: context.preferredTrackLang,
-          minScore: config.minEnglishScore);
-      if (choice == null) {
-        final bitmap = bitmapEnglishTrack(probe.tracks);
-        if (bitmap != null) {
-          yield BitmapTrackDetected(id,
-              codec: bitmap.codec,
-              trackIndex: bitmap.trackIndex,
-              language: bitmap.language);
-        } else {
-          yield SourceFailed(id,
-              reason: 'no English text track', notFound: true);
+    for (var round = 0; round <= config.probeRetries.length; round++) {
+      if (round > 0) await _delay(config.probeRetries[round - 1], cancel);
+      for (final backend in backends) {
+        if (cancel.isCancelled) return;
+        if (!backend.isSupported(context)) continue;
+        ProbedTracks? probe;
+        try {
+          probe = await backend.probeTracks(context, cancel);
+        } catch (_) {
+          probe = null;
         }
-        return;
+        if (cancel.isCancelled) return;
+        if (probe == null) continue;
+
+        final choice = chooseTrack(probe.tracks,
+            preferredLanguage: context.preferredTrackLang,
+            minScore: config.minEnglishScore,
+            duration: probe.duration ?? context.mediaDuration ?? Duration.zero);
+        if (choice == null) {
+          final bitmap = bitmapEnglishTrack(probe.tracks);
+          if (bitmap != null) {
+            yield BitmapTrackDetected(id,
+                codec: bitmap.codec,
+                trackIndex: bitmap.trackIndex,
+                language: bitmap.language);
+          } else {
+            yield SourceFailed(id,
+                reason: 'no English text track', notFound: true);
+          }
+          return;
+        }
+        activeBackend = backend;
+        activeTrack = choice;
+        yield* _extract(context, backend, choice, probe, cancel);
+        if (cancel.isCancelled || _knowsAll) return;
+        // It cannot read this video after all: try the next backend.
+        activeBackend = null;
+        activeTrack = null;
       }
-      activeBackend = backend;
-      activeTrack = choice;
-      final identity = SourceIdentity(
-        kind: 'embedded',
-        locator: 'track:${choice.trackIndex}',
-        language: 'en',
-        timingTrust: TimingTrust.exact,
-        label: choice.title.isEmpty ? 'embedded' : choice.title,
-      );
-      var unavailable = false;
-      await for (final update
-          in _extract(context, backend, choice, probe, identity, cancel, () {
-        unavailable = true;
-      })) {
-        yield update;
+      if (cancel.isCancelled) return;
+      // Whoever waits for these lines should not wait any longer. But the
+      // film is a long one, and a server that is too busy now may answer
+      // later.
+      if (round == math.min(1, config.probeRetries.length)) {
+        yield SourceFailed(id, reason: 'no extraction backend', notFound: true);
       }
-      if (!unavailable || cancel.isCancelled) return;
-      // The route disappeared under us: try the next backend.
-      activeBackend = null;
-      activeTrack = null;
-    }
-    if (!cancel.isCancelled) {
-      yield SourceFailed(id, reason: 'no extraction backend', notFound: true);
     }
   }
 
+  /// Reads [track] until all of it is known. Ends early only when [cancel]
+  /// fires, or when [backend] turns out not to work for this video.
   Stream<TranscriptUpdate> _extract(
     MediaContext context,
     ProgressiveExtractionBackend backend,
     EmbeddedSubtitleTrack track,
     ProbedTracks probe,
-    SourceIdentity identity,
     CancelToken cancel,
-    void Function() markUnavailable,
   ) async* {
-    var duration = probe.duration ?? context.mediaDuration;
-    var cursor = _clampZero(_playheadNow(context) - config.preroll);
-    while (!cancel.isCancelled) {
-      if (duration != null && cursor >= duration) {
-        yield CueChunk(id,
-            cues: const [],
+    final identity = SourceIdentity(
+      kind: 'embedded',
+      locator: 'track:${track.trackIndex}',
+      language: 'en',
+      timingTrust: TimingTrust.exact,
+      label: track.title.isEmpty ? 'embedded' : track.title,
+    );
+    CueChunk chunkOf(List<NormalizedCue> cues, Duration from, Duration to,
+            {bool isFinal = false}) =>
+        CueChunk(id,
+            cues: cues,
             identity: identity,
-            coveredFrom: cursor,
-            coveredTo: duration,
-            isFinal: true);
-        return;
-      }
+            coveredFrom: from,
+            coveredTo: to,
+            isFinal: isFinal,
+            wholeTrackIsComing: probe.readsOnlySubtitles);
+
+    var duration = probe.duration ?? context.mediaDuration;
+    final opened = _now();
+    _speed = null;
+    // Runs in a row that brought nothing.
+    var failures = 0;
+    while (!cancel.isCancelled) {
       final now = _playheadNow(context);
-      if (_seekedAway(now, cursor)) {
-        cursor = _clampZero(now - config.preroll);
-      } else if (coverage.covers(cursor)) {
-        cursor = coverage.coveredUntil(cursor);
-        continue;
-      }
-      // Every window opens the video again, so it waits until a whole one
-      // (or the rest of the video) fits into the lookahead.
-      var end = cursor + config.window;
-      if (duration != null && end > duration) end = duration;
-      if (end > now + config.lookahead) {
+      final part = _nextPart(
+        now,
+        duration,
+        lookahead: probe.readsOnlySubtitles && duration != null
+            ? null
+            : _between(
+                config.lookahead, _now() - opened, config.longestLookahead),
+        // Now and then it is only this place that cannot be read.
+        skip: failures >= config.patience && failures.isOdd
+            ? config.window
+            : Duration.zero,
+      );
+      if (part == null) {
+        if (duration != null &&
+            coverage.coveredUntil(Duration.zero) >= duration) {
+          _knowsAll = true;
+          yield chunkOf(const [], Duration.zero, duration, isFinal: true);
+          return;
+        }
         await _delay(config.idlePoll, cancel);
         continue;
       }
-      var window = end - cursor;
-      if (window < const Duration(seconds: 1))
-        window = const Duration(seconds: 1);
 
+      final (from, to) = part;
+      final run = CancelTokenSource(parent: cancel);
+      unawaited(_endAfterSeek(run, context, now, from, to));
+      final started = _now();
+      var reached = from;
       var windowDone = false;
-      var seekedAway = false;
-      var reached = cursor;
+      var usable = true;
       try {
         await for (final chunk in backend.extractWindow(
           context,
           track,
-          from: cursor,
-          window: window,
+          from: from,
+          window: to - from,
           probe: probe,
-          cancel: cancel,
+          cancel: run.token,
         )) {
-          if (cancel.isCancelled) return;
+          if (run.isCancelled) break;
           duration ??= chunk.mediaDuration;
-          if (chunk.coveredTo > reached) reached = chunk.coveredTo;
           windowDone = chunk.windowDone;
-          coverage.add(cursor, reached);
-          final isFinal = windowDone && duration != null && reached >= duration;
-          if (chunk.cues.isEmpty && !isFinal && !windowDone) continue;
-          yield CueChunk(id,
-              cues: chunk.cues,
-              identity: identity,
-              coveredFrom: cursor,
-              coveredTo: reached,
-              isFinal: isFinal);
-          if (isFinal) return;
-          // The rest of this window can wait; the viewer is elsewhere.
-          seekedAway =
-              !windowDone && _seekedAway(_playheadNow(context), cursor);
-          if (seekedAway) break;
+          if (chunk.coveredTo > reached) reached = chunk.coveredTo;
+          final further = coverage.add(from, reached);
+          if (further || chunk.cues.isNotEmpty) {
+            yield chunkOf(chunk.cues, from, reached);
+          }
         }
       } on ExtractionUnavailable {
-        markUnavailable();
-        return;
+        usable = false;
       } catch (_) {
-        if (cancel.isCancelled) return;
-        yield SourceFailed(id, reason: 'extraction failed');
-        return;
+        // Like a run that ended early.
       }
-      if (cancel.isCancelled) return;
-      if (seekedAway) continue;
-      if (!windowDone && reached <= cursor) {
-        // Nothing could be read here (network error): give up rather than
-        // spin; the resolver falls back to online transcripts.
-        yield SourceFailed(id, reason: 'extraction stopped');
-        return;
+      final elsewhere = run.isCancelled;
+      run.cancel('done');
+      if (cancel.isCancelled || !usable) return;
+      _measure(reached - from, _now() - started);
+      if (windowDone || elsewhere) {
+        failures = 0;
+        continue;
       }
-      cursor = windowDone ? cursor + window : reached;
+      // Cut short, mostly by the connection.
+      failures = reached > from ? 1 : failures + 1;
+      if (failures >= config.patience) {
+        if (coverage.isEmpty) return;
+        yield SourceFailed(id, reason: 'the video cannot be read right now');
+      }
+      await _delay(_retryAfter(failures), cancel);
     }
   }
 
-  /// Whether a seek took the playhead [now] to a part that has not been
-  /// read, away from the window at [cursor].
-  bool _seekedAway(Duration now, Duration cursor) =>
-      !coverage.covers(now) &&
-      (now < cursor - config.window || now > cursor + config.window);
+  /// What to read next, or null when there is nothing (more) to read now.
+  /// Without a [lookahead] that is the whole title, from [now] on first.
+  (Duration, Duration)? _nextPart(
+    Duration now,
+    Duration? duration, {
+    required Duration? lookahead,
+    required Duration skip,
+  }) {
+    final speed = _speed;
+    var window = lookahead == null ? config.longestWindow : config.window;
+    if (lookahead != null && speed != null) {
+      // Several windows have to fit into the lookahead, or it would sit idle
+      // until the viewer has caught up with it.
+      window = _between(window, config.timePerWindow * speed,
+          _between(window, lookahead ~/ 3, config.longestWindow));
+    }
+    var start = coverage.covers(now) ? now : _clampZero(now - config.preroll);
+    var reach = lookahead;
+    if (reach != null && speed != null && speed < 1) {
+      // The viewer is faster. Lines that come too late help nobody, so leave
+      // some to the player's own subtitles and get the next ones in time.
+      final lag = window * (1 / math.max(speed, 0.2) - 1) + config.headStart;
+      start = now + lag;
+      reach += lag;
+    }
+    var from = coverage.coveredUntil(start);
+    if (skip > Duration.zero) from = coverage.coveredUntil(from + skip);
+    if (duration != null && from >= duration) {
+      if (reach != null) return null;
+      from = coverage.coveredUntil(Duration.zero);
+      if (from >= duration) return null;
+    }
+    var to = from + window;
+    if (duration != null && to > duration) to = duration;
+    final known = coverage.nextCoveredAfter(from);
+    if (known != null && known < to) to = known;
+    // Every run opens the video again, so it waits until all of it fits.
+    if (reach != null && to > now + reach) return null;
+    const shortest = Duration(seconds: 1);
+    return (from, to - from < shortest ? from + shortest : to);
+  }
+
+  /// Ends [run], which reads [from] to [to], once the viewer has jumped to a
+  /// place that is not known yet and that it will not get to.
+  Future<void> _endAfterSeek(
+    CancelTokenSource run,
+    MediaContext context,
+    Duration playhead,
+    Duration from,
+    Duration to,
+  ) async {
+    var before = playhead;
+    var jumped = false;
+    while (!run.isCancelled) {
+      await _delay(config.idlePoll, run.token);
+      if (run.isCancelled) return;
+      final now = _playheadNow(context);
+      if ((now - before).abs() > config.idlePoll * 5) jumped = true;
+      before = now;
+      if (jumped && !coverage.covers(now) && (now < from || now > to)) {
+        run.cancel('the viewer is elsewhere');
+      }
+    }
+  }
+
+  void _measure(Duration read, Duration took) {
+    if (read < const Duration(seconds: 5)) return;
+    final speed = read.inMicroseconds / math.max(1, took.inMicroseconds);
+    final before = _speed;
+    _speed = before == null ? speed : (before + speed) / 2;
+  }
+
+  Duration _retryAfter(int failures) {
+    final wait = config.firstRetry * math.pow(2, math.min(failures, 8) - 1);
+    return wait < config.longestRetry ? wait : config.longestRetry;
+  }
+
+  static Duration _between(Duration low, Duration value, Duration high) =>
+      value < low ? low : (value > high ? high : value);
 
   Duration _playheadNow(MediaContext context) {
     try {
@@ -307,21 +398,28 @@ class EmbeddedProgressiveSource implements TranscriptSource {
   /// The best English text track, or null when there is none worth using.
   ///
   /// Ported from the legacy extractor's scoring: language tags and titles
-  /// that say English, a matching preferred label, minus forced, commentary,
-  /// signs/songs and (slightly) SDH tracks. Tracks tagged with another
-  /// language are never used; an unlabeled, generic track is used only when
-  /// nothing scores.
+  /// that say English, a matching preferred label, minus forced and
+  /// (slightly) SDH tracks. Tracks tagged with another language are never
+  /// used, nor those with only a part of the lines of a film of [duration];
+  /// an unlabeled, generic track is used only when nothing scores.
   static EmbeddedSubtitleTrack? chooseTrack(
     List<EmbeddedSubtitleTrack> tracks, {
     String preferredLanguage = 'en',
     int minScore = 1,
+    Duration duration = Duration.zero,
   }) {
+    // What this film has in any language. A picture is shown and removed.
+    final most = tracks.fold(
+        0,
+        (most, track) =>
+            math.max(most, (track.lines ?? 0) ~/ (track.isBitmap ? 2 : 1)));
     EmbeddedSubtitleTrack? best;
     var bestScore = -1 << 30;
     EmbeddedSubtitleTrack? unlabeled;
     for (final track in tracks) {
       if (track.isBitmap) continue;
       if (_knownNonEnglish(track)) continue;
+      if (_isPartial(track, most, duration)) continue;
       final score = englishScore(track);
       if (score >= minScore && score > bestScore) {
         best = track;
@@ -343,6 +441,34 @@ class EmbeddedProgressiveSource implements TranscriptSource {
     return null;
   }
 
+  /// Whether a track has another text than the dialogue, or only a few lines
+  /// of it, such as the ones in a foreign language: nearly all of the film
+  /// would stay without a subtitle. How many lines there are decides, where
+  /// that is known. "Forced" is also said of whole tracks, and some of the
+  /// others do not say it.
+  static bool _isPartial(
+    EmbeddedSubtitleTrack track,
+    int most,
+    Duration duration,
+  ) {
+    final title = track.title.toLowerCase();
+    if (title.contains('commentary')) return true;
+    if (!title.contains('full') &&
+        !title.contains('dialog') &&
+        const ['signs', 'songs', 'foreign'].any(title.contains)) {
+      return true;
+    }
+    final lines = track.lines;
+    if (lines == null) return title.contains('forced');
+    // A film has about ten lines a minute, a quiet one still five. The
+    // songs of an anime alone can be thousands in another language's track.
+    final minutes = duration.inMinutes;
+    return lines * 2 < minutes || lines * 4 < most && lines < minutes * 5;
+  }
+
+  static bool _isForced(EmbeddedSubtitleTrack track) =>
+      track.isForced || track.title.toLowerCase().contains('forced');
+
   static int englishScore(EmbeddedSubtitleTrack track) {
     final language = track.language;
     final title = track.title.toLowerCase();
@@ -354,13 +480,8 @@ class EmbeddedProgressiveSource implements TranscriptSource {
     if (title.contains('english')) score += 150;
     if (RegExp(r'(^|[^a-z])eng([^a-z]|$)').hasMatch(combined)) score += 120;
     if (RegExp(r'(^|[^a-z])en([^a-z]|$)').hasMatch(combined)) score += 80;
-    if (track.isForced || title.contains('forced')) score -= 400;
-    if (title.contains('commentary')) score -= 220;
-    if (title.contains('foreign') ||
-        title.contains('signs') ||
-        title.contains('songs')) {
-      score -= 100;
-    }
+    // With all of the lines it is only the second choice.
+    if (_isForced(track)) score -= track.lines == null ? 400 : 200;
     if (track.isSdh || title.contains('sdh') || title.contains('hearing')) {
       score -= 15;
     }
@@ -394,6 +515,8 @@ class EmbeddedProgressiveSource implements TranscriptSource {
         title == 'subtitles' ||
         title == 'full' ||
         RegExp(r'^track \d+ \((und|unknown)?\)$').hasMatch(title);
-    return unknownLanguage && genericTitle && !track.isForced;
+    return unknownLanguage &&
+        genericTitle &&
+        (track.lines != null || !_isForced(track));
   }
 }

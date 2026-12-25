@@ -50,6 +50,7 @@ class ManagedAuth {
     required this.endpoint,
     required this.publicApiKey,
     required this.accessToken,
+    this.renewedAccessToken,
   });
 
   final String endpoint;
@@ -57,6 +58,9 @@ class ManagedAuth {
   /// The project's public (anon) key; not a secret, but never logged.
   final String publicApiKey;
   final AccessTokenProvider accessToken;
+
+  /// A new token in place of one that the server did not accept.
+  final AccessTokenProvider? renewedAccessToken;
 }
 
 /// Known providers and presets, and a factory for provider instances.
@@ -208,6 +212,7 @@ class ProviderRegistry {
           endpoint: config.endpoint ?? managed.endpoint,
           publicApiKey: managed.publicApiKey,
           accessToken: managed.accessToken,
+          renewedAccessToken: managed.renewedAccessToken,
           http: _http(),
         );
     }

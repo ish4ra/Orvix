@@ -20,6 +20,7 @@ class AppManagedAuth {
         endpoint: '${backend.url}/functions/v1/translate-subtitle-si',
         publicApiKey: backend.publishableKey,
         accessToken: accessToken,
+        renewedAccessToken: renewedAccessToken,
       );
     } catch (_) {
       return null;
@@ -32,14 +33,25 @@ class AppManagedAuth {
   /// requests and while the app is open, so after standby the stored one may
   /// have run out. It is renewed here the same way. Throws when that is not
   /// possible right now, for example without a network.
-  static Future<String?> accessToken() async {
+  static Future<String?> accessToken() =>
+      _token(renew: (session) => session.isExpired);
+
+  /// The same after the server refused the stored token. The client goes by
+  /// the device's clock to tell whether one has run out, and a television's
+  /// clock can be hours behind.
+  static Future<String?> renewedAccessToken() => _token(renew: (_) => true);
+
+  static Future<String?> _token({
+    required bool Function(Session session) renew,
+  }) async {
     final GoTrueClient auth;
     try {
       auth = Supabase.instance.client.auth;
     } catch (_) {
       return null;
     }
-    if (auth.currentSession?.isExpired ?? false) {
+    final session = auth.currentSession;
+    if (session != null && renew(session)) {
       try {
         await auth.refreshSession().timeout(const Duration(seconds: 20));
       } catch (_) {

@@ -398,6 +398,131 @@ Deno.test("v2 validates the batch and maps model failures without leaking them",
   assertEquals(await denied.json(), { error: "ai_not_configured", status: 503 });
 });
 
+const THREE = [{ id: "1", en: "One" }, { id: "2", en: "Two" }, { id: "3", en: "Three" }];
+
+/** Gemini's reply up to `chunks`, and then nothing more until somebody hangs up. */
+function silentAfter(chunks: string[], onHangUp: () => void = () => {}): Response {
+  const whole = geminiSse([...chunks, "never sent"]);
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const events = (await whole.text()).split("\r\n\r\n").slice(0, chunks.length);
+        for (const event of events) controller.enqueue(new TextEncoder().encode(`${event}\r\n\r\n`));
+      },
+      cancel: onHangUp,
+    }),
+    { headers: { "content-type": "text/event-stream" } },
+  );
+}
+
+Deno.test("v2 charges only the cues that were delivered", async () => {
+  const short = harness(() => geminiSse(["1|එක\n2|දෙක"], "MAX_TOKENS"));
+  const cut = await parseLikeClient(await handleTranslateSubtitle(v2Request(clientBody(THREE)), short.deps));
+  assertEquals(cut.items.length, 2);
+  assertEquals(cut.finishReason, "MAX_TOKENS");
+  assertEquals(short.quota.calls, ["consume:2026-12-12:3", "release:1"]);
+
+  const failing = harness(() =>
+    new Response(`data: ${JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "1|එක\n" }] } }],
+    })}\n\ndata: ${JSON.stringify({ error: { code: 503, message: "overloaded" } })}\n\n`)
+  );
+  const failed = await parseLikeClient(await handleTranslateSubtitle(v2Request(clientBody(THREE)), failing.deps));
+  assertEquals(failed.items, [{ id: "1", text: "එක" }]);
+  assertEquals(failed.error, { error: "translation_unavailable", status: 503 });
+  assertEquals(failing.quota.calls, ["consume:2026-12-12:3", "release:2"]);
+});
+
+Deno.test("v2 passes on how long Google asks to wait", async () => {
+  // As the Gemini API answers: no Retry-After header, the time in RetryInfo.
+  const error = {
+    code: 429,
+    message: "You exceeded your current quota.",
+    status: "RESOURCE_EXHAUSTED",
+    details: [
+      { "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "PerMinute" }] },
+      { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "36.4s" },
+    ],
+  };
+  const expected = { error: "rate_limited", status: 429, retryAfterSeconds: 37 };
+  const refused = harness(() => new Response(JSON.stringify({ error }, null, 2), { status: 429 }));
+  const response = await handleTranslateSubtitle(v2Request(clientBody(THREE)), refused.deps);
+  assertEquals(response.status, 429);
+  assertEquals(response.headers.get("retry-after"), "37");
+  assertEquals(await response.json(), expected);
+  assertEquals(refused.calls.length, 1, "asking again would only make it longer");
+
+  const later = harness(() => new Response(`data: ${JSON.stringify({ error })}\n\n`));
+  const parsed = await parseLikeClient(await handleTranslateSubtitle(v2Request(clientBody(THREE)), later.deps));
+  assertEquals(parsed.error, expected);
+
+  const silent = harness(() => new Response("{}", { status: 429 }));
+  const unknown = await handleTranslateSubtitle(v2Request(clientBody(THREE)), silent.deps);
+  assertEquals((await unknown.json()).retryAfterSeconds, 20);
+});
+
+Deno.test("v2 asks a model that is too busy for a moment once more", async () => {
+  let calls = 0;
+  const once = harness(() => {
+    calls++;
+    if (calls === 1) return new Response("overloaded", { status: 503 });
+    return geminiSse(["1|එක\n2|දෙක\n3|තුන"]);
+  });
+  const parsed = await parseLikeClient(await handleTranslateSubtitle(v2Request(clientBody(THREE)), once.deps));
+  assertEquals(parsed.items.length, 3);
+  assertEquals(once.quota.calls, ["consume:2026-12-12:3"]);
+  assertEquals(once.logs, []);
+
+  const always = harness(() => new Response("overloaded", { status: 503 }));
+  const response = await handleTranslateSubtitle(v2Request(clientBody(THREE)), always.deps);
+  assertEquals(response.status, 503);
+  assertEquals(await response.json(), { error: "translation_unavailable", status: 503 });
+  assertEquals(always.calls.length, 2);
+  assertEquals(always.quota.calls, ["consume:2026-12-12:3", "release:3"]);
+});
+
+Deno.test("v2 gives up on a model that falls silent", async () => {
+  const never = harness(() => new Response());
+  never.v2.modelPatienceMs = 20;
+  never.v2.fetch = ((_: unknown, init?: RequestInit) =>
+    new Promise((_, reject) =>
+      init!.signal!.addEventListener("abort", () => reject(new Error("aborted")))
+    )) as typeof fetch;
+  const response = await handleTranslateSubtitle(v2Request(clientBody(THREE)), never.deps);
+  assertEquals(response.status, 503);
+  assertEquals(await response.json(), { error: "translation_unavailable", status: 503 });
+  assertEquals(never.quota.calls, ["consume:2026-12-12:3", "release:3"]);
+
+  let hungUp = 0;
+  const midway = harness(() => silentAfter(["1|එක\n", "2|දෙක\n"], () => hungUp++));
+  midway.v2.modelPatienceMs = 20;
+  const parsed = await parseLikeClient(await handleTranslateSubtitle(v2Request(clientBody(THREE)), midway.deps));
+  assertEquals(parsed.items.map((item) => item.id), ["1", "2"]);
+  assertEquals(parsed.error, { error: "translation_unavailable", status: 503 });
+  assertEquals(midway.quota.calls, ["consume:2026-12-12:3", "release:1"]);
+  assertEquals(hungUp, 1);
+});
+
+Deno.test("v2 stops the model once the app has called the request off", async () => {
+  let hungUp = 0;
+  const h = harness(() => silentAfter(["1|එක\n"], () => hungUp++));
+  const background: Promise<void>[] = [];
+  h.v2.background = (work) => void background.push(work);
+  const { lines } = await captureConsole(async () => {
+    const response = await handleTranslateSubtitle(v2Request(clientBody(THREE)), h.deps);
+    const reader = response.body!.getReader();
+    const first = await reader.read();
+    assertEquals(new TextDecoder().decode(first.value), "data: 1|එක\n\n");
+    await reader.cancel();
+    await Promise.all(background);
+  });
+  assertEquals(background.length, 1, "the refund outlives the request");
+  assertEquals(h.quota.calls, ["consume:2026-12-12:3", "release:2"]);
+  assertEquals(hungUp, 1);
+  // That is not a failure, so there is nothing to report.
+  assertEquals([...h.logs, ...lines], []);
+});
+
 Deno.test("v2 never logs subtitle text, tokens or keys", async () => {
   const leaks = [SECRET_LINE, SERVER_KEY, USER_TOKEN, "4417", "ඔයා කොහෙද"];
   const scenarios: [string, () => Response][] = [
@@ -474,5 +599,7 @@ Deno.test("production services: anonymous users are guests, a missing quota func
   }
   assert(failed, "a missing quota function throws, so v2 answers 503");
   assertEquals(calls[2].url, "https://project.example.test/rest/v1/rpc/orvix_ai_si_v2_consume_quota");
+  assertEquals(deps.modelPatienceMs, undefined, "the limits of v2.ts apply");
+  deps.background!(Promise.resolve()); // Outside the Edge Runtime there is nothing to tell.
   assertEquals(JSON.parse(calls[2].body), { p_user_id: "user-1", p_day: "2026-12-12", p_cues: 3, p_limit: 1500 });
 });

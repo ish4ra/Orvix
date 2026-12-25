@@ -12,6 +12,7 @@ import 'core/playback_clock.dart';
 import 'core/source_identity.dart';
 import 'core/subtitle_timeline.dart';
 import 'parse/cue_normalizer.dart';
+import 'schedule/session_notice.dart';
 import 'schedule/session_report.dart';
 import 'schedule/session_state.dart';
 import 'schedule/translation_scheduler.dart';
@@ -74,7 +75,8 @@ typedef TranscriptSourcesFactory = List<TranscriptSource> Function(
 /// player is still opening) and feeds each resolved timeline to
 /// [setTranscript]; a caller can also hand a transcript over directly.
 /// The [TranslationScheduler] then fills in Sinhala ahead of the playhead
-/// and the `SinhalaSubtitleLayer` shows [displayAt].
+/// and the `SinhalaSubtitleLayer` shows [displayAt]. A transcript that grows
+/// or gets better timing goes to the same scheduler, which loses nothing.
 ///
 /// Everything is cancelled on [stop] and [dispose]; calls after either are
 /// safe no-ops.
@@ -104,9 +106,14 @@ class AiSubtitleController extends ChangeNotifier {
         _storeRoot = storeRoot ?? _defaultStoreRoot,
         metrics = metrics ?? AiSubtitleMetrics.disabled(),
         _timerFactory = timerFactory,
-        _monotonicNow = monotonicNow {
+        _monotonicNow = monotonicNow ?? debugMonotonicNow {
     _resolver = providerResolver ?? _resolveFromSettings;
   }
+
+  /// The clock of every session, for widget tests: their timers run on a
+  /// clock of their own, and a session has to go by the same one.
+  @visibleForTesting
+  static Duration Function()? debugMonotonicNow;
 
   static Future<Directory?> _defaultStoreRoot() async {
     final support = await getApplicationSupportDirectory();
@@ -154,6 +161,21 @@ class AiSubtitleController extends ChangeNotifier {
   bool _notifyScheduled = false;
   int _revision = 0;
 
+  /// How often a running session looks at the player by itself.
+  static const Duration _beat = Duration(milliseconds: 500);
+
+  /// A transcript that is still being read ends somewhere ahead. The player
+  /// gets its own subtitles back this long before the film gets there, and
+  /// keeps them until there is enough again to stay for a while: less when
+  /// Sinhala is waiting to be shown.
+  static const Duration _handBackAt = Duration(seconds: 1);
+  static const Duration _takeOverAt = Duration(seconds: 10);
+  static const Duration _takeOverWithSinhalaAt = Duration(seconds: 3);
+
+  SchedulerTimer? _heartbeat;
+  bool _reachesFarEnough = false;
+  SessionNotice _notice = SessionNotice();
+
   MediaContext? _media;
   SourceResolver? _sourceResolver;
   StreamSubscription<ResolverEvent>? _resolverSub;
@@ -188,15 +210,19 @@ class AiSubtitleController extends ChangeNotifier {
 
   int get sessionGen => _sessionGen;
 
-  /// Whether this engine is drawing the subtitles: it has an English
-  /// transcript and shows Sinhala, or English where Sinhala is missing.
+  /// Whether this engine is drawing the subtitles: it knows what is spoken
+  /// at the playhead and shows it in Sinhala, or in English where Sinhala is
+  /// missing.
   ///
-  /// False while it still looks for a transcript, found none, or could not
-  /// start its provider. The player keeps its own subtitles on screen then,
-  /// so there is never a moment without any, and never two at once.
+  /// False while it still looks for a transcript, found none, could not
+  /// start its provider, or has not read this part of the video yet. The
+  /// player keeps its own subtitles on screen then, so there is never a
+  /// moment without any, and never two at once.
   bool get ownsSubtitles {
     if (_disposed) return false;
-    return _displayed != null;
+    final displayed = _displayed;
+    return displayed != null &&
+        (displayed.timeline.isComplete || _reachesFarEnough);
   }
 
   /// What [displayAt] reads: the running scheduler or, while a replacement
@@ -219,6 +245,10 @@ class AiSubtitleController extends ChangeNotifier {
   bool get dualSubtitles => _settings.dualSubtitles;
 
   V2EngineSettings get settings => _settings;
+
+  /// What the player says about AI Sinhala over the picture, or null for
+  /// nothing, which it is for nearly all of a film (see [SessionNotice]).
+  String? get notice => _disposed ? null : _notice.text;
 
   AiSubtitleSessionSnapshot get snapshot {
     final scheduler = _scheduler;
@@ -245,6 +275,7 @@ class AiSubtitleController extends ChangeNotifier {
   AiSubtitleReport get report => AiSubtitleReport(
         snapshot: snapshot,
         transcript: _pendingSource,
+        transcriptIsWhole: _pendingTimeline?.isComplete ?? true,
         sources: _sourceResolver?.outcomes ?? const <String, String>{},
         translator: _scheduler?.provider.descriptor.displayName,
         translatorLeft: _managed.leftFor,
@@ -292,6 +323,7 @@ class AiSubtitleController extends ChangeNotifier {
     final gen = ++_sessionGen;
     await _stopAcquisition();
     await _stopScheduler();
+    if (_disposed || gen != _sessionGen) return;
     _mediaIdentity = mediaIdentity;
     _metadata = metadata;
     _media = media;
@@ -306,7 +338,9 @@ class AiSubtitleController extends ChangeNotifier {
     _acquisitionExhausted = false;
     _managed = ManagedSession(clock: _monotonicNow);
     _carried.clear();
+    _notice = SessionNotice();
     _phase = AiSubtitleSessionPhase.acquiring;
+    _scheduleHeartbeat();
     metrics.mark(AiSubtitleMetricEvent.playStart, sessionGen: gen);
     _changed();
     final settingsLoaded = Completer<void>();
@@ -375,11 +409,11 @@ class AiSubtitleController extends ChangeNotifier {
         _applying = _applying.then((_) async {
           await _settingsLoaded;
           if (_disposed || gen != _sessionGen) return;
+          _acquisitionExhausted = false;
           await setTranscript(
             event.timeline,
             source: event.source,
             alignment: event.alignment,
-            cacheTranscript: !event.isProgressive,
           );
         }).catchError((Object error) {
           _failUnexpectedly(error, gen);
@@ -405,15 +439,13 @@ class AiSubtitleController extends ChangeNotifier {
 
   /// Hands over the English transcript and starts translating it.
   ///
-  /// A later call (a timing upgrade from the source resolver) replaces the
-  /// timeline; Sinhala already translated in this session is carried over
-  /// by English text, so no line is translated twice. [cacheTranscript]
-  /// false (a still-growing embedded track) skips the transcript cache.
+  /// A later call (more of an embedded track, or better timing from the
+  /// source resolver) goes on with the new timeline. Nothing is translated
+  /// twice and no running request is lost.
   Future<void> setTranscript(
     SubtitleTimeline timeline, {
     required SourceIdentity source,
     AlignmentParams alignment = AlignmentParams.identity,
-    bool cacheTranscript = true,
   }) async {
     if (_disposed) return;
     if (_phase == AiSubtitleSessionPhase.idle ||
@@ -421,25 +453,36 @@ class AiSubtitleController extends ChangeNotifier {
       return;
     }
     final gen = _sessionGen;
+    if (_pendingSource != source) {
+      metrics.mark(
+        AiSubtitleMetricEvent.sourceResolved,
+        sessionGen: gen,
+        fields: <String, Object?>{
+          'kind': source.kind,
+          'trust': source.timingTrust,
+          'cues': timeline.length,
+        },
+      );
+    }
     _pendingTimeline = timeline;
     _pendingSource = source;
-    final previous = _scheduler;
-    if (previous != null && !previous.isDisposed) {
-      _carried.addAll(previous.exportTranslations());
+    final clock = _clock;
+    final running = _scheduler;
+    if (running != null &&
+        !running.isDisposed &&
+        identical(running.clock, clock) &&
+        running.promptBuilder.sourceLanguage == source.language) {
+      running.updateTimeline(timeline, timingTrust: source.timingTrust);
+      _look(Duration.zero);
+      await _saveTranscript(timeline, source, alignment);
+      return;
+    }
+    if (running != null && !running.isDisposed) {
+      _carried.addAll(running.exportTranslations());
     }
     await _stopScheduler(keepShowing: true);
     if (_disposed || gen != _sessionGen) return;
-    final clock = _clock;
     if (clock == null) return;
-    metrics.mark(
-      AiSubtitleMetricEvent.sourceResolved,
-      sessionGen: gen,
-      fields: <String, Object?>{
-        'kind': source.kind,
-        'trust': source.timingTrust,
-        'cues': timeline.length,
-      },
-    );
 
     final ResolvedProvider resolved;
     try {
@@ -453,13 +496,7 @@ class AiSubtitleController extends ChangeNotifier {
     _providerKind = resolved.provider.descriptor.kind;
     _storageBackend = resolved.storageBackend;
 
-    final journal = await _openStore(
-      resolved.config,
-      timeline,
-      source,
-      alignment: alignment,
-      cacheTranscript: cacheTranscript,
-    );
+    final journal = await _openJournal(resolved.config);
     if (_disposed || gen != _sessionGen) return;
 
     final scheduler = TranslationScheduler(
@@ -480,6 +517,12 @@ class AiSubtitleController extends ChangeNotifier {
       config: schedulerConfig.copyWith(
         gatePolicy:
             _settings.hardGate ? StartGatePolicy.hard : StartGatePolicy.soft,
+        // Orvix Managed counts lines per day, and titles that are given up
+        // after a few minutes should not use them up. With an own key there
+        // is less reason to wait.
+        wholeTitleAfter: resolved.config.kind == ProviderKind.orvixManaged
+            ? null
+            : const Duration(minutes: 2),
       ),
       metrics: metrics,
       sessionGen: gen,
@@ -493,7 +536,9 @@ class AiSubtitleController extends ChangeNotifier {
     _retired = null;
     scheduler.addListener(_changed);
     scheduler.start();
+    _look(Duration.zero);
     _changed();
+    await _saveTranscript(timeline, source, alignment);
   }
 
   /// Translates an English subtitle file the user picked. The transcript
@@ -548,9 +593,8 @@ class AiSubtitleController extends ChangeNotifier {
 
   /// What to show at [position], already shifted by [userOffset].
   List<AiDisplayCue> displayAt(Duration position) {
-    final scheduler = _displayed;
-    if (_disposed || scheduler == null) return const <AiDisplayCue>[];
-    return scheduler.cuesAt(position, offset: _userOffset);
+    if (!ownsSubtitles) return const <AiDisplayCue>[];
+    return _displayed!.cuesAt(position, offset: _userOffset);
   }
 
   /// The D3 startup gate of the running transcript.
@@ -573,6 +617,8 @@ class AiSubtitleController extends ChangeNotifier {
     _pendingSource = null;
     _carried.clear();
     _phase = AiSubtitleSessionPhase.stopped;
+    _heartbeat?.cancel();
+    _heartbeat = null;
     await _stopAcquisition();
     await _stopScheduler();
     _changed();
@@ -587,6 +633,8 @@ class AiSubtitleController extends ChangeNotifier {
     _pendingSource = null;
     _phase = AiSubtitleSessionPhase.stopped;
     _carried.clear();
+    _heartbeat?.cancel();
+    _heartbeat = null;
     unawaited(_stopAcquisition());
     final scheduler = _scheduler;
     _scheduler = null;
@@ -646,21 +694,15 @@ class AiSubtitleController extends ChangeNotifier {
     return ErrorClass.config;
   }
 
-  Future<TranslationJournal?> _openStore(
-    ProviderConfig config,
-    SubtitleTimeline timeline,
-    SourceIdentity source, {
-    AlignmentParams alignment = AlignmentParams.identity,
-    bool cacheTranscript = true,
-  }) async {
+  /// The title's translation memory, or null when it cannot be opened: it
+  /// is an optimisation, and lines are kept in this session without it.
+  Future<TranslationJournal?> _openJournal(ProviderConfig config) async {
     final media = _mediaIdentity;
     if (media == null) return null;
     try {
       final root = await _storeRoot();
       if (root == null) return null;
       final titleKey = titleKeyFor(media);
-      final index =
-          await CacheIndex.open(root, budgetBytes: _settings.cacheBudgetBytes);
       final journal = await TranslationJournal.open(
         root: root,
         titleKey: titleKey,
@@ -672,29 +714,49 @@ class AiSubtitleController extends ChangeNotifier {
         promptVersion: kPromptVersion,
         includeOlderVersions: true,
       );
-      if (cacheTranscript) {
-        final media = _media;
-        await SourceCache(root).save(
-          titleKey,
-          SourceCacheEntry(
-            transcriptId: source.transcriptId(timeline.cues),
-            cues: timeline.cues,
-            timingTrust: source.timingTrust,
-            alignment: alignment,
-            sourceKind: source.kind,
-            // Ties exact/aligned timing to this file (see CacheSource).
-            sourceLocator: media == null ? null : CacheSource.fileTag(media),
-            language: source.language,
-          ),
-        );
-      }
-      await index.touch(titleKey);
-      await index.enforceBudget(activeTitleKey: titleKey);
+      await _noteUse(root, titleKey);
       return journal;
     } catch (_) {
-      // The cache is an optimisation: translate from memory without it.
       return null;
     }
+  }
+
+  /// Keeps the English lines for the next time this title is played, once
+  /// they are complete.
+  Future<void> _saveTranscript(
+    SubtitleTimeline timeline,
+    SourceIdentity source,
+    AlignmentParams alignment,
+  ) async {
+    final identity = _mediaIdentity;
+    if (identity == null || !timeline.isComplete) return;
+    final media = _media;
+    try {
+      final root = await _storeRoot();
+      if (root == null) return;
+      final titleKey = titleKeyFor(identity);
+      await SourceCache(root).save(
+        titleKey,
+        SourceCacheEntry(
+          transcriptId: source.transcriptId(timeline.cues),
+          cues: timeline.cues,
+          timingTrust: source.timingTrust,
+          alignment: alignment,
+          sourceKind: source.kind,
+          // Ties exact/aligned timing to this file (see CacheSource).
+          sourceLocator: media == null ? null : CacheSource.fileTag(media),
+          language: source.language,
+        ),
+      );
+      await _noteUse(root, titleKey);
+    } catch (_) {}
+  }
+
+  Future<void> _noteUse(Directory root, String titleKey) async {
+    final index =
+        await CacheIndex.open(root, budgetBytes: _settings.cacheBudgetBytes);
+    await index.touch(titleKey);
+    await index.enforceBudget(activeTitleKey: titleKey);
   }
 
   Future<ResolvedProvider> _resolveFromSettings(V2EngineSettings settings) =>
@@ -706,6 +768,37 @@ class AiSubtitleController extends ChangeNotifier {
         onSecret: metrics.redactor.registerSecret,
       ).resolve(settings, managedSession: _managed);
 
+  void _scheduleHeartbeat() {
+    _heartbeat?.cancel();
+    _heartbeat = (_timerFactory ?? dartSchedulerTimer)(_beat, () {
+      _heartbeat = null;
+      if (_disposed) return;
+      if (_look(_clock?.playing ?? false ? _beat : Duration.zero)) _changed();
+      _scheduleHeartbeat();
+    });
+  }
+
+  /// Compares what is known with where the player is, after [watched] more
+  /// playing time. Returns whether anything on screen changes with it.
+  bool _look(Duration watched) {
+    final owned = ownsSubtitles;
+    final state = snapshot;
+    final clock = _clock;
+    final timeline = _displayed?.timeline;
+    if (clock == null || timeline == null) {
+      _reachesFarEnough = false;
+    } else {
+      final at = clock.position - _userOffset;
+      final until = timeline.knownUntil(at.isNegative ? Duration.zero : at);
+      final enough = _reachesFarEnough
+          ? _handBackAt
+          : (state.lacksSinhala ? _takeOverAt : _takeOverWithSinhalaAt);
+      _reachesFarEnough = until == null || until - at > enough;
+    }
+    final said = _notice.update(state, watched);
+    return said || owned != ownsSubtitles;
+  }
+
   /// Coalesces change notifications into one per microtask turn; the layer
   /// picks the change up on its next frame.
   void _changed() {
@@ -715,7 +808,9 @@ class AiSubtitleController extends ChangeNotifier {
     _notifyScheduled = true;
     scheduleMicrotask(() {
       _notifyScheduled = false;
-      if (!_disposed) notifyListeners();
+      if (_disposed) return;
+      _look(Duration.zero);
+      notifyListeners();
     });
   }
 }

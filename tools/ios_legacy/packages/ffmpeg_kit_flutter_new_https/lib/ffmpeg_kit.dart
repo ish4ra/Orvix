@@ -2,8 +2,6 @@
 import 'ffmpeg_kit_config.dart';
 import 'session.dart';
 
-export 'session.dart' show FFmpegSession;
-
 class FFmpegKit {
   static Future<FFmpegSession> execute(String command) async =>
       executeWithArguments(FFmpegKitConfig.parseArguments(command));
@@ -12,4 +10,6 @@ class FFmpegKit {
     List<String> commandArguments,
   ) async =>
       FFmpegSession(commandArguments);
+
+  static Future<void> cancel([int? sessionId]) async {}
 }

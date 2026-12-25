@@ -75,7 +75,10 @@ class LocalInternet extends HttpOverrides {
   final HttpServer _server;
   final HttpOverrides? _previous;
   final Map<String, WireHandler> _hosts = {};
-  final Map<int, Uri> _askedByPort = {};
+  final Map<int, (Uri, Object)> _askedByPort = {};
+
+  /// When each request started that has no full answer yet.
+  final Map<Object, DateTime> _underWay = {};
 
   /// Everything the app sent, oldest first.
   final List<WireRequest> requests = [];
@@ -105,6 +108,15 @@ class LocalInternet extends HttpOverrides {
     return internet;
   }
 
+  /// Whether an answer is on its way to the app. One that takes longer than
+  /// a moment is held back by the test and does not count.
+  static bool get isBusy {
+    final internet = HttpOverrides.current;
+    if (internet is! LocalInternet) return false;
+    final since = DateTime.now().subtract(const Duration(seconds: 2));
+    return internet._underWay.values.any((start) => start.isAfter(since));
+  }
+
   /// Answers for [host].
   void host(String host, WireHandler handler) => _hosts[host] = handler;
 
@@ -131,11 +143,13 @@ class LocalInternet extends HttpOverrides {
     if (InternetAddress.tryParse(url.host)?.isLoopback ?? false) {
       return Socket.startConnect(url.host, url.port);
     }
+    final exchange = Object();
+    _underWay[exchange] = DateTime.now();
     final task =
         await Socket.startConnect(InternetAddress.loopbackIPv4, _server.port);
     return ConnectionTask.fromSocket(
       task.socket.then((socket) {
-        _askedByPort[socket.port] = url;
+        _askedByPort[socket.port] = (url, exchange);
         return socket;
       }),
       task.cancel,
@@ -143,7 +157,17 @@ class LocalInternet extends HttpOverrides {
   }
 
   Future<void> _serve(HttpRequest incoming) async {
-    final asked = _askedByPort.remove(incoming.connectionInfo?.remotePort);
+    final from = _askedByPort.remove(incoming.connectionInfo?.remotePort);
+    try {
+      await _answer(incoming, from?.$1);
+    } on IOException {
+      // The app hung up before it had sent everything.
+    } finally {
+      _underWay.remove(from?.$2);
+    }
+  }
+
+  Future<void> _answer(HttpRequest incoming, Uri? asked) async {
     final response = incoming.response
       // One connection per request, so no client keeps an idle timer.
       ..persistentConnection = false;

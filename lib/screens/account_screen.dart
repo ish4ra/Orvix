@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../ai_subtitles/v2_engine_preferences.dart';
+import '../services/ai_sinhala_preferences_service.dart';
 import '../services/orvix_account_backend.dart';
 import '../services/orvix_account_service.dart';
 import '../services/platform_profile.dart';
@@ -870,11 +872,15 @@ class _AccountScreenState extends State<AccountScreen> {
     try {
       final result = await OrvixAccountService.mergeCloudIntoLocal()
           .timeout(const Duration(seconds: 20));
+      // Read after the sync, which can turn AI Sinhala on here.
+      final usesAiSinhala = await AiSinhalaPreferencesService.isEnabled() ||
+          await V2EnginePreferences().isV2EngineEnabled();
       if (mounted) {
         final now = DateTime.now();
         final minute = now.minute.toString().padLeft(2, '0');
         final problem = result.problem;
-        final providers = result.providers?.describe();
+        final providers =
+            result.providers?.describe(usesAiSinhala: usesAiSinhala);
         setState(() => _message = problem == null
             ? 'Sync complete • ${now.hour}:$minute'
                 '${providers == null ? '' : '\n$providers'}'

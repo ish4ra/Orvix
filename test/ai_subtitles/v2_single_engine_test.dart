@@ -14,6 +14,8 @@ import 'package:orvix/ai_subtitles/acquire/media_context.dart';
 import 'package:orvix/ai_subtitles/acquire/sources/embedded_progressive_source.dart';
 import 'package:orvix/ai_subtitles/acquire/sources/transcript_source.dart';
 import 'package:orvix/ai_subtitles/ai_subtitle_controller.dart';
+import 'package:orvix/ai_subtitles/core/cancel_token.dart';
+import 'package:orvix/ai_subtitles/core/coverage_set.dart';
 import 'package:orvix/ai_subtitles/core/source_identity.dart';
 import 'package:orvix/ai_subtitles/core/subtitle_timeline.dart';
 import 'package:orvix/ai_subtitles/render/sinhala_subtitle_layer.dart';
@@ -46,7 +48,7 @@ class _SlowFfprobe implements FfmpegRunner {
   }
 
   @override
-  Future<bool> run(List<String> arguments) async => false;
+  Future<bool> run(List<String> arguments, CancelToken cancel) async => false;
 }
 
 class _EmptyVault implements SecureStoreAdapter {
@@ -105,11 +107,8 @@ void main() {
       });
     }
 
+    // For what may pass see managed_keeps_failing_test.dart.
     for (final errorClass in <ErrorClass>[
-      ErrorClass.offline,
-      ErrorClass.rateLimited,
-      ErrorClass.transient,
-      ErrorClass.malformed,
       ErrorClass.refusal,
       ErrorClass.cancelled,
     ]) {
@@ -386,6 +385,75 @@ void main() {
       expect(c.ownsSubtitles, isFalse);
     });
 
+    test('the player draws what has not been read from the video yet',
+        () async {
+      final c = controller();
+      await c.startSession(mediaIdentity: 'tt1');
+      final clock = c.clock! as FakePlaybackClock;
+      clock.play();
+      Future<void> readTo(int second) {
+        final read = CoverageSet()
+          ..add(Duration.zero, Duration(seconds: second));
+        return c.setTranscript(
+          SubtitleTimeline(
+            dialogueCues(400).where((cue) => cue.start.inSeconds < second),
+            read: read,
+          ),
+          source: _embedded,
+        );
+      }
+
+      Future<void> playTo(int second) async {
+        while (clock.position < Duration(seconds: second)) {
+          time.advance(const Duration(milliseconds: 500));
+          await pumpEventQueue();
+        }
+      }
+
+      await readTo(9);
+      expect(c.ownsSubtitles, isFalse, reason: 'it would soon run out');
+      await readTo(60);
+      expect(c.ownsSubtitles, isTrue);
+      await playTo(58);
+      expect(c.ownsSubtitles, isTrue);
+      expect(c.displayAt(const Duration(seconds: 58)), hasLength(1));
+      // The video cannot be read as fast as it plays.
+      await playTo(59);
+      expect(c.ownsSubtitles, isFalse);
+      expect(c.displayAt(const Duration(seconds: 58)), isEmpty,
+          reason: 'never two subtitles at once');
+      await readTo(65);
+      await pumpEventQueue();
+      expect(c.ownsSubtitles, isFalse, reason: 'no back and forth');
+      await readTo(70);
+      await pumpEventQueue();
+      expect(c.ownsSubtitles, isTrue);
+      // A jump to a part that was not read.
+      clock.seek(const Duration(minutes: 5));
+      await playTo(301);
+      expect(c.ownsSubtitles, isFalse);
+      c.dispose();
+    });
+
+    test('Sinhala that is ready does not wait for more lines', () async {
+      final c = controller();
+      await c.startSession(mediaIdentity: 'tt1');
+      await c.setTranscript(
+        SubtitleTimeline(
+          dialogueCues(2),
+          read: CoverageSet()..add(Duration.zero, const Duration(seconds: 6)),
+        ),
+        source: _embedded,
+      );
+      expect(c.ownsSubtitles, isFalse);
+      provider.calls.single.item('1');
+      await pumpEventQueue();
+      expect(c.ownsSubtitles, isTrue);
+      expect(c.displayAt(const Duration(seconds: 1)).single.isTranslated,
+          isTrue);
+      c.dispose();
+    });
+
     test('a provider that cannot start leaves the player subtitles', () async {
       final c = controller(broken: true);
       await c.startSession(mediaIdentity: 'tt1');
@@ -578,6 +646,28 @@ void main() {
           contains('_aiV2OwnsSubtitles'));
       expect(method('void _detachAiV2() {'),
           contains('_aiV2OwnsSubtitles = false;'));
+    });
+
+    test('English stands in while V2 has nothing to draw', () {
+      final select = method('Future<void> _ensureNormalSubtitleSelection() ');
+      final preferred = select.indexOf('chosen = preferredTracks.first;');
+      final standIn =
+          select.indexOf('chosen = MpvAiSubtitleV2.standInFrom(tracks);');
+      expect(preferred, isNonNegative);
+      expect(standIn, greaterThan(preferred),
+          reason: 'the language the user prefers comes first');
+      // Android phones hide tracks in a language that was not asked for.
+      expect(method('Future<void> _setNativeSubtitleVisibility('),
+          contains('_mayShowUnasked(selected)'));
+      expect(method('bool get _androidMobileFlutterTextSubtitleVisible {'),
+          contains('!_mayShowUnasked(track)'));
+    });
+
+    test('V2 knows where a resumed film goes on', () {
+      expect(method('Future<void> _attachAiV2IfEnabled('),
+          contains('_playbackStarted ? Duration.zero : await _resumePosition()'));
+      expect(method('Future<void> _open() async {'),
+          contains('final resume = await _resumePosition();'));
     });
 
     test('the subtitle delay reaches V2', () {

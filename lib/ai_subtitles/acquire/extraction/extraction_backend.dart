@@ -12,6 +12,7 @@ class EmbeddedSubtitleTrack {
     bool? isBitmap,
     this.isForced = false,
     this.isSdh = false,
+    this.lines,
   }) : _isBitmap = isBitmap;
 
   /// The id the backend extracts by: the stream server's `1000 + n` track
@@ -29,6 +30,9 @@ class EmbeddedSubtitleTrack {
 
   /// Subtitles for the deaf and hard of hearing.
   final bool isSdh;
+
+  /// How many lines (or pictures) it has, when the file says so.
+  final int? lines;
 
   /// Picture-based subtitle formats; they cannot be read as text.
   static const Set<String> bitmapCodecs = <String>{
@@ -56,6 +60,7 @@ class ProbedTracks {
     required this.tracks,
     this.startTime = Duration.zero,
     this.duration,
+    this.readsOnlySubtitles = false,
   });
 
   final List<EmbeddedSubtitleTrack> tracks;
@@ -66,6 +71,10 @@ class ProbedTracks {
 
   /// The media length, when known.
   final Duration? duration;
+
+  /// The backend downloads the subtitle lines alone, not the video around
+  /// them. The whole track costs less than a minute of the video then.
+  final bool readsOnlySubtitles;
 }
 
 /// Cues read from one extraction window so far.
@@ -81,7 +90,8 @@ class ExtractedChunk {
   /// Complete cues, already on the player's timeline.
   final List<NormalizedCue> cues;
 
-  /// Media time read so far in this window.
+  /// Media time read so far in this window: every line that starts in it is
+  /// known.
   final Duration coveredFrom;
   final Duration coveredTo;
 

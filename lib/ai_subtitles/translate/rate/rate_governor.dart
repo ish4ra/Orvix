@@ -16,7 +16,8 @@ class RateLimits {
     this.maxConcurrency = 4,
     this.cleanBatchesToIncrease = 3,
     this.breakerThreshold = 5,
-    this.breakerOpenFor = const Duration(seconds: 20),
+    this.breakerOpenFor = const Duration(seconds: 3),
+    this.breakerLongestOpen = const Duration(seconds: 30),
     this.defaultRateLimitPause = const Duration(seconds: 10),
   });
 
@@ -35,7 +36,12 @@ class RateLimits {
 
   /// Transient failures in a row that open the circuit breaker.
   final int breakerThreshold;
+
+  /// How long it stays open. Each failed probe doubles that, up to
+  /// [breakerLongestOpen]: a short hiccup must not cost much more time than
+  /// it lasted, at the start of a film above all.
   final Duration breakerOpenFor;
+  final Duration breakerLongestOpen;
 
   /// Pause after a rate limit that came without `Retry-After`.
   final Duration defaultRateLimitPause;
@@ -103,7 +109,7 @@ class GovernorWait extends AcquireResult {
 /// - a circuit breaker: [RateLimits.breakerThreshold] transient failures in
 ///   a row open it for [RateLimits.breakerOpenFor]; then one probe request
 ///   of a single cue is allowed (half-open), which closes it on success or
-///   reopens it on failure;
+///   reopens it for longer on failure;
 /// - a halt on daily quota, auth and config errors, which need the user or
 ///   another provider.
 ///
@@ -116,6 +122,7 @@ class RateGovernor {
     Future<void> Function(Duration)? delay,
   })  : _clock = clock ?? _stopwatchClock(),
         _delay = delay ?? ((d) => Future<void>.delayed(d)),
+        _openFor = limits.breakerOpenFor,
         _concurrency = limits.initialConcurrency
             .clamp(limits.minConcurrency, limits.maxConcurrency)
             .toInt() {
@@ -140,6 +147,7 @@ class RateGovernor {
   int _transientStreak = 0;
   Duration? _pausedUntil;
   Duration? _openUntil;
+  Duration _openFor;
   CircuitState _circuit = CircuitState.closed;
   bool _probeInFlight = false;
   ClassifiedError? _haltedBy;
@@ -280,10 +288,7 @@ class RateGovernor {
       {required int cues, Duration? latency}) {
     _release(permit);
     _transientStreak = 0;
-    if (permit.isProbe || _circuit != CircuitState.closed) {
-      _circuit = CircuitState.closed;
-      _openUntil = null;
-    }
+    if (permit.isProbe || _circuit != CircuitState.closed) _close();
     if (latency != null && cues > 0) estimator.record(cues, latency);
     _cleanStreak++;
     if (_cleanStreak >= limits.cleanBatchesToIncrease) {
@@ -320,16 +325,24 @@ class RateGovernor {
         // Content problems, not capacity problems: no pacing change. A
         // probe that ends this way still proves the provider answers.
         if (permit.isProbe && error.errorClass != ErrorClass.cancelled) {
-          _circuit = CircuitState.closed;
-          _openUntil = null;
-          _transientStreak = 0;
+          _close();
         }
     }
   }
 
   void _open(Duration now) {
     _circuit = CircuitState.open;
-    _openUntil = now + limits.breakerOpenFor;
+    _openUntil = now + _openFor;
+    final longer = _openFor * 2;
+    _openFor =
+        longer < limits.breakerLongestOpen ? longer : limits.breakerLongestOpen;
+    _transientStreak = 0;
+  }
+
+  void _close() {
+    _circuit = CircuitState.closed;
+    _openUntil = null;
+    _openFor = limits.breakerOpenFor;
     _transientStreak = 0;
   }
 

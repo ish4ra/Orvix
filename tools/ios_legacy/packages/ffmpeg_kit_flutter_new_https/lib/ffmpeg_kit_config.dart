@@ -1,6 +1,7 @@
 // Mirrors ffmpeg_kit_flutter_new_https 2.6.x. See README.md.
 import 'log_callback.dart';
 import 'log_redirection_strategy.dart';
+import 'session.dart';
 
 class FFmpegKitConfig {
   static LogRedirectionStrategy _strategy =
@@ -21,4 +22,6 @@ class FFmpegKitConfig {
       .split(RegExp(r'\s+'))
       .where((argument) => argument.isNotEmpty)
       .toList(growable: false);
+
+  static Future<void> ffmpegExecute(FFmpegSession ffmpegSession) async {}
 }

@@ -28,15 +28,21 @@ plan.
   not be anonymous. Otherwise: `401 {"error":"auth_required"}`. The guest
   function token used by v1 clients is refused here.
 - **Daily cue quota per user.** `ORVIX_AI_SI_V2_DAILY_CUE_LIMIT` (default
-  1500) cues per UTC day. A batch is charged up front; a batch that delivers
-  nothing is given back. Over the limit:
+  1500) cues per UTC day. A batch is charged up front; the cues that were not
+  delivered are given back, whether the model left them out, it failed, or the
+  app called the request off. Over the limit:
   `429 {"error":"daily_quota","resetAt":"<next UTC midnight>","limit":N}`.
 - **Gemini.** `streamGenerateContent?alt=sse` (or `generateContent` for
   `protocol: "json"`), model `ORVIX_AI_SI_V2_MODEL` (default
   `gemini-3.1-flash-lite`), the server key only in the `x-goog-api-key`
   header, the four harm categories at `BLOCK_NONE`, `thinkingLevel: minimal`.
   The prompt is built on the server by `prompt.ts`, a port of the app's
-  `PromptBuilder`.
+  `PromptBuilder`. A `5xx` or a lost connection is tried once more right away.
+  After 20 seconds without a sign of life (45 for `protocol: "json"`, which
+  replies in one piece) the request ends as `503 translation_unavailable`, so
+  the app can ask again in time. When the app hangs up, so does the function.
+- **Rate limits.** `429 {"error":"rate_limited","retryAfterSeconds"}` passes on
+  how long Google asks to wait (`RetryInfo` in its reply), or 20 seconds.
 - **Reply.** `text/event-stream`: one `data: <id>|<Sinhala>` event per item
   (only ids that were asked for, each once), `event: done` with
   `{"finishReason"}` when the model stopped for a reason other than `STOP`

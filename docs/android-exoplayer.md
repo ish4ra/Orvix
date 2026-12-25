@@ -123,7 +123,9 @@ keys or subtitle lines.
 
 AI Sinhala V2 in this player: until it has an English transcript the film's
 own subtitles stay on screen, then its layer replaces them, so there is never
-a gap and never two sets. The subtitle menu starts it, shows what it is
+a gap and never two sets. When it does not know the lines at some point of the
+film yet, they come back; the English track is selected for that. The subtitle
+menu starts it, shows what it is
 doing, tries again after a failure, and can translate an English OpenSubtitles
 file instead of the one it found.
 

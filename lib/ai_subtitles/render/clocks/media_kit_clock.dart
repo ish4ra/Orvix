@@ -47,14 +47,20 @@ class MediaKitClockSource {
 /// current rate, capped at [maxExtrapolation] so a stalled stream never
 /// runs subtitles ahead of the picture. A report further than
 /// [seekThreshold] from the expected position is reported as a seek.
+///
+/// A resumed film is opened at its beginning, and moved to where it goes on
+/// a moment later. With `startingAt` the clock waits there meanwhile, for at
+/// most [startPatience].
 class MediaKitClock implements PlaybackClock {
   MediaKitClock(
     mk.Player player, {
+    Duration startingAt = Duration.zero,
     Duration Function()? monotonicNow,
     Duration seekThreshold = const Duration(milliseconds: 1500),
     Duration maxExtrapolation = const Duration(seconds: 1),
   }) : this.fromSource(
           MediaKitClockSource.fromPlayer(player),
+          startingAt: startingAt,
           monotonicNow: monotonicNow,
           seekThreshold: seekThreshold,
           maxExtrapolation: maxExtrapolation,
@@ -62,11 +68,15 @@ class MediaKitClock implements PlaybackClock {
 
   MediaKitClock.fromSource(
     MediaKitClockSource source, {
+    Duration startingAt = Duration.zero,
     Duration Function()? monotonicNow,
     this.seekThreshold = const Duration(milliseconds: 1500),
     this.maxExtrapolation = const Duration(seconds: 1),
+    this.startPatience = const Duration(seconds: 10),
   })  : _now = monotonicNow ?? _stopwatch(),
-        _reported = source.initialPosition,
+        _startingAt = startingAt > Duration.zero ? startingAt : null,
+        _reported =
+            startingAt > Duration.zero ? startingAt : source.initialPosition,
         _speed = source.initialRate > 0 ? source.initialRate : 1.0,
         _playing = source.initialPlaying {
     _reportedAt = _now();
@@ -89,11 +99,18 @@ class MediaKitClock implements PlaybackClock {
   /// Longest time the position runs on without a report.
   final Duration maxExtrapolation;
 
+  /// How long the player may play from elsewhere before that counts.
+  final Duration startPatience;
+
   final Duration Function() _now;
   final List<StreamSubscription<Object?>> _subscriptions =
       <StreamSubscription<Object?>>[];
   final StreamController<ClockEvent> _events =
       StreamController<ClockEvent>.broadcast();
+
+  /// Where the film goes on, while the player has not been there yet.
+  Duration? _startingAt;
+  Duration? _firstReportAt;
 
   Duration _reported;
   late Duration _reportedAt;
@@ -128,6 +145,13 @@ class MediaKitClock implements PlaybackClock {
   void _onPosition(Duration reported) {
     if (_disposed) return;
     final now = _now();
+    final start = _startingAt;
+    if (start != null) {
+      final since = now - (_firstReportAt ??= now);
+      final isThere = (reported - start).abs() < const Duration(seconds: 10);
+      if (!isThere && since < startPatience) return;
+      _startingAt = null;
+    }
     final expected = _positionAt(now);
     _reported = reported;
     _reportedAt = now;

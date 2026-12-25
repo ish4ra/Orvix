@@ -5,8 +5,8 @@ import '../ai_subtitle_controller.dart';
 import '../core/normalized_cue.dart';
 import '../schedule/session_state.dart';
 import '../schedule/translation_scheduler.dart';
-import '../translate/provider.dart';
-import '../translate/validation/error_taxonomy.dart';
+
+export '../schedule/session_notice.dart' show aiSubtitleHudText;
 
 const Color _white = Color(0xFFFFFFFF);
 const Color _black = Color(0xFF000000);
@@ -73,64 +73,6 @@ class SinhalaSubtitleStyle {
       );
 }
 
-/// The status chip text for [snapshot], or null when no chip is shown.
-///
-/// The copy is fixed text chosen from the phase and [ErrorClass] alone, so
-/// it can never contain a key, a URL or provider output.
-String? aiSubtitleHudText(AiSubtitleSessionSnapshot snapshot,
-    {Duration target = const Duration(seconds: 30)}) {
-  switch (snapshot.phase) {
-    case AiSubtitleSessionPhase.idle:
-    case AiSubtitleSessionPhase.stopped:
-      return null;
-    case AiSubtitleSessionPhase.acquiring:
-      if (snapshot.acquisitionExhausted) {
-        return 'සිංහල • no English subtitles found';
-      }
-      return 'සිංහල • preparing';
-    case AiSubtitleSessionPhase.catchingUp:
-      if (snapshot.translatedCueCount == 0) return 'සිංහල • preparing';
-      final share = target <= Duration.zero
-          ? 1.0
-          : snapshot.readyAhead.inMilliseconds / target.inMilliseconds;
-      final pct = (share.clamp(0.0, 1.0) * 10).floor() * 10;
-      return 'සිංහල • $pct% ready ahead';
-    case AiSubtitleSessionPhase.ready:
-      return 'සිංහල • ready';
-    case AiSubtitleSessionPhase.degraded:
-      switch (snapshot.degradedReason) {
-        case ErrorClass.auth:
-          if (snapshot.activeProviderKind == ProviderKind.orvixManaged) {
-            return 'සිංහල paused • sign in to Orvix or add an AI key';
-          }
-          return 'සිංහල paused • check your AI key in Settings';
-        case ErrorClass.dailyQuota:
-          if (snapshot.activeProviderKind == ProviderKind.orvixManaged) {
-            return 'සිංහල paused • daily limit reached, add your own AI key';
-          }
-          return 'සිංහල paused • daily limit reached';
-        case ErrorClass.config:
-          if (snapshot.activeProviderKind == ProviderKind.orvixManaged) {
-            return 'සිංහල paused • add your own AI key in Settings';
-          }
-          return 'සිංහල paused • check AI provider settings';
-        case ErrorClass.offline:
-          return 'සිංහල paused • offline, showing English';
-        case ErrorClass.rateLimited:
-          return 'සිංහල • slowing down for the provider';
-        case ErrorClass.transient:
-          return 'සිංහල • retrying';
-        case ErrorClass.malformed:
-        case ErrorClass.refusal:
-          return 'සිංහල • some lines stay in English';
-        case null:
-          return 'සිංහල stopped • unexpected error, start it again';
-        case ErrorClass.cancelled:
-          return null;
-      }
-  }
-}
-
 /// Draws one subtitle line block in the player's own style. [scale] is 1 for
 /// the main line and smaller for the English line of dual subtitles.
 typedef SubtitleTextBuilder = Widget Function(
@@ -143,16 +85,15 @@ typedef SubtitleTextBuilder = Widget Function(
 /// [AiSubtitleController] and its [PlaybackClock].
 ///
 /// A vsync ticker reads the clock every frame but rebuilds only when the
-/// cues on screen or the status chip change. The layer never takes focus or
-/// pointer input, so it cannot steal a TV remote's DPAD focus or a tap from
-/// the player controls.
+/// cues on screen or [AiSubtitleController.notice] change. The layer never
+/// takes focus or pointer input, so it cannot steal a TV remote's DPAD focus
+/// or a tap from the player controls.
 class SinhalaSubtitleLayer extends StatefulWidget {
   const SinhalaSubtitleLayer({
     super.key,
     required this.controller,
     this.style = const SinhalaSubtitleStyle(),
     this.showHud = true,
-    this.hudAutoHide = const Duration(seconds: 5),
     this.hudPadding = const EdgeInsets.only(top: 16, right: 16),
     this.hudFontSize = 12,
     this.textBuilder,
@@ -161,11 +102,9 @@ class SinhalaSubtitleLayer extends StatefulWidget {
 
   final AiSubtitleController controller;
   final SinhalaSubtitleStyle style;
-  final bool showHud;
 
-  /// The chip hides after its text has not changed for this long, unless
-  /// there is no Sinhala to show: then nothing else on screen says why.
-  final Duration hudAutoHide;
+  /// Whether the controller's notice is shown.
+  final bool showHud;
   final EdgeInsets hudPadding;
   final double hudFontSize;
 
@@ -181,13 +120,11 @@ class SinhalaSubtitleLayer extends StatefulWidget {
 }
 
 class _Frame {
-  const _Frame(this.cues, this.signature, this.hud, this.dimFallback,
-      {this.hudStays = false});
+  const _Frame(this.cues, this.signature, this.hud, this.dimFallback);
 
   final List<AiDisplayCue> cues;
   final String signature;
   final String? hud;
-  final bool hudStays;
   final bool dimFallback;
 }
 
@@ -195,14 +132,10 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker;
   _Frame _frame = const _Frame(<AiDisplayCue>[], '', null, false);
-  String? _hudShownText;
-  Duration _hudSince = Duration.zero;
   Duration _elapsed = Duration.zero;
-  bool _hudVisible = false;
 
   // The session snapshot walks the transcript, so it is not read every
-  // frame: only when the controller changed, or twice a second for the
-  // ready-ahead share.
+  // frame: only when the controller changed, or twice a second.
   int _snapshotRevision = -1;
   Duration _snapshotAt = Duration.zero;
   AiSubtitleSessionSnapshot _snapshot = AiSubtitleSessionSnapshot.initial;
@@ -214,7 +147,6 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
     _ticker = createTicker(_onTick);
     widget.controller.addListener(_onControllerChanged);
     _frame = _compute();
-    _syncHud(_frame);
     _ticker.start();
   }
 
@@ -244,22 +176,9 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
     _refresh();
   }
 
-  void _syncHud(_Frame frame) {
-    if (frame.hud != _hudShownText) {
-      _hudShownText = frame.hud;
-      _hudSince = _elapsed;
-    }
-    _hudVisible = frame.hud != null &&
-        (frame.hudStays || _elapsed - _hudSince < widget.hudAutoHide);
-  }
-
   void _refresh() {
     final next = _compute();
-    final hudWasVisible = _hudVisible;
-    final hudWas = _hudShownText;
-    _syncHud(next);
-    final hudChanged = hudWasVisible != _hudVisible || hudWas != _hudShownText;
-    if (next.signature == _frame.signature && !hudChanged) return;
+    if (next.signature == _frame.signature && next.hud == _frame.hud) return;
     setState(() => _frame = next);
   }
 
@@ -273,14 +192,10 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
       _snapshotAt = _elapsed;
       _snapshot = controller.snapshot;
     }
-    final snapshot = _snapshot;
-    final hud = widget.showHud ? aiSubtitleHudText(snapshot) : null;
-    final hudStays = snapshot.lacksSinhala &&
-        snapshot.phase != AiSubtitleSessionPhase.ready;
-    final dim = snapshot.phase == AiSubtitleSessionPhase.catchingUp;
+    final hud = widget.showHud ? controller.notice : null;
+    final dim = _snapshot.phase == AiSubtitleSessionPhase.catchingUp;
     if (clock == null || controller.isDisposed) {
-      return _Frame(const <AiDisplayCue>[], 'none|$dim', hud, dim,
-          hudStays: hudStays);
+      return _Frame(const <AiDisplayCue>[], 'none|$dim', hud, dim);
     }
     final cues = controller.displayAt(clock.position);
     final signature = StringBuffer('${controller.dualSubtitles}|$dim|');
@@ -291,7 +206,7 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
         ..write(identityHashCode(cue.sinhala))
         ..write(';');
     }
-    return _Frame(cues, signature.toString(), hud, dim, hudStays: hudStays);
+    return _Frame(cues, signature.toString(), hud, dim);
   }
 
   TextStyle _textStyle({
@@ -435,7 +350,7 @@ class _SinhalaSubtitleLayerState extends State<SinhalaSubtitleLayer>
       for (final cue in cues)
         if (!cue.source.flags.top) cue,
     ];
-    final hud = _hudVisible ? _hudShownText : null;
+    final hud = _frame.hud;
     return RepaintBoundary(
       child: IgnorePointer(
         child: ExcludeFocus(

@@ -11,6 +11,7 @@ class AiSubtitleReport {
   const AiSubtitleReport({
     required this.snapshot,
     this.transcript,
+    this.transcriptIsWhole = true,
     this.sources = const <String, String>{},
     this.translator,
     this.translatorLeft,
@@ -21,6 +22,9 @@ class AiSubtitleReport {
 
   /// The English lines in use, or null while there are none.
   final SourceIdentity? transcript;
+
+  /// False while the lines are still being read from the video.
+  final bool transcriptIsWhole;
 
   /// What every transcript source came to, by source id.
   final Map<String, String> sources;
@@ -71,7 +75,9 @@ class AiSubtitleReport {
       TimingTrust.aligned => 'timing matched to the video',
       TimingTrust.unverified => 'timing not checked',
     };
-    return '$kind, $timing';
+    return transcriptIsWhole
+        ? '$kind, $timing'
+        : '$kind, $timing, still being read';
   }
 
   String get _translator {
@@ -101,7 +107,8 @@ class AiSubtitleReport {
         'state': _state,
         'transcript': transcript == null
             ? null
-            : '${transcript!.kind}/${transcript!.timingTrust.name}',
+            : '${transcript!.kind}/${transcript!.timingTrust.name}'
+                '${transcriptIsWhole ? '' : '/reading'}',
         if (sources.isNotEmpty)
           'sources': <String>[
             for (final entry in sources.entries) '${entry.key}: ${entry.value}',

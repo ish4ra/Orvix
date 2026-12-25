@@ -1,11 +1,12 @@
 -- Read-only inspection of the provider credential store:
 -- public.orvix_user_credentials, public.load_orvix_credentials() and
--- public.save_orvix_credentials(p_payload).
+-- public.save_orvix_credentials(p_payload) as they were first created in the
+-- production project, and what 20261224120000_credential_store_keeps_every_name.sql
+-- replaces them with (public.orvix_credential_sets, the schema orvix_private).
 --
--- These objects were created in the production project outside the repo
--- migrations. This script only reads catalog metadata. It never selects a
--- credential payload, never reads Vault secrets and never writes, so it is
--- safe to run against production, for example:
+-- This script only reads catalog metadata. It never selects a credential
+-- payload, never reads Vault secrets and never writes, so it is safe to run
+-- against production, for example:
 --
 --   psql "$PRODUCTION_DB_URL" --no-psqlrc -f inspect_readonly.sql
 --
@@ -22,7 +23,9 @@ select p.oid::regprocedure as function,
        pg_get_functiondef(p.oid) as definition
   from pg_proc p
  where p.pronamespace = 'public'::regnamespace
-   and p.proname in ('load_orvix_credentials', 'save_orvix_credentials');
+       and p.proname in ('load_orvix_credentials', 'save_orvix_credentials')
+    or p.pronamespace = to_regnamespace('orvix_private')
+ order by 1;
 
 \echo '== 2. Signatures and execution context (G: no user id argument)'
 select p.oid::regprocedure as function,
@@ -92,8 +95,18 @@ select extname, extversion, extnamespace::regnamespace as schema
  where extname in ('pgcrypto', 'pgsodium', 'supabase_vault')
  order by extname;
 
-\echo '== 7. Row count only (no payloads)'
-select count(*) as stored_credential_rows
-  from public.orvix_user_credentials;
+\echo '== 7. Is the store that keeps every name in place?'
+select to_regclass('public.orvix_credential_sets') is not null as new_store,
+       to_regproc('orvix_private.earlier_load_orvix_credentials') is not null
+         as earlier_store_kept;
+
+\echo '== 8. Row counts only (no payloads)'
+select t.name,
+       case when to_regclass(t.name) is null then 'no such table'
+            else (xpath('/row/n/text()', query_to_xml(
+              'select count(*) as n from ' || t.name, false, true, '')))[1]::text
+       end as stored_sets
+  from (values ('public.orvix_credential_sets'),
+               ('public.orvix_user_credentials')) t(name);
 
 rollback;

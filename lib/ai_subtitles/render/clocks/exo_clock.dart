@@ -70,8 +70,7 @@ class ExoPlayerClockSource implements ExoClockSource {
   void addListener(VoidCallback listener) => player.addListener(listener);
 
   @override
-  void removeListener(VoidCallback listener) =>
-      player.removeListener(listener);
+  void removeListener(VoidCallback listener) => player.removeListener(listener);
 }
 
 /// [PlaybackClock] over the native ExoPlayer (Media3).
@@ -92,16 +91,20 @@ class ExoPlayerClockSource implements ExoClockSource {
 /// seek. The clock survives the screen replacing its native player (a
 /// retried stream): [bind] moves it to the new one.
 class ExoClock implements PlaybackClock {
+  /// [startingAt]: where a resumed film goes on, until the player says so
+  /// itself.
   ExoClock({
     ExoClockSource? source,
+    Duration startingAt = Duration.zero,
     Duration Function()? monotonicNow,
     this.seekThreshold = const Duration(milliseconds: 1500),
     this.maxInterpolation = const Duration(milliseconds: 750),
-  }) : _now = monotonicNow ?? _stopwatch() {
+  })  : _now = monotonicNow ?? _stopwatch(),
+        _anchor = startingAt {
     _anchorAt = _now();
     if (source != null) {
       final initial = source.snapshot;
-      _anchor = initial.position;
+      if (initial.position > Duration.zero) _anchor = initial.position;
       _speed = initial.speed > 0 ? initial.speed : 1.0;
       _moving = initial.moving;
       _ended = initial.ended;
@@ -115,10 +118,12 @@ class ExoClock implements PlaybackClock {
   /// [player] is null (call [bindPlayer] once the player exists).
   factory ExoClock.forPlayer(
     ValueListenable<OrvixExoValue>? player, {
+    Duration startingAt = Duration.zero,
     Duration Function()? monotonicNow,
   }) =>
       ExoClock(
         source: player == null ? null : ExoPlayerClockSource(player),
+        startingAt: startingAt,
         monotonicNow: monotonicNow,
       );
 
@@ -139,7 +144,7 @@ class ExoClock implements PlaybackClock {
 
   ExoClockSource? _source;
   ExoClockSnapshot? _last;
-  Duration _anchor = Duration.zero;
+  Duration _anchor;
   late Duration _anchorAt;
   double _speed = 1.0;
   bool _moving = false;

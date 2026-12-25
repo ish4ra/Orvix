@@ -37,6 +37,29 @@ language sql as $$
            end, true);
 $$;
 
+-- The tables that hold credential sets: the new store, and the one made by
+-- hand in production before it.
+create function pg_temp.credential_tables() returns setof regclass
+language sql as $$
+  select t from (values (to_regclass('public.orvix_credential_sets')),
+                        (to_regclass('public.orvix_user_credentials'))) v(t)
+   where t is not null;
+$$;
+
+-- A user's rows in them, as stored. bytea shows as hex.
+create function pg_temp.at_rest(p_user uuid) returns setof text
+language plpgsql as $$
+declare
+  v_table regclass;
+begin
+  for v_table in select pg_temp.credential_tables() loop
+    return query execute format(
+      'select t::text from %s t where t.user_id::text = $1', v_table)
+      using p_user::text;
+  end loop;
+end;
+$$;
+
 select gen_random_uuid() as user_a, gen_random_uuid() as user_b \gset
 
 insert into auth.users (id, email) values
@@ -67,12 +90,13 @@ select pg_temp.expect_ok(
   has_function_privilege('authenticated', 'public.load_orvix_credentials()', 'execute'),
   'I. authenticated can execute load_orvix_credentials');
 select pg_temp.expect_ok(
-  not has_table_privilege('anon', 'public.orvix_user_credentials', 'select'),
+  (select bool_and(not has_table_privilege('anon', t, 'select'))
+     from pg_temp.credential_tables() t),
   'I. anon has no direct read access to the credentials table');
 select pg_temp.expect_ok(
-  (select relrowsecurity from pg_class
-    where oid = 'public.orvix_user_credentials'::regclass)
-  or not has_table_privilege('authenticated', 'public.orvix_user_credentials', 'select'),
+  (select bool_and(c.relrowsecurity
+                   or not has_table_privilege('authenticated', c.oid, 'select'))
+     from pg_class c join pg_temp.credential_tables() t on t = c.oid),
   'E. authenticated cannot read the table directly without row level security');
 select pg_temp.expect_ok(
   not exists (
@@ -99,13 +123,13 @@ select pg_temp.expect_ok(
 -- H: the stored row does not hold the values in plain text. Only this
 -- throwaway user's row is looked at.
 select pg_temp.expect_ok(
-  (select count(*) from public.orvix_user_credentials where user_id = :'user_a') = 1,
-  'H. the credential set is stored in orvix_user_credentials, one row per user');
+  (select count(*) from pg_temp.at_rest(:'user_a')) = 1,
+  'H. the credential set is stored once per user');
 select pg_temp.expect_ok(
   not exists (
-    select 1 from public.orvix_user_credentials t
-     where t.user_id = :'user_a'
-       and t::text like '%orvix-contract-marker%'),
+    select 1 from pg_temp.at_rest(:'user_a') r
+     where r like '%orvix-contract-marker%'
+        or r like '%' || encode('orvix-contract-marker', 'hex') || '%'),
   'H. stored credentials are encrypted (placeholders not visible at rest)');
 
 -- A/B: saving a smaller set removes what was left out.

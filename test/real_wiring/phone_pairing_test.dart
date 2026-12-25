@@ -123,6 +123,42 @@ void main() {
     await pumpUntilText(tester, sinhalaFor(1), rounds: 600);
   });
 
+  playbackTest('pairing and playback need nothing from the Orvix cloud',
+      (tester) async {
+    LocalOpenSubtitles(internet, srt: englishSrt(cues: 100));
+    final playback = TvPlayback(internet);
+    final tv = TestDevice.tv();
+    await tester.runAsync(() async {
+      await tv.start();
+      await tv.signIn();
+      await TvPlayback.turnOnAiSinhalaV2();
+    });
+    internet.offline.add(LocalOrvixCloud.host);
+
+    await pairFromPhone(tester, await startPairing(tester));
+    await pumpUntilText(tester, 'Key received from your phone.');
+    expect(tv.keychain.values, contains(_key));
+
+    await playback.open(tester);
+    await pumpUntilText(tester, sinhalaFor(1), rounds: 600);
+    expect(cloud.credentials, isEmpty);
+  });
+
+  testWidgets('an account that does not keep the key does not matter here',
+      (tester) async {
+    cloud.keeps = (name) => !name.startsWith('orvix.ai_subtitles');
+    final tv = TestDevice.tv();
+    await tester.runAsync(() async {
+      await tv.start();
+      await tv.signIn();
+    });
+    await pairFromPhone(tester, await startPairing(tester));
+    await pumpUntilText(tester, 'Key received from your phone.');
+    await pumpFor(tester);
+    expect(tv.keychain.values, contains(_key));
+    expect(find.textContaining('did not keep'), findsNothing);
+  });
+
   testWidgets('a TV without an account keeps the key to itself',
       (tester) async {
     final tv = TestDevice.tv();

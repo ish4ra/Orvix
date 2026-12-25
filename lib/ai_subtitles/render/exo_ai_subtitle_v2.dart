@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../models/media_item.dart';
 import '../../services/orvix_exo_player.dart';
 import '../acquire/app_sources.dart';
+import '../acquire/extraction/extraction_backend.dart';
 import '../acquire/media_context.dart';
 import '../ai_subtitle_controller.dart';
 import '../translate/app_managed_auth.dart';
@@ -52,9 +53,10 @@ class ExoAiSubtitleV2 {
   /// anything, which is the default for every user.
   ///
   /// [player] is the native player's controller; it may be null while the
-  /// screen is still creating it (see [bindPlayer]). [mediaContext] is only
-  /// called once the engine is being created. [userOffset] is the screen's
-  /// current subtitle delay.
+  /// screen is still creating it (see [bindPlayer]). [mediaContext] and
+  /// [startsAt], the position a resumed film goes on at, are only called
+  /// once the engine is being created. [userOffset] is the screen's current
+  /// subtitle delay.
   static Future<ExoAiSubtitleV2?> attachIfEnabled({
     required Future<bool> Function() aiSinhalaEnabled,
     required String title,
@@ -63,6 +65,7 @@ class ExoAiSubtitleV2 {
     EpisodeItem? episode,
     V2EnginePreferences? preferences,
     MediaContext Function()? mediaContext,
+    Future<Duration> Function()? startsAt,
     TranscriptSourcesFactory? transcriptSources,
     Duration userOffset = Duration.zero,
   }) async {
@@ -73,6 +76,7 @@ class ExoAiSubtitleV2 {
     )) {
       return null;
     }
+    final start = await startsAt?.call() ?? Duration.zero;
     MediaContext? media;
     if (mediaContext != null) {
       try {
@@ -83,7 +87,7 @@ class ExoAiSubtitleV2 {
         transcriptSources = (_) => throw error;
       }
     }
-    final clock = ExoClock.forPlayer(player);
+    final clock = ExoClock.forPlayer(player, startingAt: start);
     final controller = debugControllerFactory?.call(prefs) ??
         AiSubtitleController(
           preferences: prefs,
@@ -146,6 +150,23 @@ class ExoAiSubtitleV2 {
         initialPlayhead: initialPlayhead,
         mediaDuration: mediaDuration,
       );
+
+  /// The film's own subtitle that shows while V2 has nothing to draw: the
+  /// English text V2 itself would read, or else English pictures.
+  static OrvixExoTrack? standInFrom(List<OrvixExoTrack> tracks) {
+    final index = MpvAiSubtitleV2.indexOfStandIn(<EmbeddedSubtitleTrack>[
+      for (final (index, track) in tracks.indexed)
+        if (track.isText && track.supported)
+          EmbeddedSubtitleTrack(
+            trackIndex: index,
+            language: track.language?.toLowerCase() ?? '',
+            title: track.label ?? '',
+            isBitmap: track.isBitmapSubtitle,
+            isForced: track.forced,
+          ),
+    ]);
+    return index == null ? null : tracks[index];
+  }
 
   /// Follows the screen's current native player. The screen replaces it
   /// when it retries a stream; null detaches.

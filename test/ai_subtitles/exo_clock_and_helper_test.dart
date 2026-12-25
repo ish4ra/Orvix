@@ -6,10 +6,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:media_kit/media_kit.dart' as mk;
 import 'package:orvix/ai_subtitles/ai_subtitle_controller.dart';
 import 'package:orvix/ai_subtitles/core/playback_clock.dart';
 import 'package:orvix/ai_subtitles/render/clocks/exo_clock.dart';
 import 'package:orvix/ai_subtitles/render/exo_ai_subtitle_v2.dart';
+import 'package:orvix/ai_subtitles/render/mpv_ai_subtitle_v2.dart';
 import 'package:orvix/ai_subtitles/v2_engine_preferences.dart';
 import 'package:orvix/services/orvix_exo_player.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -308,6 +310,43 @@ void main() {
       await rig.close();
     });
 
+    test('a resumed film: the clock is there before the player is', () async {
+      final time = ManualTimeSource();
+      const start = Duration(hours: 1);
+      final clock = ExoClock.forPlayer(null,
+          startingAt: start, monotonicNow: () => time.now);
+      final events = <ClockEvent>[];
+      final sub = clock.events.listen(events.add);
+      expect(clock.position, start);
+
+      // The player exists now, and says nothing about the position yet.
+      final player = _Player();
+      clock.bindPlayer(player);
+      player.value = _value(playing: false, state: OrvixExoState.buffering);
+      expect(clock.position, start);
+      player.value = _value(
+          positionMs: start.inMilliseconds - 400,
+          playing: false,
+          state: OrvixExoState.buffering);
+      await pumpEventQueue();
+      expect(clock.position, start - _ms(400));
+      expect(events.whereType<ClockSeek>(), isEmpty,
+          reason: 'nothing starts over because of it');
+      await sub.cancel();
+      await clock.dispose();
+      player.dispose();
+    });
+
+    test('a player that is already playing knows better', () {
+      final player = _Player(_value(positionMs: 5000));
+      final clock =
+          ExoClock.forPlayer(player, startingAt: const Duration(hours: 1));
+      expect(clock.position, greaterThanOrEqualTo(_ms(5000)));
+      expect(clock.position, lessThan(_ms(6000)));
+      unawaited(clock.dispose());
+      player.dispose();
+    });
+
     test('dispose detaches the player and closes the event stream', () async {
       final rig = _Rig(initial: _value(positionMs: 1000));
       var done = false;
@@ -436,6 +475,56 @@ void main() {
       await v2.dispose();
       player.dispose();
       retried.dispose();
+    });
+
+    test('the stand-in is the English text that V2 reads', () {
+      OrvixExoTrack track(
+        int group, {
+        String? language,
+        String? label,
+        String mime = 'application/x-subrip',
+        bool supported = true,
+        bool forced = false,
+      }) =>
+          OrvixExoTrack(
+            type: 'text',
+            group: group,
+            track: 0,
+            language: language,
+            label: label,
+            mimeType: mime,
+            supported: supported,
+            forced: forced,
+          );
+      final pictures = track(1, language: 'en', mime: 'application/pgs');
+      final forced = track(2, language: 'en', forced: true);
+      final french = track(3, language: 'fr');
+      final broken = track(4, language: 'en', supported: false);
+      final sdh = track(5, language: 'en', label: 'English SDH');
+      final full = track(6, language: 'en', label: 'English');
+      final unlabeled = track(7);
+      final all = <OrvixExoTrack>[pictures, forced, french, broken, sdh, full];
+      expect(ExoAiSubtitleV2.standInFrom(all), same(full));
+      expect(ExoAiSubtitleV2.standInFrom([french, unlabeled]), same(unlabeled));
+      expect(ExoAiSubtitleV2.standInFrom([forced, french, pictures]),
+          same(pictures));
+      expect(ExoAiSubtitleV2.standInFrom([forced, french, broken]), isNull);
+
+      const mpv = <mk.SubtitleTrack>[
+        mk.SubtitleTrack('auto', null, null),
+        mk.SubtitleTrack('no', null, null),
+        mk.SubtitleTrack('1', null, 'fre'),
+        mk.SubtitleTrack('2', 'English (forced)', 'eng'),
+        mk.SubtitleTrack('3', null, 'eng', codec: 'hdmv_pgs_subtitle'),
+      ];
+      expect(MpvAiSubtitleV2.standInFrom(mpv)?.id, '3');
+      expect(
+        MpvAiSubtitleV2.standInFrom(
+          <mk.SubtitleTrack>[...mpv, mk.SubtitleTrack('4', 'Full', 'eng')],
+        )?.id,
+        '4',
+      );
+      expect(MpvAiSubtitleV2.standInFrom(mpv.sublist(0, 4)), isNull);
     });
 
     test('media context follows the MPV rules for the local engine', () {

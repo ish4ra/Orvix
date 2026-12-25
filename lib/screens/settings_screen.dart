@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../ai_subtitles/secrets/ai_credential_sync.dart';
+import '../ai_subtitles/secrets/key_vault.dart';
 import '../ai_subtitles/ui/desktop/ai_subtitle_v2_desktop_settings.dart';
 import '../ai_subtitles/ui/phone/ai_subtitle_v2_phone_settings.dart';
 import '../ai_subtitles/ui/shared/ai_subtitle_v2_surface.dart';
@@ -68,6 +70,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool? _skipSegments;
   bool _hasGeminiKey = false;
 
+  /// A Gemini key entered for Engine V2, which only Engine V2 uses.
+  bool _hasV2GeminiKey = false;
+
   /// This page stays alive while Account syncs, and a sync can fill in both
   /// the preferences and the Gemini key it shows.
   final Listenable _accountSync = Listenable.merge([
@@ -96,6 +101,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await SourceStartPreferencesService.get(_sourceStartSurface);
     final skipSegments = await SkipSegmentPreferencesService.isEnabled();
     final hasGeminiKey = await AiTranslationCredentialsService.hasGeminiApiKey();
+    var hasV2GeminiKey = false;
+    if (PlatformProfile.isAndroidTv && !hasGeminiKey) {
+      try {
+        hasV2GeminiKey =
+            await KeyVault().locate(AiSubtitleKeySlots.gemini) != null;
+      } catch (_) {
+        // Shown as not set.
+      }
+    }
     if (!mounted) return;
     setState(() {
       _aiSinhala = enabled;
@@ -105,6 +119,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _sourceStart = sourceStart;
       _skipSegments = skipSegments;
       _hasGeminiKey = hasGeminiKey;
+      _hasV2GeminiKey = hasV2GeminiKey;
     });
   }
 
@@ -226,6 +241,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'Gemini API key saved securely on this device.',
       ProviderCredentialSyncResult.failed =>
         'Gemini API key saved on this device. It did not reach your Orvix account yet; Sync now tries again.',
+      ProviderCredentialSyncResult.notKept =>
+        'Gemini API key saved on this device. Your Orvix account did not keep it, so other devices cannot get it from there. ${AiCredentialSummary.pairOnTv}',
     });
   }
 
@@ -238,7 +255,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'Gemini API key removed from this device and your Orvix account.',
       ProviderCredentialSyncResult.localOnly =>
         'Gemini API key removed from this device.',
-      ProviderCredentialSyncResult.failed =>
+      ProviderCredentialSyncResult.failed ||
+      ProviderCredentialSyncResult.notKept =>
         'Gemini API key removed from this device. Your Orvix account still has it; the next sync removes it.',
     });
   }
@@ -447,7 +465,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'Gemini translation key',
                     subtitle:
                         'Required for AI Sinhala. A key added on your phone or computer arrives with Sync now on the Account page.',
-                    value: _hasGeminiKey ? 'Configured' : 'Not set',
+                    value: _hasGeminiKey
+                        ? 'Configured'
+                        : _hasV2GeminiKey
+                            ? 'Engine V2 only'
+                            : 'Not set',
                     onPressed: _manageTvGeminiKey,
                   ),
                   const AiSubtitleV2TvEntry(),

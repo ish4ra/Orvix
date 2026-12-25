@@ -195,7 +195,7 @@ class StreamServerBackend implements ProgressiveExtractionBackend {
           if (cancel.isCancelled) return;
           final cues = parser.addBytes(bytes);
           if (cues.isEmpty) continue;
-          coveredTo = _maxEnd(cues, coveredTo);
+          coveredTo = _lastStart(cues, coveredTo);
           yield ExtractedChunk(
             cues: cues,
             coveredFrom: from,
@@ -212,7 +212,7 @@ class StreamServerBackend implements ProgressiveExtractionBackend {
           yield ExtractedChunk(
             cues: rest,
             coveredFrom: from,
-            coveredTo: _maxEnd(rest, coveredTo),
+            coveredTo: _lastStart(rest, coveredTo),
             mediaDuration: duration,
           );
         }
@@ -238,11 +238,7 @@ class StreamServerBackend implements ProgressiveExtractionBackend {
     return value == null || value < 0 ? null : Duration(milliseconds: value);
   }
 
-  static Duration _maxEnd(List<NormalizedCue> cues, Duration atLeast) {
-    var end = atLeast;
-    for (final cue in cues) {
-      if (cue.end > end) end = cue.end;
-    }
-    return end;
-  }
+  /// Lines come in the order they start, so all before the last is known.
+  static Duration _lastStart(List<NormalizedCue> cues, Duration atLeast) =>
+      cues.last.start > atLeast ? cues.last.start : atLeast;
 }
