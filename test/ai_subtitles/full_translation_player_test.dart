@@ -387,10 +387,9 @@ void main() {
         ),
         (
           'V2 off',
-          {
-            V2EnginePreferences.pretranslateFullKey: true,
-            'orvix_ai_sinhala_enabled_v5': true,
-          }
+          // AI Sinhala stays off as well: the earlier engine would look for
+          // a transcript on the internet.
+          {V2EnginePreferences.pretranslateFullKey: true}
         ),
         (
           'AI Sinhala off',

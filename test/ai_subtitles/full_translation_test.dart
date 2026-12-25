@@ -196,6 +196,13 @@ void main() {
     return root;
   }
 
+  /// Translations in the store.
+  int savedLines(Directory root) => root
+      .listSync(recursive: true)
+      .whereType<File>()
+      .where((file) => file.path.endsWith('.jsonl'))
+      .fold(0, (sum, file) => sum + file.readAsLinesSync().length);
+
   test(
       'every line is translated and saved before the film starts, and jumping '
       'around for two hours needs no further request', () async {
@@ -227,11 +234,7 @@ void main() {
     expect(e.busiest, lessThanOrEqualTo(4), reason: 'but bounded');
     expect(e.linesSent, _film.length, reason: 'each line once');
     // On disk as well, not only in memory.
-    final journal = e.root!
-        .listSync(recursive: true)
-        .whereType<File>()
-        .firstWhere((file) => file.path.endsWith('.jsonl'));
-    expect(journal.readAsLinesSync(), hasLength(_film.length));
+    expect(savedLines(e.root!), _film.length);
 
     final requests = e.requests;
     final random = math.Random(7);
@@ -304,7 +307,10 @@ void main() {
     await first.pass(const Duration(minutes: 1));
     expect(first.requests, before);
     // What was translated is still written after the player has closed.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    for (var i = 0; i < 500 && savedLines(root) < had; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(savedLines(root), had);
 
     final second = _Evening(root: root);
     await second.begin();
