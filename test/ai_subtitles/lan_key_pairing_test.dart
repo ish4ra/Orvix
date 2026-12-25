@@ -176,6 +176,21 @@ void main() {
     await pairing.dispose();
   });
 
+  test('pairing keeps "Translate full subtitle before playing"', () async {
+    SharedPreferences.setMockInitialValues(
+        {V2EnginePreferences.pretranslateFullKey: true});
+    final pairing = server();
+    final session = (await pairing.start())!;
+    final reply = await _post(session.url, {
+      'pin': session.pin,
+      'provider': 'gemini',
+      'key': 'AIzaSy-test-0000',
+    });
+    expect(reply.status, 200);
+    expect(await preferences.isPretranslateFullEnabled(), isTrue);
+    await pairing.dispose();
+  });
+
   test(
       'a public http endpoint or missing fields are refused without '
       'counting as a wrong PIN', () async {
