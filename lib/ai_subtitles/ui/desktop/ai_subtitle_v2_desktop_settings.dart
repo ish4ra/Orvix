@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
 
+import '../../../desktop/desktop_style.dart';
 import '../../secrets/key_vault.dart';
 import '../../translate/contract/prompt_builder.dart';
 import '../shared/ai_subtitle_v2_settings_controller.dart';
 
-const Color _lime = Color(0xFFB9FF45);
-const Color _card = Color(0xFF0D120E);
-const Color _panel = Color(0xFF0B0F0C);
-const Color _canvas = Color(0xFF070A08);
-const Color _border = Color(0xFF263827);
-const Color _muted = Color(0xFF9CA99E);
-const Color _moss = Color(0xFF426B2E);
+const Color _lime = DesktopColors.primary;
+const Color _muted = DesktopColors.textMuted;
 const Color _warn = Color(0xFFFFC27A);
+
+/// The frame of a panel, matching the Settings page.
+final ShapeBorder _panelShape = RoundedRectangleBorder(
+  borderRadius: BorderRadius.circular(DesktopMetrics.panelRadius),
+  side: const BorderSide(color: DesktopColors.border),
+);
 
 /// The Windows and macOS entry in Settings: the 1-tap V2 switch and a way
 /// into the full V2 settings.
@@ -53,12 +55,9 @@ class _AiSubtitleV2DesktopEntryState extends State<AiSubtitleV2DesktopEntry> {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) => Material(
-        color: _card,
+        color: DesktopColors.surface,
         clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: _border),
-        ),
+        shape: _panelShape,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 18, 4),
           child: Row(
@@ -92,7 +91,7 @@ class _EngineSwitch extends StatelessWidget {
       onChanged: controller.loaded ? controller.setEngineEnabled : null,
       secondary: const Icon(Icons.subtitles_rounded),
       title: const Text('AI Sinhala Engine V2 (Beta)',
-          style: TextStyle(fontWeight: FontWeight.w900)),
+          style: TextStyle(fontWeight: FontWeight.w700)),
       subtitle: const Padding(
         padding: EdgeInsets.only(top: 6),
         child: Text(
@@ -176,7 +175,7 @@ class _AiSubtitleV2DesktopSettingsState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _canvas,
+      backgroundColor: DesktopColors.background,
       appBar: AppBar(title: const Text('AI Sinhala Engine V2')),
       body: ListenableBuilder(
         listenable: _controller,
@@ -245,7 +244,7 @@ class _AiSubtitleV2DesktopSettingsState
         const Padding(
           padding: EdgeInsets.fromLTRB(16, 14, 16, 2),
           child: Text('Local LLM on this computer',
-              style: TextStyle(fontWeight: FontWeight.w800)),
+              style: TextStyle(fontWeight: FontWeight.w600)),
         ),
         const Padding(
           padding: EdgeInsets.fromLTRB(16, 0, 16, 6),
@@ -484,11 +483,7 @@ class _StorageBadge extends StatelessWidget {
     return Container(
       key: const ValueKey('ai-v2-storage-badge'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: privateFile ? const Color(0xFF2A1F0E) : const Color(0xFF14200F),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: privateFile ? _warn : _moss),
-      ),
+      decoration: DesktopStyle.badge,
       child: Text(
         privateFile
             ? 'Stored in Orvix\'s private app data — Keychain unavailable on '
@@ -567,12 +562,9 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: _panel,
+      color: DesktopColors.surface,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: _border),
-      ),
+      shape: _panelShape,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(
@@ -583,7 +575,7 @@ class _Panel extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
                 child: Text(title!,
                     style: const TextStyle(
-                        fontWeight: FontWeight.w900, fontSize: 16)),
+                        fontWeight: FontWeight.w700, fontSize: 16)),
               ),
             ...children,
           ],
@@ -627,7 +619,6 @@ class _ChoiceRow<T> extends StatelessWidget {
               key: ValueKey('$keyPrefix-$option'),
               label: Text(text),
               selected: option == value,
-              selectedColor: _moss,
               onSelected: (_) => onSelected(option),
             ),
         ],

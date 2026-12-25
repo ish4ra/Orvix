@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../desktop/desktop_style.dart';
+import '../desktop/desktop_widgets.dart';
 import '../services/platform_profile.dart';
 import '../services/source_provider_service.dart';
 import '../tv/tv_focus.dart';
@@ -525,7 +527,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
                   Text(
                     'Source Engine',
                     style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w900,
+                          fontWeight: headingWeight,
                           letterSpacing: -.5,
                         ),
                   ),
@@ -563,7 +565,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
         Text(
           'Provider pool',
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
+                fontWeight: headingWeight,
               ),
         ),
         const SizedBox(height: 5),
@@ -593,36 +595,49 @@ class _SourcesScreenState extends State<SourcesScreen> {
     final active = _torrentioUrl != null;
     return Container(
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D120E),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: active
-              ? color.primary.withValues(alpha: .5)
-              : const Color(0xFF272D3D),
+      decoration: desktopOr(
+        DesktopStyle.panel,
+        BoxDecoration(
+          color: const Color(0xFF0D120E),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: active
+                ? color.primary.withValues(alpha: .5)
+                : const Color(0xFF272D3D),
+          ),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x33000000), blurRadius: 28, offset: Offset(0, 12)),
+          ],
         ),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x33000000), blurRadius: 28, offset: Offset(0, 12)),
-        ],
       ),
       child: Row(
         children: [
           Container(
             width: 58,
             height: 58,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  color.primary.withValues(alpha: .95),
-                  color.tertiary.withValues(alpha: .8),
-                ],
+            decoration: desktopOr(
+              BoxDecoration(
+                color: DesktopColors.control,
+                borderRadius: BorderRadius.circular(DesktopMetrics.radius),
               ),
-              borderRadius: BorderRadius.circular(17),
+              BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    color.primary.withValues(alpha: .95),
+                    color.tertiary.withValues(alpha: .8),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(17),
+              ),
             ),
-            child: const Icon(Icons.hub_rounded, size: 30, color: Colors.white),
+            child: Icon(
+              Icons.hub_rounded,
+              size: 30,
+              color: desktopOr(DesktopColors.primary, Colors.white),
+            ),
           ),
           const SizedBox(width: 17),
           Expanded(
@@ -634,31 +649,14 @@ class _SourcesScreenState extends State<SourcesScreen> {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Text(
+                    Text(
                       'Torrentio-compatible engine',
-                      style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                      style: TextStyle(fontSize: 18, fontWeight: headingWeight),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: active
-                            ? const Color(0xFF173A2B)
-                            : const Color(0xFF34303A),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        active ? 'ACTIVE' : 'NOT CONFIGURED',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: .7,
-                          color: active
-                              ? const Color(0xFF83F0B8)
-                              : color.onSurfaceVariant,
-                        ),
-                      ),
+                    _statusBadge(
+                      context,
+                      active ? 'ACTIVE' : 'NOT CONFIGURED',
+                      active: active,
                     ),
                   ],
                 ),
@@ -688,18 +686,49 @@ class _SourcesScreenState extends State<SourcesScreen> {
     );
   }
 
+  Widget _statusBadge(
+    BuildContext context,
+    String label, {
+    required bool active,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: desktopOr(
+        DesktopStyle.badge,
+        BoxDecoration(
+          color: active ? const Color(0xFF173A2B) : const Color(0xFF34303A),
+          borderRadius: BorderRadius.circular(999),
+        ),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: headingWeight,
+          letterSpacing: .7,
+          color: active
+              ? desktopOr(DesktopColors.primary, const Color(0xFF83F0B8))
+              : Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+
   Widget _aioStreamsCard(BuildContext context) {
     final color = Theme.of(context).colorScheme;
     final active = _aioStreamsUrl != null;
     return Container(
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0A0E0B),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: active
-              ? color.primary.withValues(alpha: .5)
-              : const Color(0xFF223125),
+      decoration: desktopOr(
+        DesktopStyle.panel,
+        BoxDecoration(
+          color: const Color(0xFF0A0E0B),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: active
+                ? color.primary.withValues(alpha: .5)
+                : const Color(0xFF223125),
+          ),
         ),
       ),
       child: Column(
@@ -709,31 +738,16 @@ class _SourcesScreenState extends State<SourcesScreen> {
             children: [
               const Icon(Icons.stream_rounded),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'AIOStreams',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                  style: TextStyle(fontSize: 17, fontWeight: headingWeight),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: active
-                      ? const Color(0xFF173A2B)
-                      : const Color(0xFF34303A),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  active ? 'ACTIVE' : 'OPTIONAL',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: .7,
-                    color: active
-                        ? const Color(0xFF83F0B8)
-                        : color.onSurfaceVariant,
-                  ),
-                ),
+              _statusBadge(
+                context,
+                active ? 'ACTIVE' : 'OPTIONAL',
+                active: active,
               ),
             ],
           ),
@@ -795,10 +809,13 @@ class _SourcesScreenState extends State<SourcesScreen> {
     final color = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0A0E0B),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFF223125)),
+      decoration: desktopOr(
+        DesktopStyle.panel,
+        BoxDecoration(
+          color: const Color(0xFF0A0E0B),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0xFF223125)),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -807,10 +824,10 @@ class _SourcesScreenState extends State<SourcesScreen> {
             children: [
               const Icon(Icons.sort_rounded),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Source priority',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                  style: TextStyle(fontSize: 17, fontWeight: headingWeight),
                 ),
               ),
               TextButton.icon(
@@ -832,6 +849,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
           ReorderableListView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: DesktopDragHandle.usesDefault,
             itemCount: _priority.length,
             onReorder: _busy
                 ? (_, __) {}
@@ -847,21 +865,27 @@ class _SourcesScreenState extends State<SourcesScreen> {
               return Container(
                 key: ValueKey(criterion.name),
                 margin: const EdgeInsets.only(bottom: 7),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF111912),
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(color: const Color(0xFF253527)),
+                decoration: desktopOr(
+                  DesktopStyle.row,
+                  BoxDecoration(
+                    color: const Color(0xFF111912),
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: const Color(0xFF253527)),
+                  ),
                 ),
                 child: ListTile(
                   leading: CircleAvatar(
                     radius: 16,
                     backgroundColor: color.primaryContainer,
                     child: Text('${index + 1}',
-                        style: const TextStyle(fontWeight: FontWeight.w900)),
+                        style: TextStyle(fontWeight: headingWeight)),
                   ),
                   title: Text(criterion.label,
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  trailing: const Icon(Icons.drag_indicator_rounded),
+                      style: TextStyle(fontWeight: labelWeight)),
+                  trailing: DesktopDragHandle(
+                    index: index,
+                    child: const Icon(Icons.drag_indicator_rounded),
+                  ),
                 ),
               );
             },
@@ -875,21 +899,24 @@ class _SourcesScreenState extends State<SourcesScreen> {
     final color = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0A0E0B),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFF223125)),
+      decoration: desktopOr(
+        DesktopStyle.panel,
+        BoxDecoration(
+          color: const Color(0xFF0A0E0B),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0xFF223125)),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.filter_alt_outlined),
-              SizedBox(width: 10),
+              const Icon(Icons.filter_alt_outlined),
+              const SizedBox(width: 10),
               Text(
                 'Result preferences',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                style: TextStyle(fontSize: 17, fontWeight: headingWeight),
               ),
             ],
           ),
@@ -897,9 +924,9 @@ class _SourcesScreenState extends State<SourcesScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'Results shown in source picker',
-                style: TextStyle(fontWeight: FontWeight.w800),
+                style: TextStyle(fontWeight: labelWeight),
               ),
               const SizedBox(height: 4),
               Text(
@@ -945,30 +972,40 @@ class _SourcesScreenState extends State<SourcesScreen> {
             ],
           ),
           const Divider(height: 26),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            value: _show3D,
-            onChanged: _busy ? null : _setShow3D,
-            title: const Text('Show 3D / SBS releases'),
-            subtitle: const Text(
-              'Off by default. Hides SBS/HSBS/3D/top-bottom encodes that otherwise appear as a double image on a normal display.',
+          DesktopRow(
+            outset: 10,
+            hover: false,
+            builder: (focusNode) => SwitchListTile.adaptive(
+              focusNode: focusNode,
+              contentPadding: EdgeInsets.zero,
+              value: _show3D,
+              onChanged: _busy ? null : _setShow3D,
+              title: const Text('Show 3D / SBS releases'),
+              subtitle: const Text(
+                'Off by default. Hides SBS/HSBS/3D/top-bottom encodes that otherwise appear as a double image on a normal display.',
+              ),
             ),
           ),
           const Divider(height: 18),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            value: _showLowQuality,
-            onChanged: _busy ? null : _setShowLowQuality,
-            title: const Text('Show legacy / low-quality sources'),
-            subtitle: const Text(
-                'Off by default when HD sources exist. Hides CAM, DVD and sub-720p clutter without removing them when they are the only results.'),
+          DesktopRow(
+            outset: 10,
+            hover: false,
+            builder: (focusNode) => SwitchListTile.adaptive(
+              focusNode: focusNode,
+              contentPadding: EdgeInsets.zero,
+              value: _showLowQuality,
+              onChanged: _busy ? null : _setShowLowQuality,
+              title: const Text('Show legacy / low-quality sources'),
+              subtitle: const Text(
+                  'Off by default when HD sources exist. Hides CAM, DVD and sub-720p clutter without removing them when they are the only results.'),
+            ),
           ),
           const Divider(height: 26),
           Text(
             'Preferred release groups',
             style: TextStyle(
               color: color.onSurface,
-              fontWeight: FontWeight.w800,
+              fontWeight: labelWeight,
             ),
           ),
           const SizedBox(height: 5),
@@ -1006,19 +1043,22 @@ class _SourcesScreenState extends State<SourcesScreen> {
   Widget _advancedProviderCard(BuildContext context) {
     final custom = _addons.where((url) => url != _torrentioUrl).toList();
     return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D120E),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF223125)),
+      decoration: desktopOr(
+        DesktopStyle.panel,
+        BoxDecoration(
+          color: const Color(0xFF0D120E),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFF223125)),
+        ),
       ),
       child: ExpansionTile(
         initiallyExpanded: _torrentioUrl == null,
         tilePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 5),
         childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         leading: const Icon(Icons.tune_rounded),
-        title: const Text(
+        title: Text(
           'Provider configuration',
-          style: TextStyle(fontWeight: FontWeight.w800),
+          style: TextStyle(fontWeight: labelWeight),
         ),
         subtitle: Text(
           _torrentioUrl == null
@@ -1057,16 +1097,19 @@ class _SourcesScreenState extends State<SourcesScreen> {
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: CircleAvatar(
-                    backgroundColor: isTorrentio
-                        ? const Color(0xFF233A31)
-                        : const Color(0xFF1D2230),
+                    backgroundColor: desktopOr(
+                      DesktopColors.control,
+                      isTorrentio
+                          ? const Color(0xFF233A31)
+                          : const Color(0xFF1D2230),
+                    ),
                     child: Icon(
                       isTorrentio ? Icons.bolt_rounded : Icons.hub_outlined,
                     ),
                   ),
                   title: Text(
                     widget.sources.providerName(url),
-                    style: const TextStyle(fontWeight: FontWeight.w800),
+                    style: TextStyle(fontWeight: labelWeight),
                   ),
                   subtitle: Text(
                     isTorrentio

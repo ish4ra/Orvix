@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../desktop/desktop_style.dart';
 import '../services/app_update_service.dart';
 import '../tv/tv_theme.dart';
 import '../tv/tv_widgets.dart';
@@ -218,21 +219,24 @@ class _UpdateCheckCardState extends State<UpdateCheckCard>
     return Container(
       key: const ValueKey('settings-app-updates'),
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0D120E),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFF263827)),
+      decoration: desktopOr(
+        DesktopStyle.panel,
+        BoxDecoration(
+          color: const Color(0xFF0D120E),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFF263827)),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.system_update_alt_rounded),
-              SizedBox(width: 10),
+              const Icon(Icons.system_update_alt_rounded),
+              const SizedBox(width: 10),
               Text(
                 'App updates',
-                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                style: TextStyle(fontWeight: headingWeight, fontSize: 16),
               ),
             ],
           ),

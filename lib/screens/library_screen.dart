@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../ai_subtitles/v2_engine_preferences.dart';
+import '../desktop/desktop_style.dart';
+import '../desktop/desktop_widgets.dart';
 import '../services/cloud_preferences_service.dart';
 import '../services/orvix_account_service.dart';
 import '../services/pikpak_service.dart';
@@ -217,7 +219,7 @@ class CloudsHeader extends StatelessWidget {
 
   static TextStyle? _headingStyle(BuildContext context) =>
       Theme.of(context).textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w900,
+            fontWeight: headingWeight,
           );
 
   static double _textWidth(BuildContext context, String text, TextStyle? style) {
@@ -995,7 +997,7 @@ class _PikPakPaneState extends State<_PikPakPane> {
       LayoutBuilder(builder: (context, constraints) => Row(children: [
         if (_crumbs.length > 1) IconButton.filledTonal(onPressed: _busy ? null : () async { _crumbs.removeLast(); await _refreshLibrary(); }, icon: const Icon(Icons.arrow_back_rounded)),
         if (_crumbs.length > 1) const SizedBox(width: 10),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_crumbs.last.name, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)), Text(_crumbs.map((e) => e.name).join(' / '), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))])),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_crumbs.last.name, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: headingWeight)), Text(_crumbs.map((e) => e.name).join(' / '), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))])),
         _cloudRefreshButton(constraints, _busy ? null : _refreshLibrary),
         const SizedBox(width: 8),
         TextButton(onPressed: _busy ? null : _signOut, child: const Text('Sign out')),
@@ -1406,7 +1408,7 @@ class _TorBoxPaneState extends State<_TorBoxPane> {
     children: [
       LayoutBuilder(builder: (context, constraints) => Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(_account?.email ?? 'TorBox', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
+          Text(_account?.email ?? 'TorBox', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: headingWeight)),
           Text([if ((_account?.plan ?? '').isNotEmpty) _account!.plan!, '${_items.length} cloud item${_items.length == 1 ? '' : 's'}'].join(' • '), style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ])),
         _cloudRefreshButton(constraints, _busy ? null : _refresh),
@@ -1459,15 +1461,18 @@ Widget _cloudRefreshButton(BoxConstraints constraints, VoidCallback? onPressed) 
 
 Widget _cloudCard(BuildContext context, {required IconData icon, required String title, required String subtitle, required List<Widget> children}) => Container(
   padding: const EdgeInsets.all(30),
-  decoration: BoxDecoration(
-    color: const Color(0xFF0C110D),
-    borderRadius: BorderRadius.circular(24),
-    border: Border.all(color: const Color(0xFF223125)),
+  decoration: desktopOr(
+    DesktopStyle.panel,
+    BoxDecoration(
+      color: const Color(0xFF0C110D),
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: const Color(0xFF223125)),
+    ),
   ),
   child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
     CircleAvatar(radius: 29, backgroundColor: Theme.of(context).colorScheme.primaryContainer, child: Icon(icon, size: 31)),
     const SizedBox(height: 15),
-    Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900)),
+    Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: headingWeight)),
     const SizedBox(height: 7),
     Text(subtitle, textAlign: TextAlign.center, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.45)),
     const SizedBox(height: 24),
@@ -1475,15 +1480,22 @@ Widget _cloudCard(BuildContext context, {required IconData icon, required String
   ]),
 );
 
-Widget _rowCard(BuildContext context, {required IconData icon, required String title, required String subtitle, required IconData trailing, required VoidCallback? onTap}) => Container(
-  decoration: BoxDecoration(color: const Color(0xFF0B100C), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF1D2A20))),
-  child: ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-    leading: CircleAvatar(backgroundColor: const Color(0xFF142017), child: Icon(icon)),
-    title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-    subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-    trailing: Icon(trailing),
-    onTap: onTap,
+Widget _rowCard(BuildContext context, {required IconData icon, required String title, required String subtitle, required IconData trailing, required VoidCallback? onTap}) => DesktopRow(
+  hover: onTap != null,
+  builder: (focusNode) => Container(
+    decoration: desktopOr(
+      DesktopStyle.row,
+      BoxDecoration(color: const Color(0xFF0B100C), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF1D2A20))),
+    ),
+    child: ListTile(
+      focusNode: focusNode,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: CircleAvatar(backgroundColor: desktopOr(DesktopColors.control, const Color(0xFF142017)), child: Icon(icon)),
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: Icon(trailing),
+      onTap: onTap,
+    ),
   ),
 );
 

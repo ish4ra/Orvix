@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../ai_subtitles/v2_engine_preferences.dart';
+import '../desktop/desktop_style.dart';
 import '../services/ai_sinhala_preferences_service.dart';
 import '../services/orvix_account_backend.dart';
 import '../services/orvix_account_service.dart';
@@ -954,7 +955,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     style: Theme.of(context)
                         .textTheme
                         .headlineMedium
-                        ?.copyWith(fontWeight: FontWeight.w900),
+                        ?.copyWith(fontWeight: headingWeight),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -968,10 +969,13 @@ class _AccountScreenState extends State<AccountScreen> {
                   const SizedBox(height: 24),
                   Container(
                     padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0D120E),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFF263627)),
+                    decoration: desktopOr(
+                      DesktopStyle.panel,
+                      BoxDecoration(
+                        color: const Color(0xFF0D120E),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFF263627)),
+                      ),
                     ),
                     child: user == null
                         ? (_recoveryStep != null
@@ -994,7 +998,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       style: Theme.of(context)
                           .textTheme
                           .titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w900)),
+                          ?.copyWith(fontWeight: headingWeight)),
                   const SizedBox(height: 10),
                   const _InfoLine(
                       Icons.video_library_outlined, 'Library and Watchlist'),
@@ -1036,7 +1040,7 @@ class _AccountScreenState extends State<AccountScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(_signUp ? 'Create account' : 'Sign in',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            style: TextStyle(fontSize: 18, fontWeight: headingWeight)),
         const SizedBox(height: 16),
         TextField(
           controller: _email,
@@ -1100,12 +1104,12 @@ class _AccountScreenState extends State<AccountScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Row(
+        Row(
           children: [
-            Icon(Icons.mark_email_read_outlined, size: 24),
-            SizedBox(width: 10),
+            const Icon(Icons.mark_email_read_outlined, size: 24),
+            const SizedBox(width: 10),
             Text('Verify your email',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                style: TextStyle(fontSize: 18, fontWeight: headingWeight)),
           ],
         ),
         const SizedBox(height: 10),
@@ -1175,8 +1179,7 @@ class _AccountScreenState extends State<AccountScreen> {
         const SizedBox(width: 10),
         Flexible(
           child: Text(title,
-              style:
-                  const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+              style: TextStyle(fontSize: 18, fontWeight: headingWeight)),
         ),
       ],
     );
@@ -1621,8 +1624,8 @@ class _AccountScreenState extends State<AccountScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Cloud sync active',
-                      style: TextStyle(fontWeight: FontWeight.w900)),
+                  Text('Cloud sync active',
+                      style: TextStyle(fontWeight: headingWeight)),
                   const SizedBox(height: 3),
                   Text(user.email ?? user.id, overflow: TextOverflow.ellipsis),
                 ],
@@ -1672,7 +1675,7 @@ class _AccountScreenState extends State<AccountScreen> {
           const SizedBox(height: 16),
           Text('Delete account',
               style: TextStyle(
-                  fontWeight: FontWeight.w900,
+                  fontWeight: headingWeight,
                   color: Theme.of(context).colorScheme.error)),
           const SizedBox(height: 6),
           _recoveryHint(
@@ -1681,7 +1684,10 @@ class _AccountScreenState extends State<AccountScreen> {
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               foregroundColor: Theme.of(context).colorScheme.error,
-              side: BorderSide(color: Theme.of(context).colorScheme.error),
+              side: desktopOr(
+                null,
+                BorderSide(color: Theme.of(context).colorScheme.error),
+              ),
             ),
             onPressed: _busy ? null : () => _startDeleteAccount(user),
             icon: const Icon(Icons.delete_forever_outlined),

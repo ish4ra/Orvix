@@ -1,10 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../desktop/desktop_style.dart';
+import '../desktop/desktop_widgets.dart';
 import '../models/media_item.dart';
 import '../services/catalog_service.dart';
 import '../services/home_preferences_service.dart';
@@ -224,7 +225,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final saved = await showModalBottomSheet<bool>(
       context: context,
-      backgroundColor: const Color(0xFF0D120E),
+      backgroundColor: desktopOr(DesktopColors.card, const Color(0xFF0D120E)),
       showDragHandle: true,
       isScrollControlled: true,
       constraints: const BoxConstraints(maxWidth: 720),
@@ -248,7 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               Text(
                                 'Customize Home',
                                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                      fontWeight: FontWeight.w900,
+                                      fontWeight: headingWeight,
                                     ),
                               ),
                               const SizedBox(height: 4),
@@ -271,11 +272,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 18),
                     Text(
                       'Visible rows',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: headingWeight),
                     ),
                     const SizedBox(height: 8),
                     Expanded(
                       child: ReorderableListView.builder(
+                        buildDefaultDragHandles: DesktopDragHandle.usesDefault,
                         itemCount: active.length,
                         onReorder: (oldIndex, newIndex) {
                           setSheetState(() {
@@ -290,13 +292,21 @@ class _HomeScreenState extends State<HomeScreen> {
                             key: ValueKey(section.name),
                             margin: const EdgeInsets.only(bottom: 8),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF171A23),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: const Color(0xFF292E3C)),
+                              color: desktopOr(DesktopColors.control, const Color(0xFF171A23)),
+                              borderRadius: BorderRadius.circular(
+                                desktopOr(DesktopMetrics.controlRadius, 14),
+                              ),
+                              border: desktopOr(
+                                null,
+                                Border.all(color: const Color(0xFF292E3C)),
+                              ),
                             ),
                             child: ListTile(
-                              leading: const Icon(Icons.drag_indicator_rounded),
-                              title: Text(section.label, style: const TextStyle(fontWeight: FontWeight.w800)),
+                              leading: DesktopDragHandle(
+                                index: index,
+                                child: const Icon(Icons.drag_indicator_rounded),
+                              ),
+                              title: Text(section.label, style: TextStyle(fontWeight: labelWeight)),
                               trailing: IconButton(
                                 tooltip: 'Hide row',
                                 onPressed: () => setSheetState(() => active.remove(section)),
@@ -311,7 +321,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       const Divider(height: 28),
                       Text(
                         'Hidden rows',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: headingWeight),
                       ),
                       const SizedBox(height: 9),
                       Wrap(
@@ -399,21 +409,28 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         }
 
-        if (Platform.isWindows && MediaQuery.sizeOf(context).width >= 900) {
-          return _DesktopHomeView(
+        Future<void> refresh() async {
+          setState(_load);
+          await _homeFuture;
+        }
+
+        if (PlatformProfile.isDesktop &&
+            MediaQuery.sizeOf(context).width >= 900) {
+          final view = _DesktopHomeView(
             data: data,
             hero: hero,
             onOpen: _openItem,
+            onResume: widget.onResume,
             onPrefetch: _prefetchItem,
             onCustomize: _customizeHome,
           );
+          return PlatformProfile.isMacDesktop
+              ? RefreshIndicator(onRefresh: refresh, child: view)
+              : view;
         }
 
         return RefreshIndicator(
-          onRefresh: () async {
-            setState(_load);
-            await _homeFuture;
-          },
+          onRefresh: refresh,
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
@@ -464,11 +481,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+/// Home on Windows and macOS: a full-width feature with shelves below it.
+///
+/// The two apps share the look and keep their own habits. Windows leads with
+/// Continue Watching, opens a title's page from it and warms up whatever the
+/// pointer is over. macOS keeps the chosen row order and resumes right away.
 class _DesktopHomeView extends StatelessWidget {
   const _DesktopHomeView({
     required this.data,
     required this.hero,
     required this.onOpen,
+    required this.onResume,
     required this.onPrefetch,
     required this.onCustomize,
   });
@@ -476,32 +499,42 @@ class _DesktopHomeView extends StatelessWidget {
   final _HomeData data;
   final MediaItem? hero;
   final ValueChanged<MediaItem> onOpen;
+  final ValueChanged<ContinueWatchingEntry> onResume;
   final ValueChanged<MediaItem> onPrefetch;
   final VoidCallback onCustomize;
 
   @override
   Widget build(BuildContext context) {
     final featured = hero;
+    final windows = PlatformProfile.isWindowsDesktop;
+    final continueRail = _DesktopContinueRail(
+      items: data.continueWatching,
+      onOpen: windows ? (entry) => onOpen(entry.item) : onResume,
+      onPrefetch: windows ? (entry) => onPrefetch(entry.item) : null,
+    );
     return ColoredBox(
-      color: const Color(0xFF060807),
+      color: DesktopColors.background,
       child: ListView(
         key: const PageStorageKey('orvix-windows-home-v1'),
         cacheExtent: 1900,
-        padding: const EdgeInsets.only(bottom: 72),
+        padding: const EdgeInsets.only(bottom: 56),
         children: [
           if (featured != null)
             _DesktopFeaturedHero(
               item: featured,
               onOpen: () => onOpen(featured),
-              onPreview: () => onPrefetch(featured),
+              onPreview: windows ? () => onPrefetch(featured) : null,
               onCustomize: onCustomize,
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(48, 24, 24, 0),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: _DesktopCustomizeButton(onPressed: onCustomize),
+              ),
             ),
-          if (data.continueWatching.isNotEmpty)
-            _DesktopContinueRail(
-              items: data.continueWatching,
-              onOpen: (entry) => onOpen(entry.item),
-              onPrefetch: (entry) => onPrefetch(entry.item),
-            ),
+          if (windows) continueRail,
           for (final section in data.sections)
             if (section != HomeSectionId.continueWatching)
               _DesktopPosterShelf(
@@ -509,11 +542,31 @@ class _DesktopHomeView extends StatelessWidget {
                 items: data.items(section),
                 onOpen: onOpen,
                 onPrefetch: onPrefetch,
-              ),
+              )
+            else if (!windows)
+              continueRail,
         ],
       ),
     );
   }
+}
+
+class _DesktopCustomizeButton extends StatelessWidget {
+  const _DesktopCustomizeButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: 'Customize Home',
+        onPressed: onPressed,
+        style: IconButton.styleFrom(
+          backgroundColor: const Color(0xCC121212),
+          foregroundColor: DesktopColors.text,
+          fixedSize: const Size(40, 40),
+        ),
+        icon: const Icon(Icons.tune_rounded, size: 20),
+      );
 }
 
 class _DesktopFeaturedHero extends StatelessWidget {
@@ -526,205 +579,121 @@ class _DesktopFeaturedHero extends StatelessWidget {
 
   final MediaItem item;
   final VoidCallback onOpen;
-  final VoidCallback onPreview;
+  final VoidCallback? onPreview;
   final VoidCallback onCustomize;
 
   @override
   Widget build(BuildContext context) {
-    const lime = Color(0xFFB9FF45);
-    final backdrop = item.background ?? item.poster;
+    final backdrop = (item.background ?? item.poster)?.trim() ?? '';
+    final title = Text(
+      item.title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: DesktopText.display,
+    );
     return MouseRegion(
-      onEnter: (_) => onPreview(),
-      child: SizedBox(
-        height: 520,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (backdrop?.trim().isNotEmpty == true)
-              CachedNetworkImage(
-                imageUrl: backdrop!,
-                fit: BoxFit.cover,
-                alignment: Alignment.centerRight,
-                memCacheWidth: 1800,
-                fadeInDuration: Duration.zero,
-                placeholder: (_, __) =>
-                    const ColoredBox(color: Color(0xFF0A0D0B)),
-                errorWidget: (_, __, ___) =>
-                    const ColoredBox(color: Color(0xFF0A0D0B)),
-              )
-            else
-              const ColoredBox(color: Color(0xFF0A0D0B)),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [
-                    Color(0xFF060807),
-                    Color(0xF5060807),
-                    Color(0xB0060807),
-                    Color(0x30060807),
-                    Color(0x00060807),
-                  ],
-                  stops: [0, .23, .48, .76, 1],
-                ),
-              ),
+      onEnter: onPreview == null ? null : (_) => onPreview!(),
+      child: Stack(
+        children: [
+          DesktopHero(
+            height:
+                (MediaQuery.sizeOf(context).height * .66).clamp(460.0, 680.0),
+            padding: const EdgeInsets.fromLTRB(
+              DesktopMetrics.pageHorizontal,
+              40,
+              DesktopMetrics.pageHorizontal,
+              28,
             ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0x20000000),
-                    Color(0x00000000),
-                    Color(0x18000000),
-                    Color(0xFF060807),
-                  ],
-                  stops: [0, .35, .72, 1],
-                ),
+            // The feature changes on its own, so the pictures cross-fade.
+            artwork: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 600),
+              layoutBuilder: (current, previous) => Stack(
+                fit: StackFit.expand,
+                children: [...previous, if (current != null) current],
               ),
+              child: backdrop.isEmpty
+                  ? const ColoredBox(color: DesktopColors.background)
+                  : CachedNetworkImage(
+                      key: ValueKey(backdrop),
+                      imageUrl: backdrop,
+                      fit: BoxFit.cover,
+                      alignment: const Alignment(0, -.5),
+                      memCacheWidth: 1800,
+                      fadeInDuration: Duration.zero,
+                      placeholder: (_, __) =>
+                          const ColoredBox(color: DesktopColors.background),
+                      errorWidget: (_, __, ___) =>
+                          const ColoredBox(color: DesktopColors.background),
+                    ),
             ),
-            Positioned(
-              top: 26,
-              right: 34,
-              child: IconButton.filledTonal(
-                tooltip: 'Customize Home',
-                onPressed: onCustomize,
-                style: IconButton.styleFrom(
-                  backgroundColor: const Color(0xB5141816),
-                  foregroundColor: Colors.white,
-                ),
-                icon: const Icon(Icons.tune_rounded),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(54, 66, 54, 48),
-              child: Align(
-                alignment: Alignment.bottomLeft,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 680),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (item.logo?.trim().isNotEmpty == true)
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: 430,
-                            maxHeight: 130,
-                          ),
-                          child: CachedNetworkImage(
-                            imageUrl: item.logo!,
-                            fit: BoxFit.contain,
-                            alignment: Alignment.centerLeft,
-                            fadeInDuration: Duration.zero,
-                            errorWidget: (_, __, ___) => Text(
-                              item.title,
-                              style: const TextStyle(
-                                fontSize: 46,
-                                height: 1.02,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -1.1,
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        Text(
-                          item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 46,
-                            height: 1.02,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -1.1,
-                          ),
-                        ),
-                      const SizedBox(height: 15),
-                      Wrap(
-                        spacing: 9,
-                        runSpacing: 8,
-                        children: [
-                          _DesktopHeroPill(item.typeLabel),
-                          if (item.year != null) _DesktopHeroPill(item.year!),
-                          if (item.runtime != null)
-                            _DesktopHeroPill(item.runtime!),
-                          if (item.rating != null)
-                            _DesktopHeroPill(
-                              '★ ${item.rating!.toStringAsFixed(1)}',
-                            ),
-                          ...item.genres.take(3).map(_DesktopHeroPill.new),
-                        ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 580),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (item.logo?.trim().isNotEmpty == true)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 420,
+                        maxHeight: 130,
                       ),
-                      if (item.description?.trim().isNotEmpty == true) ...[
-                        const SizedBox(height: 17),
-                        Text(
-                          item.description!,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFFE3E8E4),
-                            fontSize: 15,
-                            height: 1.5,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 23),
-                      FilledButton.icon(
-                        onPressed: onOpen,
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Open title'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: lime,
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 25,
-                            vertical: 16,
-                          ),
-                          textStyle: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
+                      child: CachedNetworkImage(
+                        imageUrl: item.logo!,
+                        fit: BoxFit.contain,
+                        alignment: Alignment.bottomLeft,
+                        fadeInDuration: Duration.zero,
+                        errorWidget: (_, __, ___) => title,
                       ),
-                    ],
+                    )
+                  else
+                    title,
+                  const SizedBox(height: 14),
+                  DesktopMetaLine([
+                    item.typeLabel,
+                    if (item.year != null) item.year!,
+                    if (item.runtime != null) item.runtime!,
+                    if (item.rating != null)
+                      '★ ${item.rating!.toStringAsFixed(1)}',
+                    if (item.genres.isNotEmpty) item.genres.take(3).join(', '),
+                  ]),
+                  if (item.description?.trim().isNotEmpty == true) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      item.description!,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: DesktopText.body,
+                    ),
+                  ],
+                  const SizedBox(height: 22),
+                  FilledButton.icon(
+                    onPressed: onOpen,
+                    style: _desktopHeroButtonStyle(),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                    label: const Text('View & Play'),
                   ),
-                ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+          Positioned(
+            top: 24,
+            right: 24,
+            child: _DesktopCustomizeButton(onPressed: onCustomize),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _DesktopHeroPill extends StatelessWidget {
-  const _DesktopHeroPill(this.label);
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xA6121614),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: .14)),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: Color(0xFFE9ECEA),
-          fontSize: 11.5,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
+/// The main button under a title on Windows and macOS.
+ButtonStyle _desktopHeroButtonStyle() => FilledButton.styleFrom(
+      visualDensity: VisualDensity.standard,
+      minimumSize: const Size(0, DesktopMetrics.heroButtonHeight),
+      padding: const EdgeInsets.symmetric(horizontal: 22),
     );
-  }
-}
 
 class _DesktopPosterShelf extends StatelessWidget {
   const _DesktopPosterShelf({
@@ -739,41 +708,38 @@ class _DesktopPosterShelf extends StatelessWidget {
   final ValueChanged<MediaItem> onOpen;
   final ValueChanged<MediaItem> onPrefetch;
 
+  static const _posterWidth = 164.0;
+
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: 22, bottom: 6),
+      padding: const EdgeInsets.only(top: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 46),
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -.35,
-              ),
-            ),
-          ),
-          const SizedBox(height: 13),
-          HorizontalScrollRail(
-            height: 315,
             padding: const EdgeInsets.symmetric(
-              horizontal: 46,
-              vertical: 7,
+              horizontal: DesktopMetrics.pageHorizontal,
             ),
-            separatorWidth: 15,
-            scrollStep: 690,
+            child: DesktopSectionTitle(title),
+          ),
+          HorizontalScrollRail(
+            height: MediaCard.desktopHeight(context, _posterWidth) + 28,
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesktopMetrics.pageHorizontal,
+              vertical: 14,
+            ),
+            separatorWidth: 16,
+            scrollStep: 720,
+            artworkHeight: _posterWidth / .675,
             itemCount: items.length,
             itemBuilder: (context, index) {
               final item = items[index];
               return RepaintBoundary(
                 child: MediaCard(
                   item: item,
-                  width: 158,
+                  width: _posterWidth,
                   focusScale: 1.045,
                   onFocusChanged: (focused) {
                     if (focused) onPrefetch(item);
@@ -799,33 +765,30 @@ class _DesktopContinueRail extends StatelessWidget {
 
   final List<ContinueWatchingEntry> items;
   final ValueChanged<ContinueWatchingEntry> onOpen;
-  final ValueChanged<ContinueWatchingEntry> onPrefetch;
+  final ValueChanged<ContinueWatchingEntry>? onPrefetch;
 
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.only(top: 16, bottom: 4),
+      padding: const EdgeInsets.only(top: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 46),
-            child: Text(
-              'Continue Watching',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -.35,
-              ),
+            padding: EdgeInsets.symmetric(
+              horizontal: DesktopMetrics.pageHorizontal,
             ),
+            child: DesktopSectionTitle('Continue Watching'),
           ),
-          const SizedBox(height: 13),
           HorizontalScrollRail(
-            height: 198,
-            padding: const EdgeInsets.symmetric(horizontal: 46, vertical: 6),
+            height: 214,
+            padding: const EdgeInsets.symmetric(
+              horizontal: DesktopMetrics.pageHorizontal,
+              vertical: 14,
+            ),
             separatorWidth: 16,
-            scrollStep: 720,
+            scrollStep: 692,
             itemCount: items.length,
             itemBuilder: (context, index) {
               final entry = items[index];
@@ -834,7 +797,8 @@ class _DesktopContinueRail extends StatelessWidget {
                 width: 330,
                 height: 186,
                 onTap: () => onOpen(entry),
-                onPreview: () => onPrefetch(entry),
+                onPreview:
+                    onPrefetch == null ? null : () => onPrefetch!(entry),
               );
             },
           ),
@@ -884,6 +848,14 @@ class _ContinueLandscapeCardState extends State<_ContinueLandscapeCard> {
             episode.label,
             if (episode.title.trim().isNotEmpty) episode.title.trim(),
           ].join('  •  ');
+
+    if (PlatformProfile.isDesktop) {
+      return _buildDesktop(
+        image: image,
+        timeLeft: remaining > 0 ? '${remaining}m left' : 'Resume',
+        caption: episodeLabel,
+      );
+    }
 
     return MouseRegion(
       onEnter: (_) {
@@ -1032,6 +1004,126 @@ class _ContinueLandscapeCardState extends State<_ContinueLandscapeCard> {
       ),
     );
   }
+
+  Widget _buildDesktop({
+    required String? image,
+    required String timeLeft,
+    required String caption,
+  }) {
+    final entry = widget.entry;
+    return MouseRegion(
+      onEnter: (_) {
+        setState(() => _hovered = true);
+        widget.onPreview?.call();
+      },
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedScale(
+        scale: _hovered || _focused ? 1.025 : 1,
+        duration: DesktopMetrics.hoverDuration,
+        curve: Curves.easeOutCubic,
+        child: SizedBox(
+          width: widget.width,
+          height: widget.height,
+          child: DesktopFocusRing(
+            focused: _focused,
+            child: Material(
+              color: DesktopColors.placeholder,
+              borderRadius: BorderRadius.circular(DesktopMetrics.radius),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: widget.onTap,
+                hoverColor: Colors.transparent,
+                highlightColor: Colors.transparent,
+                focusColor: Colors.transparent,
+                onFocusChange: (focused) {
+                  setState(() => _focused = focused);
+                  if (focused) widget.onPreview?.call();
+                },
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (image?.trim().isNotEmpty == true)
+                      CachedNetworkImage(
+                        imageUrl: image!,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 720,
+                        fadeInDuration: Duration.zero,
+                        errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    const DecoratedBox(
+                      decoration:
+                          BoxDecoration(gradient: DesktopScrims.caption),
+                    ),
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC000000),
+                          borderRadius: BorderRadius.circular(
+                            DesktopMetrics.badgeRadius,
+                          ),
+                        ),
+                        child: Text(
+                          timeLeft,
+                          style: DesktopText.caption.copyWith(
+                            color: DesktopColors.text,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 14,
+                      right: 14,
+                      bottom: 14,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: DesktopText.label.copyWith(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            caption,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: DesktopText.caption.copyWith(
+                              color: const Color(0xFFCFCFCF),
+                              fontSize: 12,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          LinearProgressIndicator(
+                            minHeight: 3,
+                            value: entry.progress,
+                            color: DesktopColors.primary,
+                            backgroundColor: const Color(0x40FFFFFF),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Hero extends StatelessWidget {
@@ -1059,23 +1151,29 @@ class _Hero extends StatelessWidget {
               fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             ),
-          const DecoratedBox(
+          DecoratedBox(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x2208090D), Color(0xFF08090D)],
-                stops: [0.15, 1],
+              gradient: desktopOr(
+                DesktopScrims.bottom,
+                const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x2208090D), Color(0xFF08090D)],
+                  stops: [0.15, 1],
+                ),
               ),
             ),
           ),
-          const DecoratedBox(
+          DecoratedBox(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [Color(0xEF08090D), Color(0x0008090D)],
-                stops: [0, .74],
+              gradient: desktopOr(
+                DesktopScrims.side,
+                const LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [Color(0xEF08090D), Color(0x0008090D)],
+                  stops: [0, .74],
+                ),
               ),
             ),
           ),
@@ -1097,7 +1195,7 @@ class _Hero extends StatelessWidget {
                     Text(
                       item.title,
                       style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                            fontWeight: FontWeight.w900,
+                            fontWeight: headingWeight,
                             letterSpacing: -.8,
                           ),
                     ),
@@ -1125,16 +1223,19 @@ class _Hero extends StatelessWidget {
                     const SizedBox(height: 20),
                     Row(
                       children: [
-                        Expanded(
+                        Flexible(
+                          fit: desktopOr(FlexFit.loose, FlexFit.tight),
                           child: FilledButton.icon(
                             onPressed: onOpen,
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 12,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
+                            style: PlatformProfile.isDesktop
+                                ? _desktopHeroButtonStyle()
+                                : FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 12,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
                             icon: const Icon(
                               Icons.play_arrow_rounded,
                               size: 18,
@@ -1202,7 +1303,7 @@ class _ContinueRail extends StatelessWidget {
                 Text(
                   'Continue Watching',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w900,
+                        fontWeight: headingWeight,
                       ),
                 ),
                 const SizedBox(width: 9),
@@ -1270,16 +1371,23 @@ class _MediaRail extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 32),
             child: Text(
               title,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: desktopOr(FontWeight.w700, FontWeight.w800),
+                  ),
             ),
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: desktopOr(4, 14)),
           SizedBox(
-            height: PlatformProfile.isAndroidTv ? 255 : 300,
+            height: PlatformProfile.isDesktop
+                ? MediaCard.desktopHeight(context, 150) + 20
+                : PlatformProfile.isAndroidTv
+                    ? 255
+                    : 300,
             child: MouseDraggableScroll(
               child: ListView.separated(
                 padding: EdgeInsets.symmetric(
                   horizontal: PlatformProfile.isAndroidTv ? 24 : 32,
+                  vertical: desktopOr(10, 0),
                 ),
                 scrollDirection: Axis.horizontal,
                 itemCount: items.length,
