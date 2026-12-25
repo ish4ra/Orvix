@@ -2,6 +2,15 @@
 
 This file tracks user-visible changes to Orvix. Entries from v0.5.8 onward were reconciled with the tagged source and the published GitHub Release notes. Dates are GitHub Release publication dates (UTC). Versions with an `-alpha` or `-beta` suffix are **prereleases**. v0.7.8 was also published as a prerelease; every other version without a suffix is a stable release. Prerelease lines are summarized as one entry; each prerelease's own notes are on its GitHub Release.
 
+## v0.7.10-beta.9 — public beta (prerelease), 2026-12-25
+
+**Prerelease, Android only** (Android Mobile and Android TV). v0.7.9 remains the current stable release.
+
+- **Translate full subtitle before playing (AI Sinhala Engine V2, new option, default off):** the film waits until its whole subtitle is translated and saved, then starts by itself. After that you can jump anywhere and Sinhala is there at once, with no further requests. It works in the ExoPlayer and the MPV player.
+- **The wait:** a calm black screen shows how many lines are done. *Play now* starts with what is ready and translates the rest while you watch; *Cancel* leaves. A film can take several minutes the first time. The same file starts at once the next time, and a cancelled one goes on where it stopped.
+- **If something is in the way:** at the daily limit, without a sign-in or key, or when only a part of the subtitle can be read, the screen says so and offers *Play with what's ready*.
+- **Where to find it:** in the settings of AI Sinhala Engine V2, under *Subtitles* on Android TV. AI Sinhala subtitles and the V2 engine must be on as well. With the option off, V2 translates while you watch, as before.
+
 ## v0.7.10-beta.8 — public beta (prerelease), 2026-12-25
 
 **Prerelease, Android only** (Android Mobile and Android TV). v0.7.9 remains the current stable release.
