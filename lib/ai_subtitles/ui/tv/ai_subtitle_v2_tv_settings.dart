@@ -352,6 +352,16 @@ class _AiSubtitleV2TvSettingsState extends State<AiSubtitleV2TvSettings> {
           onPressed: _chooseGate,
         ),
         TvSettingsTile(
+          key: const ValueKey('ai-v2-tv-pretranslate'),
+          icon: Icons.hourglass_bottom_rounded,
+          title: 'Translate full subtitle before playing',
+          subtitle: 'The video waits until every line is in Sinhala: a few '
+              'minutes the first time, no wait after that.',
+          toggle: _controller.settings.pretranslateFull,
+          onPressed: () => _controller
+              .setPretranslateFull(!_controller.settings.pretranslateFull),
+        ),
+        TvSettingsTile(
           key: const ValueKey('ai-v2-tv-dual'),
           icon: Icons.subtitles_rounded,
           title: 'Dual subtitles',

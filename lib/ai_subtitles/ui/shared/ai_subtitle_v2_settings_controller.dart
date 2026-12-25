@@ -344,6 +344,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
     TranslationTone? tone,
     bool? hardGate,
     bool? dualSubtitles,
+    bool? pretranslateFull,
   }) =>
       V2EngineSettings(
         providerId: providerId ?? _settings.providerId,
@@ -352,6 +353,7 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
         tone: tone ?? _settings.tone,
         hardGate: hardGate ?? _settings.hardGate,
         dualSubtitles: dualSubtitles ?? _settings.dualSubtitles,
+        pretranslateFull: pretranslateFull ?? _settings.pretranslateFull,
         cacheBudgetMb: _settings.cacheBudgetMb,
       );
 
@@ -403,6 +405,8 @@ class AiSubtitleV2SettingsController extends ChangeNotifier {
       _save(_copy(hardGate: alwaysWait));
   Future<void> setDualSubtitles(bool enabled) =>
       _save(_copy(dualSubtitles: enabled));
+  Future<void> setPretranslateFull(bool enabled) =>
+      _save(_copy(pretranslateFull: enabled));
 
   Future<void> setTranslateSigns(bool value) async {
     _translateSigns = value;
