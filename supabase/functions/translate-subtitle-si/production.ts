@@ -1,11 +1,11 @@
 // Production services for Orvix Managed v2: Supabase Auth to verify the
 // user, and a database function for the per-user daily cue quota.
 //
-// The quota function `public.orvix_ai_si_v2_consume_quota` is NOT in
-// supabase/migrations: adding it is a schema change that needs the owner's
-// approval. Its proposed definition is in README.md. Until it exists, every
-// v2 translation fails closed with 503 `quota_unavailable`, so deploying this
-// function cannot hand out unmetered translation. v1 is not affected.
+// The quota functions come from the migration
+// 20261223120000_ai_sinhala_v2_quota.sql, which is applied by hand. Until
+// then every v2 translation fails closed with 503 `quota_unavailable`, so
+// deploying this function cannot hand out unmetered translation. v1 is not
+// affected.
 
 import { nextUtcMidnight, parseDailyCueLimit, type QuotaStore, DEFAULT_MODEL, type V2Deps } from "./v2.ts";
 
@@ -87,6 +87,10 @@ export function productionV2Deps(env: (name: string) => string | undefined, fetc
     quota,
     fetch: fetcher,
     now: () => new Date(),
+    background(work) {
+      const runtime = (globalThis as { EdgeRuntime?: { waitUntil?(work: Promise<void>): void } }).EdgeRuntime;
+      runtime?.waitUntil?.(work);
+    },
     log: (message) => console.error(message),
   };
 }

@@ -87,8 +87,9 @@ typedef PairingLog = void Function(String message);
 /// on a free port and picks a random 6-digit PIN. The phone opens
 /// `http://<address>:<port>/pair` (shown as a QR code), types the PIN shown
 /// on the TV, picks Direct Gemini or an OpenAI-compatible endpoint and
-/// submits the key. The key goes straight to the TV over the local network;
-/// no external server is involved.
+/// submits the key. The key goes straight to the TV over the local network.
+/// On a TV that is signed in, it then syncs with the Orvix account like any
+/// other saved key.
 ///
 /// The server shuts down after one successful pairing, after [ttl]
 /// (120 s), after [maxFailedAttempts] wrong PINs (5), and on [stop] or
@@ -450,22 +451,38 @@ class LanKeyPairingServer {
     ));
   }
 
-  /// The first private IPv4 address of this device (`192.168/16`, then
-  /// `10/8`, then `172.16/12`), or null.
+  /// The private IPv4 address of this device a phone at home can open, or
+  /// null: `192.168/16`, then `10/8`, then `172.16/12`, and addresses in
+  /// [_sideNetworks] only when there is no other.
   static Future<InternetAddress?> defaultLanAddress() async {
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
       includeLoopback: false,
     );
+    return chooseLanAddress(<(String, InternetAddress)>[
+      for (final interface in interfaces)
+        for (final address in interface.addresses) (interface.name, address),
+    ]);
+  }
+
+  /// Wi-Fi Direct, VPN and mobile data. The device has an address there as
+  /// well (Wi-Fi Direct's is always 192.168.49.1), but a phone on the home
+  /// network cannot reach it.
+  static final RegExp _sideNetworks =
+      RegExp(r'^(p2p|tun|tap|ppp|wg|ipsec|rmnet|ccmni|v4-)');
+
+  /// [defaultLanAddress] for the given (interface name, address) pairs.
+  @visibleForTesting
+  static InternetAddress? chooseLanAddress(
+      List<(String, InternetAddress)> addresses) {
     InternetAddress? best;
     var bestRank = 99;
-    for (final interface in interfaces) {
-      for (final address in interface.addresses) {
-        final rank = _privateRank(address.address);
-        if (rank < bestRank) {
-          best = address;
-          bestRank = rank;
-        }
+    for (final (interface, address) in addresses) {
+      final rank = _privateRank(address.address) +
+          (_sideNetworks.hasMatch(interface) ? 10 : 0);
+      if (rank < bestRank) {
+        best = address;
+        bestRank = rank;
       }
     }
     return best;
@@ -539,7 +556,7 @@ button:active{background:#CBFF75}
 <body><main>
 <div class="brand">ORVIX</div>
 <h1>Pair an AI Sinhala key</h1>
-<p class="lead">Sends your key straight to the TV over this Wi-Fi network. Nothing passes through Orvix servers.</p>
+<p class="lead">Sends your key straight to the TV over this Wi-Fi network. A TV that is signed in also saves it to your Orvix account.</p>
 $body
 </main></body></html>''';
   }

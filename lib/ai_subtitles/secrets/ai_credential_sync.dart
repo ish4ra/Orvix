@@ -1,3 +1,4 @@
+import '../../services/ai_translation_credentials_service.dart';
 import '../translate/provider_registry.dart';
 import 'key_vault.dart';
 
@@ -43,6 +44,27 @@ class AiSubtitleKeySlots {
 
   /// The account credential name of [slot].
   static String accountKey(String slot) => '${KeyVault.namespace}$slot';
+
+  /// Whose key the account holds under [accountKey], as messages name it.
+  /// Null when the entry is not a key.
+  static String? ownerOf(String accountKey) {
+    if (accountKey == AiTranslationCredentialsService.accountKey) {
+      return _ownerName(gemini);
+    }
+    for (final slot in synced) {
+      if (AiSubtitleKeySlots.accountKey(slot) == accountKey) {
+        return _ownerName(slot);
+      }
+    }
+    return null;
+  }
+
+  static String _ownerName(String slot) => switch (slot) {
+        gemini => 'Gemini',
+        custom => 'custom endpoint',
+        _ => ProviderRegistry.preset(slot.substring('provider.'.length))!
+            .displayName,
+      };
 }
 
 /// Reads and writes the synced AI keys on this device for the account
@@ -52,8 +74,8 @@ abstract interface class AiSubtitleCredentialStore {
   List<String> get keys;
 
   /// The non-empty values on this device, by account credential name.
-  /// Throws when the keys cannot be read; the sync then leaves the AI keys
-  /// alone on both sides.
+  /// Throws when the keys cannot be read; the sync then leaves this store's
+  /// keys alone on both sides.
   Future<Map<String, String>> readAll();
 
   /// Saves a value copied from the account. Throws on failure.
@@ -96,4 +118,26 @@ class KeyVaultCredentialStore implements AiSubtitleCredentialStore {
     }
     await _vault().write(key.substring(KeyVault.namespace.length), value);
   }
+}
+
+/// [AiSubtitleCredentialStore] over the Gemini key of the main Settings page.
+///
+/// It keeps its own name in the account instead of sharing V2's Gemini slot:
+/// the current engine sends this key to the Orvix translation endpoint, and
+/// a key entered for V2 must only ever go to Google.
+class AiTranslationCredentialStore implements AiSubtitleCredentialStore {
+  const AiTranslationCredentialStore();
+
+  @override
+  List<String> get keys => const [AiTranslationCredentialsService.accountKey];
+
+  @override
+  Future<Map<String, String>> readAll() async {
+    final value = await AiTranslationCredentialsService.geminiApiKey();
+    return {if (value != null) AiTranslationCredentialsService.accountKey: value};
+  }
+
+  @override
+  Future<void> write(String key, String value) =>
+      AiTranslationCredentialsService.setGeminiApiKey(value);
 }

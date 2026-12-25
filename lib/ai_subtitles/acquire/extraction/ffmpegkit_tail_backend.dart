@@ -2,15 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
-// Only symbols that exist both in ffmpeg_kit_flutter_new_https 2.6.2 and in
-// the Legacy iOS Dart-only stand-in (tools/ios_legacy/packages/...):
-// FFmpegKit.executeWithArguments, FFprobeKit.executeWithArguments,
-// Session.getReturnCode / getOutput and ReturnCode.isSuccess. The stand-in
-// has no executeAsync and no FFmpegKit.cancel, so a run cannot be killed;
-// instead every run is bounded by `-t <window>` and its output is tailed
-// while it runs.
+// Legacy iOS compiles this file against a Dart-only stand-in
+// (tools/ios_legacy/packages/...), which has to know every symbol used here.
 import 'package:ffmpeg_kit_flutter_new_https/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_https/ffmpeg_kit_config.dart';
+import 'package:ffmpeg_kit_flutter_new_https/ffmpeg_session.dart';
 import 'package:ffmpeg_kit_flutter_new_https/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new_https/return_code.dart';
 import 'package:path_provider/path_provider.dart';
@@ -26,8 +22,9 @@ abstract class FfmpegRunner {
   /// Runs FFprobe; returns its standard output, or null on failure.
   Future<String?> probe(List<String> arguments);
 
-  /// Runs FFmpeg to completion; returns true on success.
-  Future<bool> run(List<String> arguments);
+  /// Runs FFmpeg until it ends by itself or [cancel] fires. Returns true
+  /// when it did all it was asked to.
+  Future<bool> run(List<String> arguments, CancelToken cancel);
 }
 
 /// [FfmpegRunner] over `ffmpeg_kit_flutter_new_https`.
@@ -42,8 +39,24 @@ class FfmpegKitRunner implements FfmpegRunner {
   }
 
   @override
-  Future<bool> run(List<String> arguments) async {
-    final session = await FFmpegKit.executeWithArguments(arguments);
+  Future<bool> run(List<String> arguments, CancelToken cancel) async {
+    final session = await FFmpegSession.create(arguments);
+    if (cancel.isCancelled) return false;
+    var running = true;
+    final unlink = cancel.onCancel((_) async {
+      // FFmpeg forgets a cancel that comes before it has started.
+      while (running) {
+        await FFmpegKit.cancel(session.getSessionId())
+            .catchError((Object _) {});
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    });
+    try {
+      await FFmpegKitConfig.ffmpegExecute(session);
+    } finally {
+      running = false;
+      unlink();
+    }
     return ReturnCode.isSuccess(await session.getReturnCode());
   }
 }
@@ -53,13 +66,11 @@ typedef TempDirectoryProvider = Future<Directory> Function();
 
 /// Extracts embedded text subtitles with FFmpegKit on Android and macOS.
 ///
-/// Each window runs
-/// `ffmpeg -ss <from> -t <window> -copyts -i <url> -map 0:<track> -vn -an -dn
-/// -c:s srt -flush_packets 1 <temp>.srt` while Dart tails the temp file and
-/// parses complete cues as they appear. Cancelling stops the tailing and
-/// deletes the temp file at once; the bounded FFmpeg run ends on its own
-/// within its window (and `-rw_timeout`), and its late output is deleted
-/// again when it finishes.
+/// FFmpeg writes the lines from the window's start on into a temporary SRT
+/// file. Dart tails that file, parses complete cues as they appear, and stops
+/// FFmpeg at the first line past the window's end. A silence at the end is
+/// read through to that line, which is then known as well: a run that stopped
+/// before would leave the same video to be downloaded again by the next one.
 ///
 /// Never used on iOS (including Legacy iOS, where FFmpegKit is a stub): D8
 /// limits iOS to external text subtitles.
@@ -80,7 +91,21 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
   /// How often the growing output file is read.
   final Duration pollInterval;
 
-  static const String _networkTimeoutMicros = '30000000';
+  /// How far past its window a run goes on by itself while nobody speaks.
+  static const Duration _longestSilence = Duration(minutes: 5);
+
+  /// More than there is between two keyframes, from where FFmpeg reads on.
+  static const Duration _seekSlack = Duration(minutes: 2);
+
+  static int _runs = 0;
+
+  /// Ends a run after 15 seconds without data. FFmpeg could also connect
+  /// again by itself (`-reconnect`), but when the link to the film has run
+  /// out by then, version 8.1.2 calls the missing rest of the film a success.
+  static const List<String> _networkOptions = <String>[
+    '-rw_timeout',
+    '15000000',
+  ];
 
   static bool _defaultPlatform() => Platform.isAndroid || Platform.isMacOS;
 
@@ -105,15 +130,14 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
       output = await _runner.probe(<String>[
         '-v',
         'error',
-        '-rw_timeout',
-        _networkTimeoutMicros,
+        ..._networkOptions,
         '-probesize',
         '12000000',
         '-analyzeduration',
         '12000000',
         '-show_entries',
         'format=start_time,duration:stream=index,codec_type,codec_name'
-            ':stream_tags=language,title'
+            ':stream_tags=language,title,${_lineCounts.join(',')}'
             ':stream_disposition=forced,hearing_impaired',
         '-of',
         'json',
@@ -128,11 +152,25 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
     return parseProbe(output);
   }
 
+  /// How many blocks a track has, as MKVToolNix writes it into the file.
+  static const List<String> _lineCounts = <String>[
+    'NUMBER_OF_FRAMES',
+    'NUMBER_OF_FRAMES-eng',
+  ];
+
+  /// Every line of FFprobe's JSON begins with one of these.
+  static final RegExp _jsonLine = RegExp(r'^\s*["{}\]]');
+
   /// Parses FFprobe's JSON (`-show_entries ... -of json`).
+  ///
+  /// FFmpegKit returns the session's whole log, so messages such as
+  /// `[ac3 @ 0x7f...] error decoding the audio block` stand between the
+  /// lines of the JSON; one damaged frame is enough for that.
   static ProbedTracks? parseProbe(String output) {
     final Object? decoded;
     try {
-      decoded = jsonDecode(output);
+      decoded = jsonDecode(
+          LineSplitter.split(output).where(_jsonLine.hasMatch).join('\n'));
     } catch (_) {
       return null;
     }
@@ -169,6 +207,10 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
           title: (tags['title']?.toString() ?? '').trim(),
           isForced: _truthy(disposition['forced']),
           isSdh: _truthy(disposition['hearing_impaired']),
+          lines: _lineCounts
+              .map((name) => int.tryParse(tags[name]?.toString() ?? ''))
+              .nonNulls
+              .firstOrNull,
         ));
       }
     }
@@ -182,12 +224,18 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
   static bool _truthy(Object? value) =>
       value == true || value == 1 || value?.toString() == '1';
 
-  /// The FFmpeg arguments for one window.
+  /// The FFmpeg arguments for the lines between [from] and [to]. With
+  /// `-copyts` they keep the container's times, which begin at [startTime];
+  /// `-ss` counts from there by itself, `-to` does not.
+  ///
+  /// `-to` has to be an output option: FFmpeg ignores `-t` before `-i` for a
+  /// subtitle that is converted, and reads the whole file.
   static List<String> windowArguments({
     required String url,
     required int streamIndex,
     required Duration from,
-    required Duration window,
+    required Duration to,
+    required Duration startTime,
     required String outputPath,
   }) =>
       <String>[
@@ -196,11 +244,11 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
         'error',
         '-nostdin',
         '-y',
-        '-rw_timeout',
-        _networkTimeoutMicros,
+        // Without it FFmpeg reports success after a connection it lost, and
+        // the lines it never read would count as silence.
+        '-xerror',
+        ..._networkOptions,
         if (from > Duration.zero) ...<String>['-ss', _seconds(from)],
-        '-t',
-        _seconds(window),
         '-copyts',
         '-i',
         url,
@@ -211,6 +259,8 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
         '-dn',
         '-c:s',
         'srt',
+        '-to',
+        _seconds(startTime + to),
         '-flush_packets',
         '1',
         '-f',
@@ -235,37 +285,55 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
       throw const ExtractionUnavailable('FFmpegKit not available here');
     }
     final directory = await _tempDirectory();
-    final digest = sha1
-        .convert(utf8.encode(
-            '${context.remoteObjectUrl}|${track.trackIndex}|${from.inMilliseconds}'))
-        .toString()
-        .substring(0, 20);
     final dir = Directory('${directory.path}/orvix-ai-v2-embedded');
     await dir.create(recursive: true);
-    final file = File('${dir.path}/w_$digest.srt');
+    // Every run has its own file: one that was stopped deletes it late.
+    final file = File('${dir.path}/w_${pid}_${_runs++}.srt');
     await _delete(file);
 
+    final end = from + window;
+    final bound = end + _longestSilence;
+    final stop = CancelTokenSource(parent: cancel);
     var finished = false;
     var succeeded = false;
     final run = _runner
-        .run(windowArguments(
-          url: context.remoteObjectUrl,
-          streamIndex: track.trackIndex,
-          from: from,
-          window: window,
-          outputPath: file.path,
-        ))
+        .run(
+          windowArguments(
+            url: context.remoteObjectUrl,
+            streamIndex: track.trackIndex,
+            from: from,
+            to: bound,
+            startTime: probe.startTime,
+            outputPath: file.path,
+          ),
+          stop.token,
+        )
         .then((ok) => succeeded = ok, onError: (Object _) => succeeded = false)
         .whenComplete(() {
       finished = true;
-      // A cancelled run may still have written after the tail stopped.
-      if (cancel.isCancelled) unawaited(_delete(file));
+      // A stopped run may still have written after the tail ended.
+      if (stop.isCancelled) unawaited(_delete(file));
     });
-    final deleteOnCancel = cancel.onCancel((_) => unawaited(_delete(file)));
 
     final parser = SrtStreamParser(rebase: probe.startTime);
     var offset = 0;
+    // Lines come in the order they start, so everything before the last one
+    // is known.
     var coveredTo = from;
+    ExtractedChunk chunkOf(List<NormalizedCue> cues, {bool done = false}) {
+      for (final cue in cues) {
+        if (cue.start > coveredTo) coveredTo = cue.start;
+      }
+      if (done && coveredTo < bound) coveredTo = bound;
+      return ExtractedChunk(
+        cues: cues,
+        coveredFrom: from,
+        coveredTo: coveredTo,
+        windowDone: done || coveredTo >= end,
+        mediaDuration: probe.duration,
+      );
+    }
+
     try {
       while (true) {
         if (cancel.isCancelled) return;
@@ -275,13 +343,10 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
           offset += bytes.length;
           final cues = parser.addBytes(bytes);
           if (cues.isNotEmpty) {
-            coveredTo = _maxEnd(cues, coveredTo);
-            yield ExtractedChunk(
-              cues: cues,
-              coveredFrom: from,
-              coveredTo: coveredTo,
-              mediaDuration: probe.duration,
-            );
+            // The seek failed, and it reads the video from the start.
+            if (cues.first.start < from - _seekSlack) return;
+            yield chunkOf(cues);
+            if (coveredTo >= end) return;
           }
         }
         if (done) break;
@@ -293,31 +358,14 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
       }
       if (cancel.isCancelled) return;
       final rest = parser.close();
-      if (!succeeded) {
-        if (rest.isNotEmpty) {
-          yield ExtractedChunk(
-            cues: rest,
-            coveredFrom: from,
-            coveredTo: _maxEnd(rest, coveredTo),
-            mediaDuration: probe.duration,
-          );
-        }
-        return;
+      if (succeeded) {
+        yield chunkOf(rest, done: true);
+      } else if (rest.isNotEmpty) {
+        yield chunkOf(rest);
       }
-      yield ExtractedChunk(
-        cues: rest,
-        coveredFrom: from,
-        coveredTo: from + window,
-        windowDone: true,
-        mediaDuration: probe.duration,
-      );
     } finally {
-      deleteOnCancel();
-      if (finished) {
-        await _delete(file);
-      } else {
-        unawaited(_delete(file));
-      }
+      stop.cancel('read');
+      await _delete(file);
     }
   }
 
@@ -344,13 +392,5 @@ class FfmpegKitTailBackend implements ProgressiveExtractionBackend {
     } on FileSystemException {
       // Already gone, or still held open on Windows; nothing to do.
     }
-  }
-
-  static Duration _maxEnd(List<NormalizedCue> cues, Duration atLeast) {
-    var end = atLeast;
-    for (final cue in cues) {
-      if (cue.end > end) end = cue.end;
-    }
-    return end;
   }
 }

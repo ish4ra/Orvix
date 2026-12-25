@@ -295,4 +295,28 @@ void main() {
     }
     await pairing.dispose();
   });
+
+  group('the address in the QR code', () {
+    String? chosen(Map<String, String> interfaces) =>
+        LanKeyPairingServer.chooseLanAddress([
+          for (final MapEntry(:key, :value) in interfaces.entries)
+            (key, InternetAddress(value)),
+        ])?.address;
+
+    test('is on the network the phone is on', () {
+      // Android TVs keep Wi-Fi Direct up for casting and remotes, always at
+      // this address, and a phone on the home network cannot open it.
+      expect(chosen({'p2p-wlan0-0': '192.168.49.1', 'wlan0': '10.0.0.20'}),
+          '10.0.0.20');
+      expect(chosen({'p2p0': '192.168.49.1', 'eth0': '192.168.1.20'}),
+          '192.168.1.20');
+      expect(chosen({'tun0': '10.8.0.2', 'eth0': '172.16.5.4'}), '172.16.5.4');
+    });
+
+    test('is whatever private address there is otherwise', () {
+      expect(chosen({'p2p0': '192.168.49.1'}), '192.168.49.1');
+      expect(chosen({'eth0': '203.0.113.7'}), isNull);
+      expect(chosen({}), isNull);
+    });
+  });
 }

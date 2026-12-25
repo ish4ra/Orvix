@@ -52,7 +52,7 @@ class TvNetworkImage extends StatelessWidget {
   }
 }
 
-/// Shown instead of a missing poster: the title on a quiet Orvix surface.
+/// Shown instead of a missing poster: the title on a quiet neutral surface.
 class TvPosterPlaceholder extends StatelessWidget {
   const TvPosterPlaceholder({super.key, required this.title, this.icon});
 
@@ -61,20 +61,14 @@ class TvPosterPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF151D16), Color(0xFF0B100C)],
-        ),
-      ),
+    return ColoredBox(
+      color: TvColors.placeholder,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon ?? Icons.movie_outlined,
+            Icon(icon ?? Icons.movie_rounded,
                 color: TvColors.textDim, size: 30),
             const SizedBox(height: 10),
             Text(
@@ -86,7 +80,7 @@ class TvPosterPlaceholder extends StatelessWidget {
                 color: TvColors.textMuted,
                 fontSize: 13,
                 height: 1.25,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
@@ -96,10 +90,102 @@ class TvPosterPlaceholder extends StatelessWidget {
   }
 }
 
+/// A Material icon at its optical size.
+///
+/// Most icons fill their box, but the play triangle covers less than half of
+/// it and gets lost next to a label, so it is drawn larger. The box itself
+/// stays [size] wide, so labels and neighbours keep their place.
+class TvIcon extends StatelessWidget {
+  const TvIcon(this.icon, {super.key, required this.size, this.color});
+
+  final IconData icon;
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    if (icon != Icons.play_arrow_rounded) {
+      return Icon(icon, size: size, color: color);
+    }
+    final drawn = size * 1.4;
+    return SizedBox.square(
+      dimension: size,
+      child: OverflowBox(
+        maxWidth: drawn,
+        maxHeight: drawn,
+        child: Icon(icon, size: drawn, color: color),
+      ),
+    );
+  }
+}
+
+/// The line of facts under a title: the rating behind a star, then year,
+/// length and whatever else is known.
+class TvMetaLine extends StatelessWidget {
+  const TvMetaLine({super.key, required this.facts, this.rating});
+
+  final List<String> facts;
+  final double? rating;
+
+  @override
+  Widget build(BuildContext context) {
+    const dot = TextSpan(
+      text: '  •  ',
+      style: TextStyle(color: TvColors.textDim),
+    );
+    return Text.rich(
+      TextSpan(
+        children: [
+          if (rating != null) ...[
+            // The glyph brings its own white space: moved out by that much, the
+            // star starts exactly under the title.
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Container(
+                width: 18,
+                height: 16,
+                alignment: Alignment.centerLeft,
+                transform: Matrix4.translationValues(-2, 0, 0),
+                child: const Icon(
+                  Icons.star_rounded,
+                  size: 16,
+                  color: TvColors.text,
+                  semanticLabel: 'Rating',
+                ),
+              ),
+            ),
+            TextSpan(
+              text: rating!.toStringAsFixed(1),
+              style: const TextStyle(
+                color: TvColors.text,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          for (final (index, fact) in facts.indexed) ...[
+            if (index > 0 || rating != null) dot,
+            TextSpan(text: fact),
+          ],
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TvText.caption.copyWith(
+        color: const Color(0xFFD6D6D6),
+        fontSize: 14,
+      ),
+    );
+  }
+}
+
 enum TvButtonKind { primary, secondary, quiet }
 
-/// A remote button. It stays focusable while [busy] or disabled, showing a
-/// spinner or dimmed look instead of dropping focus.
+/// A remote button: a dark fill at rest and solid lime with black content
+/// under focus, so the lit button is always the one the remote is on.
+/// [TvButtonKind.primary] is marked at rest by its lime label.
+///
+/// It stays focusable while [busy] or disabled, showing a spinner or dimmed
+/// look instead of dropping focus.
 class TvButton extends StatelessWidget {
   const TvButton({
     super.key,
@@ -147,26 +233,28 @@ class TvButton extends StatelessWidget {
       onFocusChange: onFocusChange,
       semanticLabel: label,
       builder: (context, focused) {
-        final primary = kind == TvButtonKind.primary;
-        final background = switch (kind) {
-          TvButtonKind.primary => focused ? TvColors.lime : TvColors.primary,
-          TvButtonKind.secondary =>
-            focused ? TvColors.cardFocused : TvColors.cardRaised,
-          TvButtonKind.quiet =>
-            focused ? TvColors.cardFocused : Colors.transparent,
-        };
-        final foreground = primary
+        // A disabled button that holds focus shows the ring, not the fill,
+        // so it never looks ready to press.
+        final lit = focused && (active || busy);
+        final background = lit
+            ? TvColors.primary
+            : kind == TvButtonKind.quiet
+                ? Colors.transparent
+                : TvColors.cardRaised;
+        final foreground = lit
             ? TvColors.onPrimary
-            : focused
-                ? TvColors.text
-                : TvColors.textMuted;
-        final borderColor = focused
-            ? (primary ? Colors.white : TvColors.primary)
-            : kind == TvButtonKind.secondary
-                ? TvColors.border
-                : Colors.transparent;
+            : switch (kind) {
+                TvButtonKind.primary => TvColors.primary,
+                TvButtonKind.secondary => TvColors.text,
+                TvButtonKind.quiet => TvColors.textMuted,
+              };
         return AnimatedScale(
-          scale: focused ? 1.04 : 1,
+          // A button across a form grows by as much as a short one.
+          scale: !focused
+              ? 1
+              : expanded
+                  ? TvMetrics.wideFocusScale
+                  : TvMetrics.focusScale,
           duration: TvMetrics.focusDuration,
           curve: Curves.easeOutCubic,
           child: AnimatedOpacity(
@@ -175,44 +263,49 @@ class TvButton extends StatelessWidget {
             child: AnimatedContainer(
               duration: TvMetrics.focusDuration,
               curve: Curves.easeOutCubic,
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              constraints:
+                  const BoxConstraints(minHeight: TvMetrics.buttonHeight),
+              // An icon brings its own white space, so its side is tighter.
+              padding: EdgeInsets.fromLTRB(
+                  busy || icon != null ? 14 : 18, 8, 18, 8),
               decoration: BoxDecoration(
                 color: background,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: borderColor,
-                  width: focused ? TvMetrics.focusBorder : 1,
-                ),
+                borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
+                boxShadow: lit ? tvLift : null,
+              ),
+              foregroundDecoration: tvFocusRing(
+                focused && !lit,
+                radius: TvMetrics.controlRadius,
               ),
               child: Row(
                 mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (busy)
-                    SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: foreground,
+                    SizedBox.square(
+                      dimension: TvMetrics.buttonIcon,
+                      child: Padding(
+                        padding: const EdgeInsets.all(1.5),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: foreground,
+                        ),
                       ),
                     )
                   else if (icon != null)
-                    Icon(
-                      icon,
-                      size: 21,
-                      color:
-                          selected && !primary ? TvColors.primary : foreground,
+                    TvIcon(
+                      icon!,
+                      size: TvMetrics.buttonIcon,
+                      color: selected && !lit ? TvColors.primary : foreground,
                     ),
-                  if (busy || icon != null) const SizedBox(width: 10),
+                  if (busy || icon != null) const SizedBox(width: 8),
                   Flexible(
                     child: Text(
                       label,
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
-                      style: TvText.label.copyWith(color: foreground),
+                      style: TvText.button.copyWith(color: foreground),
                     ),
                   ),
                 ],
@@ -225,8 +318,9 @@ class TvButton extends StatelessWidget {
   }
 }
 
-/// A tab or chip: provider tabs, filters, seasons. Selected and focused are
-/// shown separately so both stay obvious.
+/// A tab or chip: provider tabs, filters, seasons. Selected (a raised fill
+/// with lime text and a dot) and focused (solid lime) are shown separately,
+/// so both stay obvious; the dot stays visible under focus.
 class TvTab extends StatelessWidget {
   const TvTab({
     super.key,
@@ -240,6 +334,22 @@ class TvTab extends StatelessWidget {
     this.width,
     this.onFocusChange,
   });
+
+  static const height = TvMetrics.controlHeight;
+  static const horizontalPadding = 16.0;
+  static const iconGap = 8.0;
+  static const dotGap = 8.0;
+  static const dotSize = 5.0;
+
+  /// The width of a tab whose label is [labelWidth] wide, with its icon and
+  /// the dot of a selected tab, for callers that decide between layouts.
+  static double widthFor(double labelWidth) =>
+      labelWidth +
+      horizontalPadding * 2 +
+      TvMetrics.controlIcon +
+      iconGap +
+      dotGap +
+      dotSize;
 
   final String label;
   final IconData? icon;
@@ -264,47 +374,37 @@ class TvTab extends StatelessWidget {
       onFocusChange: onFocusChange,
       semanticLabel: label,
       builder: (context, focused) {
-        final color = selected
-            ? TvColors.lime
-            : focused
-                ? TvColors.text
+        final color = focused
+            ? TvColors.onPrimary
+            : selected
+                ? TvColors.primary
                 : TvColors.textMuted;
         return AnimatedScale(
-          scale: focused ? 1.04 : 1,
+          scale: focused ? TvMetrics.focusScale : 1,
           duration: TvMetrics.focusDuration,
           curve: Curves.easeOutCubic,
           child: AnimatedContainer(
             duration: TvMetrics.focusDuration,
+            curve: Curves.easeOutCubic,
             width: width,
-            height: 50,
-            padding: const EdgeInsets.symmetric(horizontal: 18),
+            height: TvTab.height,
+            padding: const EdgeInsets.symmetric(horizontal: horizontalPadding),
             decoration: BoxDecoration(
               color: focused
-                  ? TvColors.cardFocused
+                  ? TvColors.primary
                   : selected
-                      ? const Color(0xFF16220F)
+                      ? TvColors.cardRaised
                       : TvColors.card,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: focused
-                    ? TvColors.primary
-                    : selected
-                        ? TvColors.primary.withValues(alpha: .55)
-                        : TvColors.border,
-                width: focused ? TvMetrics.focusBorder : 1,
-              ),
+              borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
+              boxShadow: focused ? tvLift : null,
             ),
             child: Row(
               mainAxisSize: width == null ? MainAxisSize.min : MainAxisSize.max,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (icon != null) ...[
-                  Icon(icon,
-                      size: 20,
-                      color: selected || focused
-                          ? TvColors.primary
-                          : TvColors.textMuted),
-                  const SizedBox(width: 10),
+                  TvIcon(icon!, size: TvMetrics.controlIcon, color: color),
+                  const SizedBox(width: iconGap),
                 ],
                 Flexible(
                   child: Text(
@@ -312,19 +412,16 @@ class TvTab extends StatelessWidget {
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
-                    style: TvText.label.copyWith(
-                      color: color,
-                      fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
-                    ),
+                    style: TvText.control.copyWith(color: color),
                   ),
                 ),
                 if (selected) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: dotGap),
                   Container(
-                    width: 7,
-                    height: 7,
-                    decoration: const BoxDecoration(
-                      color: TvColors.primary,
+                    width: dotSize,
+                    height: dotSize,
+                    decoration: BoxDecoration(
+                      color: color,
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -418,8 +515,8 @@ class TvPageHeader extends StatelessWidget {
   }
 }
 
-/// A poster card. The poster grows a little and gets a lime outline when
-/// focused; the outline is drawn over the card so nothing shifts.
+/// A poster card. The poster grows a little and gets a sharp lime ring when
+/// focused; the ring is drawn over the card so nothing shifts.
 class TvPosterCard extends StatelessWidget {
   const TvPosterCard({
     super.key,
@@ -448,8 +545,8 @@ class TvPosterCard extends StatelessWidget {
           [TextScaler textScaler = TextScaler.noScaling]) =>
       width * 1.5 +
       14 +
-      textScaler.scale(13.5) * 1.2 +
-      textScaler.scale(11.5) * 1.2;
+      textScaler.scale(14) * 1.2 +
+      textScaler.scale(13) * 1.2;
 
   @override
   Widget build(BuildContext context) {
@@ -481,27 +578,9 @@ class TvPosterCard extends StatelessWidget {
                 duration: TvMetrics.focusDuration,
                 width: width,
                 height: width * 1.5,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: focused
-                      ? const [
-                          BoxShadow(
-                            color: Color(0x99000000),
-                            blurRadius: 18,
-                            offset: Offset(0, 8),
-                          ),
-                        ]
-                      : const [],
-                ),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: focused ? TvColors.primary : const Color(0x14FFFFFF),
-                    width: focused ? 3 : 1,
-                  ),
-                ),
+                foregroundDecoration: tvFocusRing(focused),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(TvMetrics.radius),
                   child: TvNetworkImage(
                     url: item.poster,
                     cacheWidth: cacheWidth,
@@ -518,9 +597,9 @@ class TvPosterCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: focused ? TvColors.text : TvColors.textMuted,
-                fontSize: 13.5,
+                fontSize: 14,
                 height: 1.2,
-                fontWeight: focused ? FontWeight.w900 : FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 2),
@@ -530,9 +609,9 @@ class TvPosterCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: TvColors.textDim,
-                fontSize: 11.5,
+                fontSize: 13,
                 height: 1.2,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],
@@ -605,27 +684,9 @@ class TvLandscapeCard extends StatelessWidget {
           duration: TvMetrics.focusDuration,
           width: width,
           height: height,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: focused
-                ? const [
-                    BoxShadow(
-                      color: Color(0x99000000),
-                      blurRadius: 18,
-                      offset: Offset(0, 8),
-                    ),
-                  ]
-                : const [],
-          ),
-          foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: focused ? TvColors.primary : const Color(0x14FFFFFF),
-              width: focused ? 3 : 1,
-            ),
-          ),
+          foregroundDecoration: tvFocusRing(focused),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(TvMetrics.radius),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -636,7 +697,7 @@ class TvLandscapeCard extends StatelessWidget {
                     color: TvColors.placeholder,
                     child: Align(
                       alignment: const Alignment(0, -.35),
-                      child: Icon(placeholderIcon ?? Icons.movie_outlined,
+                      child: Icon(placeholderIcon ?? Icons.movie_rounded,
                           color: TvColors.textDim, size: 30),
                     ),
                   ),
@@ -649,7 +710,7 @@ class TvLandscapeCard extends StatelessWidget {
                       colors: [
                         Color(0x00000000),
                         Color(0x33000000),
-                        Color(0xE6070A08),
+                        Color(0xF2000000),
                       ],
                       stops: [0, .45, 1],
                     ),
@@ -664,36 +725,33 @@ class TvLandscapeCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (badge != null) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xB3000000),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            badge!,
-                            maxLines: 1,
-                            style: const TextStyle(
-                              color: TvColors.lime,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: .4,
-                            ),
+                        Text(
+                          badge!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            // Lime marks where the remote is, so a row of
+                            // cards stays calm.
+                            color: focused
+                                ? TvColors.primary
+                                : const Color(0xFFD0D0D0),
+                            fontSize: 13,
+                            height: 1.2,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: .4,
                           ),
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 3),
                       ],
                       Text(
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           color: TvColors.text,
                           fontSize: 15,
                           height: 1.2,
-                          fontWeight:
-                              focused ? FontWeight.w900 : FontWeight.w800,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
@@ -703,10 +761,10 @@ class TvLandscapeCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xFFCBD3CC),
-                            fontSize: 12,
+                            color: Color(0xFFD0D0D0),
+                            fontSize: 13,
                             height: 1.2,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
@@ -722,7 +780,7 @@ class TvLandscapeCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(999),
                       child: LinearProgressIndicator(
                         value: value.clamp(0, 1).toDouble(),
-                        minHeight: 4,
+                        minHeight: 3,
                         backgroundColor: const Color(0x55FFFFFF),
                         valueColor:
                             const AlwaysStoppedAnimation(TvColors.primary),
@@ -738,10 +796,9 @@ class TvLandscapeCard extends StatelessWidget {
   }
 }
 
-/// A Continue Watching card for the remote, in the same visual language as
-/// the Windows and phone cards: the episode still (or backdrop) full-bleed,
-/// remaining time at the top right, title and episode line over a soft
-/// shade, and a lime progress bar.
+/// A Continue Watching card for the remote: the episode still (or backdrop)
+/// full-bleed, remaining time at the top right, title and episode line over a
+/// shade to black, and a lime progress bar.
 class TvContinueCard extends StatelessWidget {
   const TvContinueCard({
     super.key,
@@ -783,35 +840,16 @@ class TvContinueCard extends StatelessWidget {
       onFocusChange: onFocusChange,
       semanticLabel: '$title, $detail',
       builder: (context, focused) => AnimatedScale(
-        scale: focused ? 1.04 : 1,
+        scale: focused ? 1.05 : 1,
         duration: TvMetrics.focusDuration,
         curve: Curves.easeOutCubic,
         child: AnimatedContainer(
           duration: TvMetrics.focusDuration,
           width: width,
           height: height,
-          decoration: BoxDecoration(
-            color: const Color(0xFF101411),
-            borderRadius: BorderRadius.circular(13),
-            boxShadow: focused
-                ? const [
-                    BoxShadow(
-                      color: Color(0x8C000000),
-                      blurRadius: 16,
-                      offset: Offset(0, 7),
-                    ),
-                  ]
-                : const [],
-          ),
-          foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(
-              color: focused ? TvColors.primary : const Color(0xFF2D342F),
-              width: focused ? TvMetrics.focusBorder : 1,
-            ),
-          ),
+          foregroundDecoration: tvFocusRing(focused),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(TvMetrics.radius),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -819,10 +857,10 @@ class TvContinueCard extends StatelessWidget {
                   url: imageUrl,
                   cacheWidth: tvCacheWidth(context, width, max: 900),
                   placeholder: const ColoredBox(
-                    color: Color(0xFF151A16),
+                    color: TvColors.placeholder,
                     child: Align(
                       alignment: Alignment(0, -.3),
-                      child: Icon(Icons.movie_outlined,
+                      child: Icon(Icons.movie_rounded,
                           color: TvColors.textDim, size: 30),
                     ),
                   ),
@@ -835,7 +873,7 @@ class TvContinueCard extends StatelessWidget {
                       colors: [
                         Color(0x25000000),
                         Color(0x08000000),
-                        Color(0xE8000000),
+                        Color(0xF2000000),
                       ],
                       stops: [0, .42, 1],
                     ),
@@ -847,18 +885,20 @@ class TvContinueCard extends StatelessWidget {
                     right: 10,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 4),
+                          horizontal: 7, vertical: 3),
                       decoration: BoxDecoration(
-                        color: const Color(0xD9161917),
-                        borderRadius: BorderRadius.circular(7),
+                        color: const Color(0xB3000000),
+                        borderRadius:
+                            BorderRadius.circular(TvMetrics.badgeRadius),
                       ),
                       child: Text(
                         chip!,
                         maxLines: 1,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                          height: 1.2,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -877,9 +917,9 @@ class TvContinueCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 16,
-                          height: 1.15,
-                          fontWeight: FontWeight.w900,
+                          fontSize: 15,
+                          height: 1.2,
+                          fontWeight: FontWeight.w600,
                           shadows: [
                             Shadow(color: Colors.black87, blurRadius: 7),
                           ],
@@ -892,10 +932,10 @@ class TvContinueCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xFFD0D6D1),
-                            fontSize: 12,
+                            color: Color(0xFFD0D0D0),
+                            fontSize: 13,
                             height: 1.2,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
@@ -903,7 +943,7 @@ class TvContinueCard extends StatelessWidget {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(99),
                         child: LinearProgressIndicator(
-                          minHeight: 4,
+                          minHeight: 3,
                           value: progress.clamp(0, 1).toDouble(),
                           backgroundColor:
                               Colors.white.withValues(alpha: .22),
@@ -1067,26 +1107,17 @@ class TvSettingsTile extends StatelessWidget {
       enabled: enabled,
       onPressed: onPressed,
       semanticLabel: title,
-      builder: (context, focused) => AnimatedContainer(
-        duration: TvMetrics.focusDuration,
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        decoration: BoxDecoration(
-          color: focused ? TvColors.cardFocused : TvColors.card,
-          borderRadius: BorderRadius.circular(TvMetrics.radius),
-          border: Border.all(
-            color: focused ? TvColors.primary : TvColors.border,
-            width: focused ? TvMetrics.focusBorder : 1,
-          ),
-        ),
+      builder: (context, focused) => _TvFocusTile(
+        focused: focused,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         child: Opacity(
           opacity: enabled ? 1 : .5,
           child: Row(
             children: [
               Icon(icon,
-                  size: 26,
+                  size: 22,
                   color: focused ? TvColors.primary : TvColors.textMuted),
-              const SizedBox(width: 18),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1099,10 +1130,7 @@ class TvSettingsTile extends StatelessWidget {
                             title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TvText.label.copyWith(
-                              color: TvColors.text,
-                              fontSize: 16,
-                            ),
+                            style: TvText.label.copyWith(color: TvColors.text),
                           ),
                         ),
                         if (badge != null) ...[
@@ -1112,13 +1140,12 @@ class TvSettingsTile extends StatelessWidget {
                       ],
                     ),
                     if (subtitle != null) ...[
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 3),
                       Text(
                         subtitle!,
                         maxLines: focused ? 4 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: TvText.caption.copyWith(
-                          fontWeight: FontWeight.w500,
                           fontSize: 13,
                           height: 1.4,
                         ),
@@ -1135,8 +1162,8 @@ class TvSettingsTile extends StatelessWidget {
                     value!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TvText.label.copyWith(
-                      color: focused ? TvColors.lime : TvColors.textMuted,
+                    style: TvText.control.copyWith(
+                      color: focused ? TvColors.primary : TvColors.textMuted,
                     ),
                   ),
                 ),
@@ -1145,8 +1172,9 @@ class TvSettingsTile extends StatelessWidget {
                 const SizedBox(width: 18),
                 TvSwitch(value: toggle!, focused: focused),
               ] else if (showChevron && onPressed != null) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Icon(Icons.chevron_right_rounded,
+                    size: 20,
                     color: focused ? TvColors.text : TvColors.textDim),
               ],
             ],
@@ -1171,24 +1199,24 @@ class TvSwitch extends StatelessWidget {
       children: [
         Text(
           value ? 'On' : 'Off',
-          style: TvText.label.copyWith(
-            color: value ? TvColors.lime : TvColors.textMuted,
+          style: TvText.control.copyWith(
+            color: value ? TvColors.primary : TvColors.textMuted,
           ),
         ),
         const SizedBox(width: 10),
         AnimatedContainer(
           duration: TvMetrics.focusDuration,
-          width: 50,
-          height: 28,
+          width: 40,
+          height: 22,
           padding: const EdgeInsets.all(3),
           alignment: value ? Alignment.centerRight : Alignment.centerLeft,
           decoration: BoxDecoration(
-            color: value ? TvColors.primary : const Color(0xFF253026),
+            color: value ? TvColors.primary : const Color(0xFF2E2E2E),
             borderRadius: BorderRadius.circular(999),
           ),
           child: Container(
-            width: 22,
-            height: 22,
+            width: 16,
+            height: 16,
             decoration: BoxDecoration(
               color: value ? TvColors.onPrimary : TvColors.textMuted,
               shape: BoxShape.circle,
@@ -1200,6 +1228,7 @@ class TvSwitch extends StatelessWidget {
   }
 }
 
+/// A small label such as BETA: a solid chip, never an outline.
 class TvBadge extends StatelessWidget {
   const TvBadge(this.label, {super.key, this.color = TvColors.primary});
 
@@ -1209,24 +1238,106 @@ class TvBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .12),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: .45)),
+        color: const Color(0xFF2A2A2A),
+        borderRadius: BorderRadius.circular(TvMetrics.badgeRadius),
       ),
       child: Text(
         label,
         maxLines: 1,
         style: TextStyle(
           color: color,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w900,
-          letterSpacing: .6,
+          fontSize: 13,
+          height: 1.2,
+          fontWeight: FontWeight.w600,
+          letterSpacing: .4,
         ),
       ),
     );
   }
+}
+
+/// The body of a wide focusable tile: a quiet fill at rest, a lifted fill with
+/// the lime ring under focus.
+class _TvFocusTile extends StatelessWidget {
+  const _TvFocusTile({
+    required this.focused,
+    required this.padding,
+    required this.child,
+  });
+
+  final bool focused;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: focused ? TvMetrics.wideFocusScale : 1,
+      duration: TvMetrics.focusDuration,
+      curve: Curves.easeOutCubic,
+      child: AnimatedContainer(
+        duration: TvMetrics.focusDuration,
+        curve: Curves.easeOutCubic,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: focused ? TvColors.cardFocused : TvColors.card,
+          borderRadius: BorderRadius.circular(TvMetrics.radius),
+        ),
+        foregroundDecoration: tvFocusRing(focused),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// The small square that holds a row's icon or number.
+class TvGlyphTile extends StatelessWidget {
+  const TvGlyphTile({super.key, required this.child, this.size = 36});
+
+  final Widget child;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFF262626),
+        borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Clips a poster grid above and below only, so a focused poster in the first
+/// or last column can grow past the page column without losing its ring.
+class TvGridClip extends StatelessWidget {
+  const TvGridClip({super.key, required this.child});
+
+  /// The grid; it must not clip itself.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      ClipRect(clipper: const _TvGridClipper(), child: child);
+}
+
+class _TvGridClipper extends CustomClipper<Rect> {
+  const _TvGridClipper();
+
+  static const _overhang = 16.0;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-_overhang, 0, size.width + _overhang, size.height);
+
+  @override
+  bool shouldReclip(_TvGridClipper oldClipper) => false;
 }
 
 /// A list row: cloud files, providers, supporters.
@@ -1257,7 +1368,7 @@ class TvListRow extends StatelessWidget {
   final bool autofocus;
   final bool enabled;
 
-  /// Replaces the icon circle (for example an avatar).
+  /// Replaces the icon tile (for example an avatar).
   final Widget? leading;
 
   @override
@@ -1270,35 +1381,18 @@ class TvListRow extends StatelessWidget {
       onPressed: onPressed,
       onLongPress: onLongPress,
       semanticLabel: title,
-      builder: (context, focused) => AnimatedContainer(
-        duration: TvMetrics.focusDuration,
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        decoration: BoxDecoration(
-          color: focused ? TvColors.cardFocused : TvColors.card,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: focused ? TvColors.primary : TvColors.border,
-            width: focused ? TvMetrics.focusBorder : 1,
-          ),
-        ),
+      builder: (context, focused) => _TvFocusTile(
+        focused: focused,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(
           children: [
             leading ??
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: focused
-                        ? TvColors.primary.withValues(alpha: .16)
-                        : const Color(0xFF142017),
-                    shape: BoxShape.circle,
-                  ),
+                TvGlyphTile(
                   child: Icon(icon,
-                      size: 22,
+                      size: 20,
                       color: focused ? TvColors.primary : TvColors.textMuted),
                 ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1308,12 +1402,10 @@ class TvListRow extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TvText.label.copyWith(
-                      color: focused ? TvColors.text : const Color(0xFFDDE4DC),
-                    ),
+                    style: TvText.label.copyWith(color: TvColors.text),
                   ),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Text(
                       subtitle!,
                       maxLines: 1,
@@ -1327,6 +1419,7 @@ class TvListRow extends StatelessWidget {
             if (trailingIcon != null) ...[
               const SizedBox(width: 12),
               Icon(trailingIcon,
+                  size: 20,
                   color: focused ? TvColors.primary : TvColors.textDim),
             ],
           ],
@@ -1359,11 +1452,11 @@ class TvMessage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 46, color: TvColors.primary),
+            Icon(icon, size: 40, color: TvColors.primary),
             const SizedBox(height: 14),
             Text(title,
                 textAlign: TextAlign.center,
-                style: TvText.section.copyWith(fontSize: 21)),
+                style: TvText.section.copyWith(fontSize: 19)),
             if (message != null) ...[
               const SizedBox(height: 8),
               Text(message!, textAlign: TextAlign.center, style: TvText.body),
@@ -1400,21 +1493,13 @@ class TvInfoCard extends StatelessWidget {
     return TvFocusable(
       focusNode: focusNode,
       semanticLabel: title,
-      builder: (context, focused) => AnimatedContainer(
-        duration: TvMetrics.focusDuration,
+      builder: (context, focused) => _TvFocusTile(
+        focused: focused,
         padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: focused ? TvColors.cardFocused : TvColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: focused ? TvColors.primary : TvColors.border,
-            width: focused ? TvMetrics.focusBorder : 1,
-          ),
-        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 22, color: TvColors.primary),
+            Icon(icon, size: 20, color: TvColors.primary),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -1423,9 +1508,7 @@ class TvInfoCard extends StatelessWidget {
                   Text(title,
                       style: TvText.label.copyWith(color: TvColors.text)),
                   const SizedBox(height: 4),
-                  Text(text,
-                      style: TvText.caption
-                          .copyWith(fontWeight: FontWeight.w500, height: 1.45)),
+                  Text(text, style: TvText.caption.copyWith(height: 1.45)),
                 ],
               ),
             ),
@@ -1449,21 +1532,19 @@ Future<T?> showTvOptionsDialog<T>(
       final height = MediaQuery.sizeOf(dialogContext).height;
       return TvHeldKeyGuard(
         child: Dialog(
-          backgroundColor: TvColors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-            side: const BorderSide(color: TvColors.border),
-          ),
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 460, maxHeight: height * .8),
+            constraints: BoxConstraints(maxWidth: 400, maxHeight: height * .8),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+              padding: const EdgeInsets.fromLTRB(14, 18, 14, 10),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: TvText.section),
-                  const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(title, style: TvText.section),
+                  ),
+                  const SizedBox(height: 8),
                   Flexible(
                     child: ListView(
                       shrinkWrap: true,
@@ -1471,12 +1552,10 @@ Future<T?> showTvOptionsDialog<T>(
                       children: [
                         for (final (value, label) in options)
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: TvListRow(
-                              icon: value == selected
-                                  ? Icons.check_rounded
-                                  : Icons.circle_outlined,
-                              title: label,
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: _TvOptionRow(
+                              label: label,
+                              selected: value == selected,
                               autofocus: value == selected ||
                                   (selected == null &&
                                       value == options.first.$1),
@@ -1495,4 +1574,64 @@ Future<T?> showTvOptionsDialog<T>(
       );
     },
   );
+}
+
+/// One choice in [showTvOptionsDialog]: plain text at rest, solid lime under
+/// focus, with a check on the current value.
+class _TvOptionRow extends StatelessWidget {
+  const _TvOptionRow({
+    required this.label,
+    required this.selected,
+    required this.autofocus,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool selected;
+  final bool autofocus;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return TvFocusable(
+      autofocus: autofocus,
+      onPressed: onPressed,
+      semanticLabel: label,
+      builder: (context, focused) {
+        final color = focused
+            ? TvColors.onPrimary
+            : selected
+                ? TvColors.primary
+                : TvColors.text;
+        return AnimatedContainer(
+          duration: TvMetrics.focusDuration,
+          curve: Curves.easeOutCubic,
+          constraints:
+              const BoxConstraints(minHeight: TvMetrics.controlHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: focused ? TvColors.primary : Colors.transparent,
+            borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TvText.control.copyWith(color: color),
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: 12),
+                Icon(Icons.check_rounded,
+                    size: TvMetrics.controlIcon, color: color),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
 }

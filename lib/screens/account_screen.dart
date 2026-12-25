@@ -4,11 +4,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../ai_subtitles/v2_engine_preferences.dart';
 import '../desktop/desktop_style.dart';
+import '../services/ai_sinhala_preferences_service.dart';
 import '../services/orvix_account_backend.dart';
 import '../services/orvix_account_service.dart';
 import '../services/platform_profile.dart';
 import '../services/tv_device_login_service.dart';
+import '../tv/tv_brand.dart';
 import '../tv/tv_theme.dart';
 import '../tv/tv_widgets.dart';
 import 'tv_qr_scanner_screen.dart';
@@ -870,11 +873,15 @@ class _AccountScreenState extends State<AccountScreen> {
     try {
       final result = await OrvixAccountService.mergeCloudIntoLocal()
           .timeout(const Duration(seconds: 20));
+      // Read after the sync, which can turn AI Sinhala on here.
+      final usesAiSinhala = await AiSinhalaPreferencesService.isEnabled() ||
+          await V2EnginePreferences().isV2EngineEnabled();
       if (mounted) {
         final now = DateTime.now();
         final minute = now.minute.toString().padLeft(2, '0');
         final problem = result.problem;
-        final providers = result.providers?.describe();
+        final providers =
+            result.providers?.describe(usesAiSinhala: usesAiSinhala);
         setState(() => _message = problem == null
             ? 'Sync complete • ${now.hour}:$minute'
                 '${providers == null ? '' : '\n$providers'}'
@@ -1854,9 +1861,8 @@ class _TvAccountViewState extends State<_TvAccountView> {
   Widget _panel({required List<Widget> children}) => Container(
         padding: const EdgeInsets.all(26),
         decoration: BoxDecoration(
-          color: TvColors.surface,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: TvColors.border),
+          color: TvColors.card,
+          borderRadius: BorderRadius.circular(TvMetrics.radius),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1872,7 +1878,7 @@ class _TvAccountViewState extends State<_TvAccountView> {
     final (IconData statusIcon, Color statusColor, String status) =
         switch (phase) {
       TvDeviceLoginPhase.idle => (
-          Icons.pause_circle_outline_rounded,
+          Icons.pause_circle_rounded,
           TvColors.textMuted,
           'Sign-in code stopped.',
         ),
@@ -1883,7 +1889,7 @@ class _TvAccountViewState extends State<_TvAccountView> {
         ),
       TvDeviceLoginPhase.waiting => (
           Icons.phone_android_rounded,
-          TvColors.lime,
+          TvColors.primary,
           'Waiting for approval on your phone…',
         ),
       TvDeviceLoginPhase.connectionIssue => (
@@ -1893,18 +1899,18 @@ class _TvAccountViewState extends State<_TvAccountView> {
         ),
       TvDeviceLoginPhase.signingIn => (
           Icons.verified_rounded,
-          TvColors.lime,
+          TvColors.primary,
           state.message ?? 'Approved. Signing in…',
         ),
       TvDeviceLoginPhase.syncing ||
       TvDeviceLoginPhase.signedIn ||
       TvDeviceLoginPhase.syncFailed =>
-        (Icons.check_circle_rounded, TvColors.lime, 'Signed in.'),
+        (Icons.check_circle_rounded, TvColors.primary, 'Signed in.'),
       TvDeviceLoginPhase.expired ||
       TvDeviceLoginPhase.rejected ||
       TvDeviceLoginPhase.failed =>
         (
-          Icons.error_outline_rounded,
+          Icons.error_rounded,
           TvColors.danger,
           state.message ?? 'Could not sign in. Generate a new code.',
         ),
@@ -1923,9 +1929,8 @@ class _TvAccountViewState extends State<_TvAccountView> {
         height: 212,
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: showQr ? Colors.white : TvColors.card,
-          borderRadius: BorderRadius.circular(16),
-          border: showQr ? null : Border.all(color: TvColors.border),
+          color: showQr ? Colors.white : TvColors.cardRaised,
+          borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
         ),
         child: showQr
             ? QrImageView(
@@ -1955,7 +1960,7 @@ class _TvAccountViewState extends State<_TvAccountView> {
                   color: TvColors.text,
                   fontSize: 32,
                   letterSpacing: 5,
-                  fontWeight: FontWeight.w900,
+                  fontWeight: FontWeight.w700,
                 ),
               )
             : null,
@@ -2028,7 +2033,7 @@ class _TvAccountViewState extends State<_TvAccountView> {
         user.email ?? 'Orvix account',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TvText.body.copyWith(color: TvColors.lime),
+        style: TvText.body.copyWith(color: TvColors.primary),
       ),
       const SizedBox(height: 24),
       SizedBox(
@@ -2067,7 +2072,8 @@ class _TvAccountViewState extends State<_TvAccountView> {
           message,
           key: const ValueKey('tv-account-message'),
           textAlign: TextAlign.center,
-          maxLines: 6,
+          // The time, the provider connections and the AI Sinhala keys.
+          maxLines: 8,
           overflow: TextOverflow.ellipsis,
           style: TvText.caption.copyWith(fontSize: 13.5),
         ),
@@ -2087,13 +2093,8 @@ class _TvAccountIntro extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Image.asset(
-          'assets/branding/orvix_logo.webp',
-          height: 52,
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => const SizedBox(height: 52),
-        ),
-        const SizedBox(height: 22),
+        const TvOrvixBrand(logoSize: 52),
+        const SizedBox(height: 26),
         Text(
           signedIn ? 'Your Orvix, synced.' : 'Sign in with your phone',
           style: TvText.display,
@@ -2142,17 +2143,16 @@ class _TvStep extends StatelessWidget {
             width: 26,
             height: 26,
             alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: TvColors.primary.withValues(alpha: .14),
+            decoration: const BoxDecoration(
+              color: TvColors.cardRaised,
               shape: BoxShape.circle,
-              border: Border.all(color: TvColors.primary.withValues(alpha: .5)),
             ),
             child: Text(
               '$number',
               style: const TextStyle(
-                color: TvColors.lime,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w900,
+                color: TvColors.primary,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),

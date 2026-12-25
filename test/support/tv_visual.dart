@@ -80,19 +80,6 @@ Future<void> _waitForFontChanges() async {
   }
 }
 
-/// The app's dark theme essentials with the real font.
-ThemeData tvVisualTheme() => ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      fontFamily: 'Roboto',
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFB9FF45),
-        brightness: Brightness.dark,
-        primary: const Color(0xFFB9FF45),
-      ),
-      scaffoldBackgroundColor: const Color(0xFF050806),
-    );
-
 void setTvCanvas(WidgetTester tester, Size logical, {double ratio = 1}) {
   tester.view.physicalSize = logical * ratio;
   tester.view.devicePixelRatio = ratio;

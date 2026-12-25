@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Proves contract_test.sql itself works, against two test doubles in an empty
+# Proves contract_test.sql itself works, against test doubles in an empty
 # scratch PostgreSQL database (never a Supabase project): it must pass for a
-# replacing store and fail for a merging one. Rolled back; nothing is kept.
+# replacing store and fail for one that merges, one that only keeps the names
+# it knows and one that refuses the others. Rolled back; nothing is kept.
 #
 #   supabase/tests/credentials_contract/selfcheck.sh "postgresql://localhost:5432/scratch"
 set -euo pipefail
@@ -29,11 +30,13 @@ run_against() {
 echo "== replacing store (must pass)"
 run_against replacing.sql
 
-echo "== merging store (must fail)"
-if output=$(run_against replacing.sql merging.sql 2>&1); then
-  echo "$output"
-  echo "the contract test did not catch a merging store" >&2
-  exit 1
-fi
-echo "$output" | grep -E 'FAIL|failed' || true
-echo "merging store rejected as expected"
+for wrong in merging filtering rejecting; do
+  echo "== $wrong store (must fail)"
+  if output=$(run_against replacing.sql "$wrong.sql" 2>&1); then
+    echo "$output"
+    echo "the contract test did not catch a $wrong store" >&2
+    exit 1
+  fi
+  echo "$output" | grep -E 'FAIL|failed' || true
+  echo "$wrong store rejected as expected"
+done

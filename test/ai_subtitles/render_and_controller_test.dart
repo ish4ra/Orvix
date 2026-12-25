@@ -300,6 +300,61 @@ void main() {
       expect(clock.playing, isFalse);
     });
 
+    group('with a film that goes on at 1:00:00', () {
+      const start = Duration(hours: 1);
+
+      setUp(() async {
+        await clock.dispose();
+        clock = MediaKitClock.fromSource(
+          MediaKitClockSource(
+            position: position.stream,
+            rate: rate.stream,
+            playing: playing.stream,
+            completed: completed.stream,
+          ),
+          startingAt: start,
+          monotonicNow: () => now,
+        );
+        clock.events.listen(events.add);
+      });
+
+      test('its first seconds, before the player goes there, do not count',
+          () async {
+        expect(clock.position, start);
+        // MPV opens the file, plays from the beginning and then goes there.
+        playing.add(true);
+        for (var ms = 0; ms < 3000; ms += 250) {
+          position.add(Duration(milliseconds: ms));
+          now += const Duration(milliseconds: 250);
+          expect(clock.position, greaterThanOrEqualTo(start));
+          expect(clock.position, lessThan(start + const Duration(seconds: 2)));
+        }
+        position.add(start - const Duration(milliseconds: 300));
+        expect(clock.position, start - const Duration(milliseconds: 300));
+        await pumpEventQueue();
+        expect(events.whereType<ClockSeek>(), isEmpty);
+        // From now on every jump counts.
+        position.add(const Duration(seconds: 3));
+        await pumpEventQueue();
+        expect(events.whereType<ClockSeek>(), hasLength(1));
+      });
+
+      test('a player that never goes there is followed after 10 seconds',
+          () async {
+        playing.add(true);
+        for (var s = 0; s <= 9; s++) {
+          position.add(Duration(seconds: s));
+          now += const Duration(seconds: 1);
+        }
+        expect(clock.position, greaterThanOrEqualTo(start));
+        position.add(const Duration(seconds: 10));
+        expect(clock.position, const Duration(seconds: 10));
+        await pumpEventQueue();
+        expect(events.whereType<ClockSeek>().single.position,
+            const Duration(seconds: 10));
+      });
+    });
+
     test('dispose cancels every player subscription', () async {
       expect(position.hasListener, isTrue);
       await clock.dispose();
@@ -462,7 +517,19 @@ void main() {
       h.controller.dispose();
     });
 
-    testWidgets('HUD chip: preparing, progress, ready, then auto-hides',
+    /// The film plays for [seconds]; [check] looks at every one of them.
+    Future<void> play(WidgetTester tester, _Harness h, int seconds,
+        [void Function()? check]) async {
+      for (var i = 0; i < seconds; i++) {
+        h.time.advance(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        check?.call();
+      }
+    }
+
+    final chip = find.byKey(const ValueKey<String>('ai-sub-hud'));
+
+    testWidgets('HUD chip: preparing until the first line, and never "ready"',
         (tester) async {
       final h = _Harness();
       h.controller.attachClock(h.clock);
@@ -472,24 +539,42 @@ void main() {
       expect(find.text('සිංහල • preparing'), findsOneWidget);
 
       await h.controller.setTranscript(
-        SubtitleTimeline(dialogueCues(40)),
+        SubtitleTimeline(dialogueCues(400)),
         source: _embedded,
       );
+      h.clock.play();
       h.provider.calls.first.item('1');
-      h.provider.calls.first.item('2');
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.textContaining('% ready ahead'), findsOneWidget);
+      expect(chip, findsNothing);
+      // Lines keep coming, sometimes just in time, for ten minutes.
+      for (var i = 0; i < 40; i++) {
+        await play(tester, h, 15, () => expect(chip, findsNothing));
+        for (final call in h.provider.open) {
+          call.replyAll();
+        }
+      }
+      h.controller.dispose();
+    });
 
+    testWidgets('HUD chip: why Sinhala stopped, once, when it runs out',
+        (tester) async {
+      final h = _Harness();
+      await h.start(dialogueCues(200));
+      h.clock.play();
+      await tester.pumpWidget(_host(h.controller));
+      // Eight lines, up to 0:24.
       h.provider.calls.first.replyAll();
-      h.provider.calls[1].replyAll();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('සිංහල • ready'), findsOneWidget);
-
-      await tester.pump(const Duration(seconds: 6));
-      await tester.pump();
-      expect(find.byKey(const ValueKey<String>('ai-sub-hud')), findsNothing);
+      h.provider.calls[1].fail(ErrorClass.dailyQuota);
+      await play(tester, h, 20, () {
+        expect(chip, findsNothing, reason: 'the next lines are translated');
+      });
+      await play(tester, h, 6);
+      expect(find.text('සිංහල paused • daily limit reached'), findsOneWidget);
+      await play(tester, h, 8);
+      expect(chip, findsNothing);
+      // Back to where it is in Sinhala, and on again.
+      h.clock.seek(Duration.zero);
+      await play(tester, h, 60, () => expect(chip, findsNothing));
       h.controller.dispose();
     });
 

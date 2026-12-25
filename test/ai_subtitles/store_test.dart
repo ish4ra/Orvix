@@ -239,7 +239,15 @@ void main() {
       expect(loaded.timingTrust, TimingTrust.aligned);
       expect(loaded.alignment, entry.alignment);
       expect(loaded.sourceLocator, 'a.srt');
+      expect(loaded.isWhole, isTrue);
       expect(identity.transcriptId(loaded.cues), id);
+
+      // Older versions also saved tracks that they had read in part, and did
+      // not say so.
+      final file = File('${dir.path}/$id.json');
+      final json = jsonDecode(await file.readAsString()) as Map;
+      await file.writeAsString(jsonEncode(json..remove('whole')));
+      expect((await cache.load('movie-tt1', id))!.isWhole, isFalse);
     });
 
     test('overwrites atomically and treats a corrupt file as missing',

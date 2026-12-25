@@ -94,9 +94,9 @@ class _EngineSwitch extends StatelessWidget {
       subtitle: const Padding(
         padding: EdgeInsets.only(top: 6),
         child: Text(
-          'Off by default. Turn it off at any time to go straight back to '
-          'the current AI Sinhala engine; the change applies from the next '
-          'video you play.',
+          'Needs AI Sinhala subtitles on as well. Off by default. Turn it '
+          'off at any time to go straight back to the current AI Sinhala '
+          'engine; the change applies from the next video you play.',
           style: TextStyle(height: 1.45, color: _muted),
         ),
       ),
@@ -121,7 +121,9 @@ class _AiSubtitleV2PhoneSettingsState extends State<AiSubtitleV2PhoneSettings> {
   final TextEditingController _key = TextEditingController();
   final TextEditingController _endpoint = TextEditingController();
   final TextEditingController _model = TextEditingController();
-  String? _shownProvider;
+
+  /// What the fields were last filled with.
+  ({String provider, String? endpoint, String? model})? _shown;
 
   @override
   void initState() {
@@ -142,11 +144,17 @@ class _AiSubtitleV2PhoneSettingsState extends State<AiSubtitleV2PhoneSettings> {
 
   void _onChanged() {
     if (!_controller.loaded) return;
-    if (_shownProvider != _controller.providerId) {
-      _shownProvider = _controller.providerId;
-      _endpoint.text = _controller.settings.endpoint ?? '';
-      _model.text = _controller.settings.model ?? '';
-      _key.clear();
+    final settings = _controller.settings;
+    final stored = (
+      provider: settings.providerId,
+      endpoint: settings.endpoint,
+      model: settings.model,
+    );
+    if (_shown != stored) {
+      if (_shown?.provider != stored.provider) _key.clear();
+      _shown = stored;
+      _endpoint.text = stored.endpoint ?? '';
+      _model.text = stored.model ?? '';
     }
     final message = _controller.message;
     if (message != null && mounted) {
@@ -308,9 +316,12 @@ class _AiSubtitleV2PhoneSettingsState extends State<AiSubtitleV2PhoneSettings> {
       children.add(Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: Text(
-          _controller.signedIn
-              ? 'Uses your Orvix account. No key needed; a daily limit applies.'
-              : 'Sign in to your Orvix account to use Orvix Managed.',
+          [
+            _controller.signedIn
+                ? 'Uses your Orvix account. No key needed; a daily limit applies.'
+                : 'Sign in to your Orvix account to use Orvix Managed.',
+            if (_controller.otherKeyNote != null) _controller.otherKeyNote!,
+          ].join(' '),
           style: const TextStyle(color: _muted, height: 1.45),
         ),
       ));
@@ -359,13 +370,16 @@ class _AiSubtitleV2PhoneSettingsState extends State<AiSubtitleV2PhoneSettings> {
             Text(
               _controller.hasKey
                   ? 'Key saved on this device'
-                  : choice.requiresKey
-                      ? 'No key saved'
-                      : 'No key saved (optional for this endpoint)',
+                  : _controller.otherKeyNote ??
+                      (choice.requiresKey
+                          ? 'No key saved'
+                          : 'No key saved (optional for this endpoint)'),
               key: const ValueKey('ai-v2-key-status'),
               style: TextStyle(
                 fontWeight: FontWeight.w700,
-                color: _controller.hasKey ? _lime : _muted,
+                color: _controller.hasKey || _controller.hasOtherKey
+                    ? _lime
+                    : _muted,
               ),
             ),
             TextField(
@@ -426,7 +440,10 @@ class _TestRow extends StatelessWidget {
       case AiConnectionTestState.running:
         text = 'Testing…';
       case AiConnectionTestState.ok:
-        text = 'Connected · ${controller.testLatencyMs} ms';
+        text = [
+          'Connected · ${controller.testLatencyMs} ms',
+          if (controller.testMessage != null) controller.testMessage!,
+        ].join('\n');
       case AiConnectionTestState.failed:
         text = controller.testMessage ?? 'Connection failed';
     }

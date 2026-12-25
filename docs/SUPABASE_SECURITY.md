@@ -17,12 +17,14 @@ expected for them and must not be "fixed" with a policy.
 | Table | Access model | anon | authenticated | Notes |
 |---|---|---|---|---|
 | `orvix_user_state` | Direct (Data API), own row | none | select/insert/update/delete, policies `auth.uid() = user_id` (with check on insert/update) | cascades from `auth.users` |
-| `orvix_user_credentials` | RPC-only | none | none | production-only, see below |
+| `orvix_credential_sets` | RPC-only | none | none | one encrypted credential set per user; the key is the Vault secret `orvix_credential_key`; not deployed yet; cascades from `auth.users` |
+| `orvix_user_credentials` | RPC-only | none | none | production-only, the store before `orvix_credential_sets`, see below |
 | `orvix_tv_login_sessions` | RPC-only | none | none | cascades from `auth.users` |
 | `orvix_tv_login_approval_attempts` | RPC-only | none | none | cascades from `auth.users` |
 | `supporters` | Public contract `list_public_supporters()`; direct read kept for released apps | select (`is_public and is_active`), temporary | same | writes only from supporter webhooks (service role); see below |
 | `orvix_admins` | Service only | none | none | currently unused; `orvix-admin` checks a fixed owner id |
 | `orvix_analytics_*` | Service only (`orvix-telemetry`, `orvix-admin`) | none | none | `user_id` is set null when the account is deleted |
+| `orvix_ai_si_v2_usage` | Service only, through the two quota functions (`translate-subtitle-si` `v: 2`) | none | none | not deployed yet; cascades from `auth.users` |
 | `orvix_watch_rooms`, `orvix_watch_room_participants`, `orvix_watch_room_messages`, `orvix_watch_rate_limits` | RPC-only (`watch_party_*`) | none | none | Watch Party, see `docs/WATCH_PARTY.md`; not deployed yet; cascade from `auth.users` |
 
 ### Public supporters
@@ -89,7 +91,11 @@ row level security does not cover) on top of Supabase's default privileges.
 | `approve_tv_login_session(text)` | definer | `auth.uid()` (required) | authenticated |
 | `begin/complete/release_tv_login_exchange`, `claim_tv_login_session` | definer | device code + nonce / exchange token | service_role |
 | `delete_orvix_account_data(uuid)` | invoker | user id from the verified JWT in `delete-account` | service_role |
-| `load_orvix_credentials()`, `save_orvix_credentials(p_payload)` | production-only | `auth.uid()` | authenticated |
+| `orvix_ai_si_v2_consume_quota(uuid, date, integer, integer)`, `orvix_ai_si_v2_release_quota(uuid, date, integer)` | definer, `search_path=''` | user id from the verified JWT in `translate-subtitle-si` | service_role |
+| `load_orvix_credentials()` | invoker, `search_path=public, extensions` | `auth.uid()` (required) | authenticated |
+| `save_orvix_credentials(p_payload)` | definer, `search_path=''` | `auth.uid()` (required) | authenticated |
+| `orvix_private.read_credential_set()` | definer, `search_path=''` | `auth.uid()` | authenticated (called by load; the schema is not served by the Data API) |
+| `orvix_private.credential_passphrase(uuid)` | internal | — | none |
 | `list_public_supporters()` | definer, `search_path=''` | none (public) | anon, authenticated, service_role |
 | `watch_party_create`, `_join`, `_leave`, `_sync`, `_set_media`, `_set_playback`, `_send_message`, `_remove_participant`, `_transfer_host`, `_close` | definer, `search_path=''` | `auth.uid()` (required); host checked against the room | authenticated |
 | `orvix_watch_party_can_listen(text)` | definer, `search_path=''` | `auth.uid()`; used by the Realtime policy | authenticated |
@@ -126,6 +132,7 @@ topic. Details and deployment checks: `docs/WATCH_PARTY.md`.
 | `supporters-bmc-webhook` | Buy Me a Coffee | off | HMAC-SHA256 signature |
 | `supporters-kofi-webhook` | Ko-fi | off | verification token |
 | `translate-subtitle-si`, `transcribe-audio-si`, `subdl-transcript`, `opensubtitles-exact` | app | on (legacy anon JWT) | none beyond the public anon key |
+| `translate-subtitle-si` with `v: 2` | signed-in app | on (user JWT) | the user is checked with `auth/v1/user`, guests are refused, and each user has a daily quota |
 
 `verify_jwt` is a deployment setting; the values above are what the code and
 its comments expect, not a reading of the production project.
@@ -134,7 +141,7 @@ its comments expect, not a reading of the production project.
 
 | Object | Status |
 |---|---|
-| `orvix_user_credentials`, `load_orvix_credentials`, `save_orvix_credentials` and their encryption key | Created in production; not in migrations. Contract and read-only inspection: `supabase/tests/credentials_contract/`. Capture the real definitions (without the key) before recreating them anywhere. |
+| `orvix_user_credentials` and the first `load_orvix_credentials`/`save_orvix_credentials` with their encryption key | Created in production by hand for the five names the app had then; not in migrations. `20261224120000_credential_store_keeps_every_name.sql` replaces them and keeps the earlier functions in `orvix_private` for users who have not saved since. `load` runs with the caller's rights because the earlier function may rely on row level security. Contract, how to apply it and how to go back: `supabase/tests/credentials_contract/`. |
 | Auth settings (email confirmation, secure password change, secure email change, OTP length, email templates) | Dashboard-managed. The app depends on: email confirmation with a six-digit code, recovery codes, "secure password change" (reauthentication nonce), password sign-in for the account-deletion proof. |
 | Edge Function secrets (`GEMINI_API_KEY`, `OPENSUBTITLES_API_KEY`, `SUBDL_API_KEY`, webhook secrets, optional `ORVIX_GITHUB_TOKEN` for `orvix-admin`) | Function environment only. |
 
@@ -147,6 +154,8 @@ and roll back):
 supabase/tests/security/run.sh         "postgresql://localhost:5432/scratch"
 supabase/tests/tv_login/run.sh         "postgresql://localhost:5432/scratch"
 supabase/tests/account_deletion/run.sh "postgresql://localhost:5432/scratch"
+supabase/tests/ai_sinhala_quota/run.sh "postgresql://localhost:5432/scratch"
+supabase/tests/credentials_contract/migration.sh "postgresql://localhost:5432/scratch"
 supabase/tests/watch_party/run.sh      "postgresql://localhost:5432/scratch"
 # Needs committed data, so it creates and drops its own database:
 supabase/tests/watch_party/concurrency.sh "postgresql://localhost:5432/postgres"

@@ -1,23 +1,18 @@
 # Provider credential store contract
 
-`public.orvix_user_credentials`, `public.load_orvix_credentials()` and
-`public.save_orvix_credentials(p_payload)` were created directly in the
-production Supabase project. They are **not** in `supabase/migrations`, and
-their source (including how the payload is encrypted) is not in this
-repository. The only repo knowledge of them is:
+The app keeps the provider connections and AI Sinhala keys of a signed-in user
+in one credential set, through two functions
+(`lib/services/supabase_orvix_account_backend.dart`):
+`rpc('load_orvix_credentials')` and
+`rpc('save_orvix_credentials', params: {'p_payload': <map>})`.
 
-- the app's calls in `lib/services/supabase_orvix_account_backend.dart`
-  (`rpc('load_orvix_credentials')`, `rpc('save_orvix_credentials',
-  params: {'p_payload': <map>})`);
-- `supabase/migrations/20261007120000_account_deletion.sql`, which requires a
-  `user_id` column, links it to `auth.users` with `on delete cascade`, and
-  deletes the row in `delete_orvix_account_data`;
-- `supabase/tests/account_deletion/production_credentials.sql`, a minimal
-  stand-in table (`user_id`, `payload text`, `updated_at`, row level security
-  on).
-
-Do not recreate these objects from guesses. Capture the real definitions
-first (step 1 below).
+They were first created by hand in the production project on 30 September
+2026, when the app stored five names (TorBox and PikPak), and their source was
+never in this repository.
+`supabase/migrations/20261224120000_credential_store_keeps_every_name.sql`
+replaces them with a store that keeps every name. **It has to be applied to
+production by hand** (see below). Until then a project may still have the
+earlier functions.
 
 ## The contract the app relies on
 
@@ -29,59 +24,75 @@ first (step 1 below).
 | E, G | Both act only on `auth.uid()`. Neither takes a user id, and nothing in the payload can address another account. |
 | F, I | `anon` cannot execute either RPC. `authenticated` can. The table has no direct `anon`/`authenticated` access, or is protected by row level security. |
 | H | The payload is encrypted at rest. The key is not in the database row or in the function source. |
+| J | Every name and value is stored as sent. The app has added entries since the first store was made: AI Sinhala keys (`orvix_ai_gemini_api_key_v1`, `orvix.ai_subtitles.v2.provider.*`) and the AI provider (`orvix.ai_subtitles.v2.provider_choice`, a value that is JSON text). |
 | — | Unknown keys are the client's business: the app reads the whole set, keeps keys it does not know, and saves the whole set back. |
 
-The app also defends itself: after a save that drops keys, it reads the set
-back. If a dropped key is still there (a merging store), it reports the
-disconnect as not synced and keeps the removal pending. The old credential is
-then never restored on that device. See `_syncCredentials` in
-`lib/services/orvix_account_service.dart`.
+The app also defends itself (`_syncCredentials` in
+`lib/services/orvix_account_service.dart`):
 
-## Verifying production
+- After a save that drops keys, it reads the set back. If a dropped key is
+  still there (a merging store), it reports the disconnect as not synced and
+  keeps the removal pending, so the old credential is never restored on that
+  device.
+- After a save that adds or changes an AI Sinhala entry it reads the set back
+  too. An entry the account did not keep is named to the user, with the phone
+  QR as the way to get it onto a TV, and sent again by the next sync.
+- If the account refuses the set because of an AI Sinhala entry, the set is
+  saved without it, so the provider connections still sync.
 
-1. **Read-only inspection (safe on production).** Run
-   `inspect_readonly.sql` in the Supabase SQL editor or with
-   `psql "<production URL>" -f inspect_readonly.sql`. It runs in a read-only
-   transaction and reads only catalog metadata. It never selects payloads or
-   Vault secrets. It prints:
-   - the function source, which answers A/C and H;
-   - the signatures and SECURITY DEFINER/INVOKER settings (G);
-   - the grants (F, I);
-   - table RLS, policies and direct privileges (E);
-   - which encryption extensions are installed.
+## Applying the store to production
 
-   If the function source contains a literal key, treat that as a finding and
-   do not paste the output anywhere public.
-
-2. **Behavioural check (never on production).** `contract_test.sql`
-   creates two throwaway auth users with placeholder values, so it only runs
-   against a non-production copy:
+1. Optional: run `inspect_readonly.sql` in the Supabase SQL editor to keep a
+   record of what is there. It runs in a read-only transaction and reads only
+   catalog metadata. If a function's source contains a literal key, do not
+   paste the output anywhere public.
+2. Run the whole migration file in one transaction: paste it into the SQL
+   editor, or
    ```sh
-   supabase db dump --linked -f /tmp/orvix_schema.sql   # schema only (the default), no data
-   supabase start                                            # local stack
-   psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f /tmp/orvix_schema.sql
-   # If the functions read a Vault secret, create one with the same name and
-   # a dummy value in the local stack only.
-   supabase/tests/credentials_contract/run.sh "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+   psql "<production URL>" --single-transaction -v ON_ERROR_STOP=1 \
+     -f supabase/migrations/20261224120000_credential_store_keeps_every_name.sql
    ```
-   `run.sh` refuses the production project ref. Everything runs in a
-   transaction that is rolled back. Every check prints `PASS`/`FAIL`, and the
-   run fails when any check fails.
+   It checks for pgcrypto and Vault first and changes nothing when something
+   is missing. Released app versions work with it as they are.
+3. Open Orvix on the device that has the key (its launch sync sends the key),
+   then press Sync now on the other one.
 
-3. **If A or C fails** (the store merges, or rejects `{}`), the fix belongs in
-   a migration that replaces `save_orvix_credentials` with the same signature,
-   ownership, grants and key handling as the captured definition. Only the
-   merge becomes a replace (and `{}` either stores an empty set or deletes the
-   row). Until then the app keeps removals pending instead of resurrecting
-   credentials.
+Users keep what they had: until a user's next save, load answers from the
+earlier functions, which the migration moves to the schema `orvix_private`.
 
-## Checking this kit
+To go back, run
+`supabase/rollback/20261224120000_credential_store_keeps_every_name.sql` the
+same way. It writes what was saved in the meantime back through the earlier
+functions.
 
-`selfcheck.sh` runs `contract_test.sql` in an empty scratch PostgreSQL
-database against two **test doubles** in `doubles/`. These are not the
-production code. The run must pass for a replacing store and fail for a
-merging one:
+Never delete the Vault secret `orvix_credential_key`: without it no stored set
+can be read, and load reports an error instead of an empty set.
+
+## Checks
+
+All of these run against an empty scratch PostgreSQL database and roll back:
 
 ```sh
+# The migration, on a project without a store and on every kind production
+# could have, then the contract, then the way back.
+supabase/tests/credentials_contract/migration.sh "postgresql://localhost:5432/scratch"
+# The contract test itself: passes for a replacing store, fails for one that
+# merges, one that drops names and one that refuses them.
 supabase/tests/credentials_contract/selfcheck.sh "postgresql://localhost:5432/scratch"
 ```
+
+The stores in `doubles/` are test doubles, not production code.
+
+`contract_test.sql` creates two throwaway auth users, so it only runs against
+a non-production copy, for example a local stack with a schema-only dump of
+production:
+
+```sh
+supabase db dump --linked -f /tmp/orvix_schema.sql   # schema only (the default), no data
+supabase start                                            # local stack
+psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -f /tmp/orvix_schema.sql
+supabase/tests/credentials_contract/run.sh "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+```
+
+`run.sh` refuses the production project ref. Every check prints `PASS`/`FAIL`,
+and the run fails when any check fails.

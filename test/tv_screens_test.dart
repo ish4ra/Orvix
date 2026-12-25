@@ -28,6 +28,7 @@ import 'package:orvix/services/playback_service.dart';
 import 'package:orvix/services/source_provider_service.dart';
 import 'package:orvix/services/torbox_service.dart';
 import 'package:orvix/tv/tv_shell.dart';
+import 'package:orvix/tv/tv_theme.dart';
 import 'package:orvix/tv/tv_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -254,14 +255,7 @@ void _setSize(WidgetTester tester, [Size size = const Size(960, 540)]) {
 }
 
 Widget _tvApp(Widget screen) => MaterialApp(
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFB9FF45),
-          brightness: Brightness.dark,
-        ),
-      ),
+      theme: orvixTvTheme(),
       home: TvShell(
         destinations: const [
           TvDestination(
@@ -789,7 +783,11 @@ void main() {
         reason: 'Continue Watching shows progress');
     // Same card language as Windows and phones: title, episode line, time.
     expect(find.byType(TvContinueCard), findsNWidgets(2));
-    expect(find.text('Movie  •  2023'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(TvContinueCard),
+            matching: find.text('Movie  •  2023')),
+        findsOneWidget);
     expect(find.text('1h left'), findsOneWidget);
     expect(find.text('S01E02  •  Second'), findsOneWidget);
     expect(find.text('40m left'), findsOneWidget);

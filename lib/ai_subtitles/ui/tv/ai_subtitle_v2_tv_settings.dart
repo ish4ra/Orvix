@@ -56,8 +56,9 @@ class _AiSubtitleV2TvEntryState extends State<AiSubtitleV2TvEntry> {
             icon: Icons.subtitles_rounded,
             title: 'AI Sinhala Engine V2',
             badge: 'BETA',
-            subtitle: 'Off by default. Turn it off at any time to go back to '
-                'the current engine from the next video.',
+            subtitle: 'Needs AI Sinhala subtitles on as well. Off by default. '
+                'Turn it off at any time to go back to the current engine '
+                'from the next video.',
             toggle: _controller.engineEnabled,
             enabled: _controller.loaded,
             onPressed: () =>
@@ -180,8 +181,9 @@ class _AiSubtitleV2TvSettingsState extends State<AiSubtitleV2TvSettings> {
   }
 
   String _keyValue() {
-    if (_controller.keySlot == null) return 'Not needed';
-    return _controller.hasKey ? 'Saved' : 'Not set';
+    final other = _controller.hasOtherKey;
+    if (_controller.keySlot == null) return other ? 'Backup' : 'Not needed';
+    return _controller.hasKey || other ? 'Saved' : 'Not set';
   }
 
   String _testValue() {
@@ -266,8 +268,9 @@ class _AiSubtitleV2TvSettingsState extends State<AiSubtitleV2TvSettings> {
           icon: Icons.subtitles_rounded,
           title: 'AI Sinhala Engine V2',
           badge: 'BETA',
-          subtitle: 'Off by default. Turn it off at any time to go back to '
-              'the current engine from the next video.',
+          subtitle: 'Needs AI Sinhala subtitles on as well. Off by default. '
+              'Turn it off at any time to go back to the current engine from '
+              'the next video.',
           toggle: _controller.engineEnabled,
           enabled: _controller.loaded,
           preferred: true,
@@ -288,9 +291,10 @@ class _AiSubtitleV2TvSettingsState extends State<AiSubtitleV2TvSettings> {
           key: const ValueKey('ai-v2-tv-key'),
           icon: Icons.key_rounded,
           title: 'API key',
-          subtitle: _controller.keySlot == null
-              ? 'This provider needs no key.'
-              : 'Kept in this TV\'s secure storage.',
+          subtitle: _controller.otherKeyNote ??
+              (_controller.keySlot == null
+                  ? 'This provider needs no key.'
+                  : 'Kept in this TV\'s secure storage.'),
           value: _keyValue(),
           onPressed: _manageKey,
         ),
@@ -318,9 +322,10 @@ class _AiSubtitleV2TvSettingsState extends State<AiSubtitleV2TvSettings> {
           key: const ValueKey('ai-v2-tv-test'),
           icon: Icons.network_check_rounded,
           title: 'Test Connection',
-          subtitle: testFailed
-              ? (_controller.testMessage ?? 'Connection failed.')
-              : 'Checks the provider with the saved settings.',
+          subtitle: _controller.testMessage ??
+              (testFailed
+                  ? 'Connection failed.'
+                  : 'Checks the provider with the saved settings.'),
           value: _testValue(),
           onPressed: _controller.testConnection,
         ),
@@ -429,7 +434,6 @@ class _PairingPanelState extends State<_PairingPanel> {
       decoration: BoxDecoration(
         color: TvColors.card,
         borderRadius: BorderRadius.circular(TvMetrics.radius),
-        border: Border.all(color: TvColors.borderStrong),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -440,7 +444,7 @@ class _PairingPanelState extends State<_PairingPanel> {
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(TvMetrics.controlRadius),
             ),
             child: QrImageView(
               key: const ValueKey('ai-v2-tv-pair-qr'),

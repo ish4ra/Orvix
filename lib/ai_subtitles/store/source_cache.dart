@@ -69,6 +69,7 @@ class SourceCacheEntry {
     this.sourceKind,
     this.sourceLocator,
     this.language = 'en',
+    this.isWhole = true,
   }) : cues = List<NormalizedCue>.unmodifiable(cues);
 
   /// [SourceIdentity.transcriptId] of the transcript.
@@ -82,6 +83,11 @@ class SourceCacheEntry {
   final String? sourceLocator;
   final String language;
 
+  /// Whether it is known to have the lines of the whole title. Not so for
+  /// entries of earlier versions: when a title had been resumed, its
+  /// embedded lines were saved without the ones before that point.
+  final bool isWhole;
+
   static const int formatVersion = 1;
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -92,6 +98,7 @@ class SourceCacheEntry {
         'alignment': alignment.toJson(),
         'sourceKind': sourceKind,
         'sourceLocator': sourceLocator,
+        'whole': isWhole,
         'cues': <Object>[for (final cue in cues) encodeCue(cue)],
       };
 
@@ -124,6 +131,7 @@ class SourceCacheEntry {
       sourceKind: kind is String ? kind : null,
       sourceLocator: locator is String ? locator : null,
       language: language is String ? language : 'en',
+      isWhole: json['whole'] == true,
     );
   }
 

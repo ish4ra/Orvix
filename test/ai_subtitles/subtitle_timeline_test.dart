@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orvix/ai_subtitles/core/coverage_set.dart';
 import 'package:orvix/ai_subtitles/core/normalized_cue.dart';
 import 'package:orvix/ai_subtitles/core/subtitle_timeline.dart';
 
@@ -60,6 +61,64 @@ void main() {
 
     test('the cue list cannot be modified', () {
       expect(() => timeline.cues.add(_cue(0, 1, 'x')), throwsUnsupportedError);
+    });
+  });
+
+  group('while the title is still being read', () {
+    test('says how far the lines are known', () {
+      final read = CoverageSet()
+        ..add(_ms(0), _ms(60000))
+        ..add(_ms(300000), _ms(400000));
+      final timeline =
+          SubtitleTimeline(<NormalizedCue>[_cue(1000, 2000, 'A')], read: read);
+      expect(timeline.isComplete, isFalse);
+      expect(timeline.knownUntil(_ms(0)), _ms(60000));
+      expect(timeline.knownUntil(_ms(59999)), _ms(60000));
+      expect(timeline.knownUntil(_ms(60000)), _ms(60000),
+          reason: 'nothing is known from here on');
+      expect(timeline.knownUntil(_ms(350000)), _ms(400000));
+      // It does not change under the reader's hands.
+      read.add(_ms(60000), _ms(300000));
+      expect(timeline.knownUntil(_ms(0)), _ms(60000));
+    });
+
+    test('a whole transcript has no end that matters', () {
+      final timeline = SubtitleTimeline(<NormalizedCue>[_cue(1000, 2000, 'A')]);
+      expect(timeline.isComplete, isTrue);
+      expect(timeline.knownUntil(_ms(9999999)), isNull);
+    });
+  });
+
+  group('CoverageSet', () {
+    test('joins what touches or overlaps', () {
+      final read = CoverageSet();
+      expect(read.isEmpty, isTrue);
+      expect(read.add(_ms(10), _ms(20)), isTrue);
+      expect(read.add(_ms(30), _ms(40)), isTrue);
+      expect(read.ranges, [(_ms(10), _ms(20)), (_ms(30), _ms(40))]);
+      expect(read.add(_ms(20), _ms(25)), isTrue);
+      expect(read.ranges, [(_ms(10), _ms(25)), (_ms(30), _ms(40))]);
+      expect(read.add(_ms(0), _ms(35)), isTrue);
+      expect(read.ranges.single, (_ms(0), _ms(40)));
+    });
+
+    test('says whether anything is new', () {
+      final read = CoverageSet()..add(_ms(10), _ms(20));
+      expect(read.add(_ms(12), _ms(20)), isFalse);
+      expect(read.add(_ms(15), _ms(15)), isFalse);
+      expect(read.add(_ms(19), _ms(21)), isTrue);
+    });
+
+    test('finds the next part', () {
+      final read = CoverageSet()
+        ..add(_ms(10), _ms(20))
+        ..add(_ms(30), _ms(40));
+      expect(read.covers(_ms(10)), isTrue);
+      expect(read.covers(_ms(20)), isFalse);
+      expect(read.coveredUntil(_ms(15)), _ms(20));
+      expect(read.coveredUntil(_ms(25)), _ms(25));
+      expect(read.nextCoveredAfter(_ms(20)), _ms(30));
+      expect(read.nextCoveredAfter(_ms(30)), isNull);
     });
   });
 

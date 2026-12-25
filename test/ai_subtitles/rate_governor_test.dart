@@ -99,9 +99,9 @@ void main() {
     expect(governor.circuit, CircuitState.open);
     final wait = waiting(governor);
     expect(wait.reason, 'circuit open');
-    expect(wait.wait, const Duration(seconds: 20));
+    expect(wait.wait, const Duration(seconds: 3));
 
-    now = const Duration(seconds: 20);
+    now = const Duration(seconds: 3);
     expect(governor.circuit, CircuitState.halfOpen);
     final probe = permit(governor);
     expect(probe.isProbe, isTrue);
@@ -111,12 +111,38 @@ void main() {
     // A failed probe reopens the breaker.
     probe.failed(const ClassifiedError(ErrorClass.offline));
     expect(governor.circuit, CircuitState.open);
-    now = const Duration(seconds: 40);
+    now = const Duration(seconds: 9);
     final second = permit(governor);
     expect(second.isProbe, isTrue);
     second.succeeded(cues: 1, latency: const Duration(seconds: 1));
     expect(governor.circuit, CircuitState.closed);
     expect(permit(governor).maxCues, isNull);
+  });
+
+  test('the breaker waits longer while the provider stays away', () {
+    final governor =
+        RateGovernor(limits: const RateLimits(maxConcurrency: 8), clock: clock);
+    void failFiveTimes() {
+      for (var i = 0; i < 5; i++) {
+        permit(governor).failed(const ClassifiedError(ErrorClass.transient));
+      }
+    }
+
+    failFiveTimes();
+    final waits = <int>[];
+    for (var i = 0; i < 6; i++) {
+      final wait = waiting(governor).wait;
+      waits.add(wait.inSeconds);
+      now += wait;
+      permit(governor).failed(const ClassifiedError(ErrorClass.transient));
+    }
+    expect(waits, <int>[3, 6, 12, 24, 30, 30]);
+
+    // The next time it is a new hiccup.
+    now += waiting(governor).wait;
+    permit(governor).succeeded();
+    failFiveTimes();
+    expect(waiting(governor).wait, const Duration(seconds: 3));
   });
 
   test('a success resets the transient streak', () {

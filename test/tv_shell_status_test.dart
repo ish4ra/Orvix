@@ -219,7 +219,7 @@ void main() {
       }
     });
 
-    testWidgets('a larger screen keeps 44 point rows with ten entries',
+    testWidgets('a larger screen keeps 40 point rows with ten entries',
         (tester) async {
       await _pump(tester, _menu(10),
           secondaryStart: 6,
@@ -227,7 +227,7 @@ void main() {
           size: const Size(1920, 1080),
           ratio: 1);
       expect(tester.getSize(find.byKey(const ValueKey('tv-nav-Item 0'))).height,
-          48);
+          44);
     });
   });
 }

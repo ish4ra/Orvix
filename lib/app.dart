@@ -31,6 +31,7 @@ import 'services/platform_profile.dart';
 import 'services/source_provider_service.dart';
 import 'services/torbox_service.dart';
 import 'services/watch_party/watch_party_feature.dart';
+import 'tv/tv_brand.dart';
 import 'tv/tv_focus.dart';
 import 'tv/tv_shell.dart';
 import 'tv/tv_theme.dart';
@@ -110,7 +111,7 @@ class _OrvixAppState extends State<OrvixApp>
       debugShowCheckedModeBanner: false,
       title: 'Orvix',
       themeMode: ThemeMode.dark,
-      darkTheme: ThemeData(
+      darkTheme: PlatformProfile.isAndroidTv ? orvixTvTheme() : ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
         colorScheme: colorScheme,
@@ -956,13 +957,13 @@ class _OrvixShellState extends State<_OrvixShell> {
     label: Text('Watch Party'),
   );
 
-  /// Android TV navigation. One outlined icon family at one weight; the
-  /// selected destination changes colour, not glyph, so the icons do not
-  /// jump between filled and outlined shapes.
+  /// Android TV navigation. One solid, rounded icon family, which keeps its
+  /// weight from across a room; the selected destination changes colour, not
+  /// glyph, so the icons do not change shape.
   static const _tvDestinations = <TvDestination>[
     TvDestination(
-      icon: Icons.home_outlined,
-      selectedIcon: Icons.home_outlined,
+      icon: Icons.home_rounded,
+      selectedIcon: Icons.home_rounded,
       label: 'Home',
     ),
     TvDestination(
@@ -971,38 +972,38 @@ class _OrvixShellState extends State<_OrvixShell> {
       label: 'Search',
     ),
     TvDestination(
-      icon: Icons.bookmarks_outlined,
-      selectedIcon: Icons.bookmarks_outlined,
+      icon: Icons.video_library_rounded,
+      selectedIcon: Icons.video_library_rounded,
       label: 'Library',
     ),
     TvDestination(
-      icon: Icons.cloud_outlined,
-      selectedIcon: Icons.cloud_outlined,
+      icon: Icons.cloud_rounded,
+      selectedIcon: Icons.cloud_rounded,
       label: 'Clouds',
     ),
     TvDestination(
-      icon: Icons.extension_outlined,
-      selectedIcon: Icons.extension_outlined,
+      icon: Icons.extension_rounded,
+      selectedIcon: Icons.extension_rounded,
       label: 'Sources',
     ),
     TvDestination(
-      icon: Icons.settings_outlined,
-      selectedIcon: Icons.settings_outlined,
+      icon: Icons.settings_rounded,
+      selectedIcon: Icons.settings_rounded,
       label: 'Settings',
     ),
     TvDestination(
-      icon: Icons.account_circle_outlined,
-      selectedIcon: Icons.account_circle_outlined,
+      icon: Icons.account_circle_rounded,
+      selectedIcon: Icons.account_circle_rounded,
       label: 'Account',
     ),
     TvDestination(
-      icon: Icons.favorite_border_rounded,
-      selectedIcon: Icons.favorite_border_rounded,
+      icon: Icons.favorite_rounded,
+      selectedIcon: Icons.favorite_rounded,
       label: 'Support',
     ),
     TvDestination(
-      icon: Icons.info_outline_rounded,
-      selectedIcon: Icons.info_outline_rounded,
+      icon: Icons.info_rounded,
+      selectedIcon: Icons.info_rounded,
       label: 'About',
     ),
   ];
@@ -1014,8 +1015,8 @@ class _OrvixShellState extends State<_OrvixShell> {
   static final _tvDestinationsWithWatchParty = <TvDestination>[
     ..._tvDestinations.take(_tvSecondaryStart),
     const TvDestination(
-      icon: Icons.groups_outlined,
-      selectedIcon: Icons.groups_outlined,
+      icon: Icons.groups_rounded,
+      selectedIcon: Icons.groups_rounded,
       label: 'Watch Party',
       badge: _tvWatchPartyBadge,
       caption: _tvWatchPartyCaption,
@@ -1104,12 +1105,10 @@ class _OrvixShellState extends State<_OrvixShell> {
         // Ten entries need a little less than 40 points each on 960x540.
         fitCompactMenu: watchParty,
         brand: (expanded) => Padding(
-          padding: const EdgeInsets.only(left: 20),
-          child: _OrvixBrand(
-            iconSize: 40,
-            fontSize: 21,
-            showWordmark: expanded,
-          ),
+          // Centres the logo over the icon column.
+          padding: const EdgeInsets.only(
+              left: (TvMetrics.navCollapsedWidth - 40) / 2),
+          child: TvOrvixBrand(logoSize: 40, showWordmark: expanded),
         ),
         screenBuilder: (context, position) => _tvScreen(order[position]),
       );
@@ -1545,8 +1544,11 @@ class _AboutScreen extends StatelessWidget {
         TvMetrics.pageBottom,
       ),
       children: [
-        const _OrvixBrand(iconSize: 60, fontSize: 34, showWordmark: true),
-        const SizedBox(height: 20),
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: TvOrvixBrand(logoSize: 60),
+        ),
+        const SizedBox(height: 22),
         FutureBuilder<String>(
           future: AppUpdateService.installedVersion(),
           builder: (context, snapshot) {
@@ -1605,13 +1607,10 @@ class _AboutScreen extends StatelessWidget {
               duration: TvMetrics.focusDuration,
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
-                color: focused ? TvColors.cardFocused : TvColors.surface,
+                color: TvColors.surface,
                 borderRadius: BorderRadius.circular(TvMetrics.radius),
-                border: Border.all(
-                  color: focused ? TvColors.primary : TvColors.border,
-                  width: focused ? TvMetrics.focusBorder : 1,
-                ),
               ),
+              foregroundDecoration: tvFocusRing(focused),
               child: Column(
                 children: [
                   for (final (icon, text) in _features)
@@ -1619,13 +1618,13 @@ class _AboutScreen extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Row(
                         children: [
-                          Icon(icon, size: 21, color: TvColors.primary),
+                          Icon(icon, size: 21, color: TvColors.textMuted),
                           const SizedBox(width: 14),
                           Expanded(
                             child: Text(
                               text,
-                              style: TvText.body.copyWith(
-                                  color: const Color(0xFFD5DDD4)),
+                              style:
+                                  TvText.body.copyWith(color: TvColors.text),
                             ),
                           ),
                         ],

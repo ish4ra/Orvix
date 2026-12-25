@@ -19,16 +19,46 @@ class AppManagedAuth {
       return ManagedAuth(
         endpoint: '${backend.url}/functions/v1/translate-subtitle-si',
         publicApiKey: backend.publishableKey,
-        accessToken: () async {
-          try {
-            return Supabase.instance.client.auth.currentSession?.accessToken;
-          } catch (_) {
-            return null;
-          }
-        },
+        accessToken: accessToken,
+        renewedAccessToken: renewedAccessToken,
       );
     } catch (_) {
       return null;
     }
+  }
+
+  /// The signed-in user's access token, or null for a guest.
+  ///
+  /// A token lasts an hour. The Supabase client renews it before its own
+  /// requests and while the app is open, so after standby the stored one may
+  /// have run out. It is renewed here the same way. Throws when that is not
+  /// possible right now, for example without a network.
+  static Future<String?> accessToken() =>
+      _token(renew: (session) => session.isExpired);
+
+  /// The same after the server refused the stored token. The client goes by
+  /// the device's clock to tell whether one has run out, and a television's
+  /// clock can be hours behind.
+  static Future<String?> renewedAccessToken() => _token(renew: (_) => true);
+
+  static Future<String?> _token({
+    required bool Function(Session session) renew,
+  }) async {
+    final GoTrueClient auth;
+    try {
+      auth = Supabase.instance.client.auth;
+    } catch (_) {
+      return null;
+    }
+    final session = auth.currentSession;
+    if (session != null && renew(session)) {
+      try {
+        await auth.refreshSession().timeout(const Duration(seconds: 20));
+      } catch (_) {
+        // A sign-in the server no longer accepts has been removed.
+        if (auth.currentSession != null) rethrow;
+      }
+    }
+    return auth.currentSession?.accessToken;
   }
 }

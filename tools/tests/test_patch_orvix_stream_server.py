@@ -245,7 +245,7 @@ class ProgressiveRouteSafetyTest(PatchFixture):
         code = self.appended()
         for needle in (
             '["-ss", &from_seconds]',
-            '["-t", &window_seconds]',
+            '["-to", &end_seconds]',
             '"-copyts"',
             '"-flush_packets"',
             '"pipe:1"',
@@ -253,6 +253,11 @@ class ProgressiveRouteSafetyTest(PatchFixture):
         ):
             self.assertIn(needle, code)
         self.assertLess(code.index('"-ss"'), code.index('"-i"'), "input seeking")
+        # FFmpeg ignores -t before -i for a converted subtitle and reads the
+        # whole file. -to is on the container's clock because of -copyts.
+        self.assertGreater(code.index('"-to"'), code.index('"-i"'), "output limit")
+        self.assertNotIn('"-t"', code)
+        self.assertIn("start_ms.unwrap_or(0) + from_ms + window_ms", code)
 
     def test_remote_urls_are_validated(self) -> None:
         code = self.appended()

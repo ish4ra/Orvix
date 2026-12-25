@@ -5,7 +5,9 @@ import '../../services/online_subtitle_service.dart';
 import '../../services/orvix_backend_config.dart';
 import '../ai_subtitle_controller.dart';
 import '../core/cancel_token.dart';
+import '../translate/app_managed_auth.dart';
 import 'extraction/ffmpegkit_tail_backend.dart';
+import 'extraction/mkv_index_backend.dart';
 import 'extraction/stream_server_backend.dart';
 import 'media_context.dart';
 import 'sources/addon_source.dart';
@@ -34,7 +36,11 @@ class AppTranscriptSources {
               ExactHashSource(fetcher: exactClient().fetch),
             TorboxSiblingSource(),
             EmbeddedProgressiveSource(
-              backends: [StreamServerBackend(), FfmpegKitTailBackend()],
+              backends: [
+                MkvIndexBackend(),
+                StreamServerBackend(),
+                FfmpegKitTailBackend(),
+              ],
               playhead: request.playhead,
             ),
             if (item != null) onlineSource(item: item, episode: episode),
@@ -67,10 +73,10 @@ class AppTranscriptSources {
         // Test builds must not reach the production project.
         if (endpoint == null || OrvixBackendConfig.isTestBuild) return null;
         try {
-          final session = Supabase.instance.client.auth.currentSession;
-          if (session == null) return null;
+          final token = await AppManagedAuth.accessToken();
+          if (token == null) return null;
           return <String, String>{
-            'Authorization': 'Bearer ${session.accessToken}',
+            'Authorization': 'Bearer $token',
             'apikey': OrvixBackendConfig.current.publishableKey,
           };
         } catch (_) {

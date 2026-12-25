@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import '../core/cancel_token.dart';
@@ -13,6 +14,7 @@ import '../translate/contract/line_protocol.dart';
 import '../translate/contract/prompt_builder.dart';
 import '../translate/glossary.dart';
 import '../translate/provider.dart';
+import '../translate/providers/key_fallback_provider.dart';
 import '../translate/rate/rate_governor.dart';
 import '../translate/validation/cue_validator.dart';
 import '../translate/validation/error_taxonomy.dart';
@@ -39,6 +41,10 @@ class _DartTimer implements SchedulerTimer {
   @override
   void cancel() => _timer.cancel();
 }
+
+/// The [SchedulerTimerFactory] outside of tests: a plain [Timer].
+SchedulerTimer dartSchedulerTimer(Duration delay, void Function() callback) =>
+    _DartTimer(delay, callback);
 
 /// D3 startup gate policy.
 enum StartGatePolicy {
@@ -77,13 +83,15 @@ class SchedulerConfig {
     this.urgentDeadline = const Duration(seconds: 4),
     this.safetyMargin = const Duration(seconds: 2),
     this.lookahead = const Duration(minutes: 10),
+    this.wholeTitleAfter = const Duration(minutes: 10),
     this.lookBehind = const Duration(seconds: 30),
-    this.fullTitleCapacityRatio = 3.0,
+    this.patience = const Duration(seconds: 25),
     this.seekDebounce = const Duration(milliseconds: 250),
     this.seekKeepRadius = const Duration(minutes: 2),
     this.maxAttempts = 3,
     this.finalAttemptBatch = 2,
     this.malformedSwitchLimit = 2,
+    this.uselessBatchLimit = 3,
     this.tick = const Duration(seconds: 1),
     this.readyThreshold = const Duration(seconds: 10),
     this.gatePolicy = StartGatePolicy.soft,
@@ -91,6 +99,7 @@ class SchedulerConfig {
     this.hardGateReadyAhead = const Duration(seconds: 30),
     this.hardGateCapacityRatio = 1.2,
     this.requestTimeout = const Duration(seconds: 90),
+    this.haltRetry = const Duration(minutes: 10),
     this.faithfulFictionReinforcement = kFaithfulFictionReinforcement,
   });
 
@@ -113,20 +122,27 @@ class SchedulerConfig {
   /// Kept between the predicted latency of a batch and its first deadline.
   final Duration safetyMargin;
 
-  /// How far ahead of the playhead cues are translated.
+  /// How far ahead of the playhead cues are translated at first. Not the
+  /// whole title: one that is given up after a few minutes would use up the
+  /// day's quota for nothing.
   final Duration lookahead;
+
+  /// Watched time after which the rest of the title is translated ahead of
+  /// need as well. From then on neither a slow service nor a lost connection
+  /// can catch up with the film. Zero: the whole title from the start.
+  final Duration wholeTitleAfter;
 
   /// How far behind the playhead cues are still translated (after
   /// everything ahead), so a short rewind finds Sinhala.
   final Duration lookBehind;
 
-  /// Above this ratio of measured capacity to cue rate the lookahead
-  /// covers the whole title.
-  final double fullTitleCapacityRatio;
+  /// While the transcript still grows, a batch that is not full yet waits
+  /// for more lines unless its first one is due within this time.
+  final Duration patience;
   final Duration seekDebounce;
 
-  /// After a seek, in-flight batches with any cue this close to the new
-  /// playhead keep running; others are cancelled.
+  /// A running batch with any cue this close to the playhead is never given
+  /// up for another one.
   final Duration seekKeepRadius;
 
   /// Attempts per cue before it is shown in English for good.
@@ -139,6 +155,10 @@ class SchedulerConfig {
   /// switch to JSON for the rest of the session.
   final int malformedSwitchLimit;
 
+  /// Batches in a row without one usable line after which the session
+  /// reports the problem. It keeps trying.
+  final int uselessBatchLimit;
+
   /// How often deadlines and the lookahead window are re-evaluated while
   /// playing.
   final Duration tick;
@@ -150,7 +170,13 @@ class SchedulerConfig {
   final Duration softGateTimeout;
   final Duration hardGateReadyAhead;
   final double hardGateCapacityRatio;
+
+  /// Longest time for one request, first byte to last.
   final Duration requestTimeout;
+
+  /// After an error that stops the provider (quota, sign-in, settings), how
+  /// long until one more request finds out whether it is over.
+  final Duration haltRetry;
 
   /// Added to the system prompt when a single refused cue is retried.
   final String faithfulFictionReinforcement;
@@ -159,6 +185,7 @@ class SchedulerConfig {
     int? maxBatch,
     StartGatePolicy? gatePolicy,
     Duration? lookahead,
+    Duration? wholeTitleAfter,
   }) =>
       SchedulerConfig(
         minBatch: minBatch,
@@ -169,13 +196,15 @@ class SchedulerConfig {
         urgentDeadline: urgentDeadline,
         safetyMargin: safetyMargin,
         lookahead: lookahead ?? this.lookahead,
+        wholeTitleAfter: wholeTitleAfter ?? this.wholeTitleAfter,
         lookBehind: lookBehind,
-        fullTitleCapacityRatio: fullTitleCapacityRatio,
+        patience: patience,
         seekDebounce: seekDebounce,
         seekKeepRadius: seekKeepRadius,
         maxAttempts: maxAttempts,
         finalAttemptBatch: finalAttemptBatch,
         malformedSwitchLimit: malformedSwitchLimit,
+        uselessBatchLimit: uselessBatchLimit,
         tick: tick,
         readyThreshold: readyThreshold,
         gatePolicy: gatePolicy ?? this.gatePolicy,
@@ -183,6 +212,7 @@ class SchedulerConfig {
         hardGateReadyAhead: hardGateReadyAhead,
         hardGateCapacityRatio: hardGateCapacityRatio,
         requestTimeout: requestTimeout,
+        haltRetry: haltRetry,
         faithfulFictionReinforcement: faithfulFictionReinforcement,
       );
 }
@@ -215,24 +245,83 @@ class AiDisplayCue {
       '${isTranslated ? 'si' : 'en'})';
 }
 
-class _CueWork {
+/// What the scheduler knows about one line of the transcript.
+///
+/// All of it belongs to the line, not to its number. When the transcript
+/// grows or gets better timing the line may move, and its translation, its
+/// failed attempts and even the request that is running for it move along.
+class _Line {
+  _Line(this.cue, this.index);
+
+  /// The English line with its current timing.
+  NormalizedCue cue;
+
+  /// Its place in the transcript, or -1 once the transcript has lost it.
+  int index;
+
+  NormalizedCue? sinhala;
+
+  /// Failed for good; it is shown in English.
+  bool gaveUp = false;
+
+  /// Accepted parts of the line, one per speaker, by position.
+  final Map<int, String> parts = <int, String>{};
+
+  /// The running request that includes it.
+  _Batch? batch;
+
   int attempts = 0;
+
+  /// Most lines in the next batch with this one.
   int cap = 1 << 20;
   bool reinforce = false;
   bool forceJson = false;
+
+  bool get isDone => sinhala != null || gaveUp;
+
+  bool get isPending => !isDone && batch == null && !cue.isEmpty;
+
+  /// A cancelled or failed request that was not this line's fault.
+  void forgiveAttempt() => attempts = math.max(0, attempts - 1);
+
+  void moveTo(NormalizedCue to, int at) {
+    index = at;
+    if (identical(cue, to)) return;
+    cue = to;
+    sinhala = sinhala?.copyWith(start: to.start, end: to.end, flags: to.flags);
+  }
+}
+
+/// One item of a request: a line, or one speaker's part of it.
+class _Item {
+  const _Item(this.line, this.part, this.prompt);
+
+  final _Line line;
+  final int part;
+  final PromptItem prompt;
+
+  String get id => prompt.id.toLowerCase();
+
+  SourceItem get source => SourceItem(
+        id: id,
+        english: prompt.english,
+        duration: line.cue.duration,
+        flags: line.cue.flags,
+      );
+}
+
+/// A prompt with the lines its item ids stand for.
+class _Request {
+  const _Request(this.prompt, this.items);
+
+  final PromptBundle prompt;
+  final List<_Item> items;
 }
 
 class _Batch {
-  _Batch({
-    required this.cueIndexes,
-    required this.sessionGen,
-    required this.timelineGen,
-    required this.cancel,
-  });
+  _Batch({required this.lines, required this.cancel});
 
-  final List<int> cueIndexes;
-  final int sessionGen;
-  int timelineGen;
+  final List<_Line> lines;
   final CancelTokenSource cancel;
   bool cancelled = false;
 
@@ -253,12 +342,13 @@ class _Batch {
 /// predicted latency fits `d_first - safetyMargin`, clamped to
 /// `[minBatch, maxBatch]`; urgent work (`d_first < 4 s`) uses small batches.
 ///
-/// Every async emission is checked against `(sessionGen, timelineGen)`, so
-/// results from a cancelled seek window or an earlier session are dropped.
+/// The transcript may change while it runs (see [updateTimeline]): requests
+/// are tied to lines, not to line numbers, so a paid answer is never thrown
+/// away. Results of a cancelled request or an earlier session are dropped.
 class TranslationScheduler {
   TranslationScheduler({
     required this.clock,
-    required this.timeline,
+    required SubtitleTimeline timeline,
     required this.provider,
     required this.governor,
     this.journal,
@@ -269,30 +359,21 @@ class TranslationScheduler {
     this.config = const SchedulerConfig(),
     AiSubtitleMetrics? metrics,
     this.sessionGen = 1,
-    this.timingTrust = TimingTrust.exact,
+    TimingTrust timingTrust = TimingTrust.exact,
     this.storageBackend,
     SchedulerTimerFactory? timerFactory,
     Duration Function()? monotonicNow,
     Map<String, String> carriedTranslations = const <String, String>{},
   })  : glossary = glossary ?? Glossary(),
-        carriedTranslations =
-            Map<String, String>.unmodifiable(carriedTranslations),
         metrics = metrics ?? AiSubtitleMetrics.disabled(),
-        _timer = timerFactory ?? ((d, cb) => _DartTimer(d, cb)),
+        _timer = timerFactory ?? dartSchedulerTimer,
         _now = monotonicNow ?? _stopwatch(),
+        _timingTrust = timingTrust,
         _protocol = ResponseProtocolSelector(
           malformedLimit: config.malformedSwitchLimit,
         ) {
-    final cues = timeline.cues;
-    for (var i = 0; i < cues.length; i++) {
-      _indexOf[cues[i]] = i;
-    }
-    _contextHashes = List<String>.generate(cues.length, (i) {
-      final from = math.max(0, i - kJournalContextCues);
-      return contextHash(<String>[
-        for (var j = from; j < i; j++) cues[j].text,
-      ]);
-    });
+    _known.addAll(carriedTranslations);
+    _setLines(timeline);
   }
 
   static Duration Function() _stopwatch() {
@@ -301,7 +382,6 @@ class TranslationScheduler {
   }
 
   final PlaybackClock clock;
-  final SubtitleTimeline timeline;
   final SubtitleTranslationProvider provider;
   final RateGovernor governor;
   final TranslationJournal? journal;
@@ -312,28 +392,28 @@ class TranslationScheduler {
   final SchedulerConfig config;
   final AiSubtitleMetrics metrics;
   final int sessionGen;
-  final TimingTrust timingTrust;
   final KeyStorageBackend? storageBackend;
-
-  /// Sinhala already translated for an earlier timeline of this session,
-  /// by English [NormalizedCue.textKey] (see [exportTranslations]). Used
-  /// when the journal is unavailable or misses, so a timeline upgrade
-  /// (better timing for the same English) never re-translates a line.
-  final Map<String, String> carriedTranslations;
   final SchedulerTimerFactory _timer;
   final Duration Function() _now;
   final ResponseProtocolSelector _protocol;
 
-  final Map<NormalizedCue, int> _indexOf = Map<NormalizedCue, int>.identity();
-  late final List<String> _contextHashes;
+  SubtitleTimeline _timeline = SubtitleTimeline.empty;
+  TimingTrust _timingTrust;
 
-  final Map<int, NormalizedCue> _translated = <int, NormalizedCue>{};
-  final Map<String, String> _itemTexts = <String, String>{};
-  final Set<int> _fallback = <int>{};
-  final Map<int, _CueWork> _work = <int, _CueWork>{};
-  final Map<int, _Batch> _inFlightByCue = <int, _Batch>{};
+  /// One entry per cue of [timeline], in the same order.
+  List<_Line> _lines = <_Line>[];
+  Map<NormalizedCue, int> _indexOf = Map<NormalizedCue, int>.identity();
+
+  /// Every Sinhala line of this session by its English
+  /// [NormalizedCue.textKey], for transcripts that bring the same English
+  /// again when the journal is unavailable or misses.
+  final Map<String, String> _known = <String, String>{};
   final List<_Batch> _batches = <_Batch>[];
   final List<void Function()> _listeners = <void Function()>[];
+
+  /// How long the title has been playing.
+  Duration _watched = Duration.zero;
+  Duration? _haltedAt;
 
   int _timelineGen = 0;
   bool _started = false;
@@ -342,6 +422,7 @@ class TranslationScheduler {
   bool _awaitingSeekRecovery = false;
   ErrorClass? _degradedReason;
   int _malformedReplies = 0;
+  int _uselessBatches = 0;
   int _completedBatches = 0;
   int _revision = 0;
 
@@ -351,6 +432,14 @@ class TranslationScheduler {
   SchedulerTimer? _retryTimer;
   Duration? _retryAt;
   final List<_GateWaiter> _gateWaiters = <_GateWaiter>[];
+
+  /// The transcript in use.
+  SubtitleTimeline get timeline => _timeline;
+
+  TimingTrust get timingTrust => _timingTrust;
+
+  /// How long the title has been playing.
+  Duration get watched => _watched;
 
   int get timelineGen => _timelineGen;
 
@@ -370,20 +459,36 @@ class TranslationScheduler {
   /// Batches currently running.
   int get inFlightBatches => _batches.length;
 
+  ClassifiedError? _lastError;
+
+  /// The newest failure since the last translated line, for diagnostics.
+  ClassifiedError? get lastError => _lastError;
+
   /// Cues of every running batch, in dispatch order (for diagnostics and
   /// tests).
   List<List<int>> get inFlightCueIndexes => <List<int>>[
-        for (final batch in _batches) List<int>.unmodifiable(batch.cueIndexes),
+        for (final batch in _batches)
+          <int>[
+            for (final line in batch.lines)
+              if (line.index >= 0) line.index,
+          ],
       ];
 
   /// Cues that failed for good and are shown in English.
-  Set<int> get fallbackCueIndexes => Set<int>.unmodifiable(_fallback);
+  Set<int> get fallbackCueIndexes => <int>{
+        for (final line in _lines)
+          if (line.gaveUp) line.index,
+      };
 
-  int get translatedCueCount => _translated.length;
+  int get translatedCueCount =>
+      _lines.where((line) => line.sinhala != null).length;
 
-  bool isTranslated(int cueIndex) => _translated.containsKey(cueIndex);
+  bool isTranslated(int cueIndex) => translatedCue(cueIndex) != null;
 
-  NormalizedCue? translatedCue(int cueIndex) => _translated[cueIndex];
+  NormalizedCue? translatedCue(int cueIndex) =>
+      cueIndex < 0 || cueIndex >= _lines.length
+          ? null
+          : _lines[cueIndex].sinhala;
 
   void addListener(void Function() listener) => _listeners.add(listener);
 
@@ -394,11 +499,75 @@ class TranslationScheduler {
   void start() {
     if (_started || _disposed) return;
     _started = true;
-    _loadFromJournal();
+    _recall(_lines);
     _clockSub = clock.events.listen(_onClockEvent);
     _scheduleTick();
     _pump();
     _changed();
+  }
+
+  /// Goes on with a better or longer transcript.
+  ///
+  /// Nothing is lost: every line that is still there keeps its translation,
+  /// its attempts and the request running for it, whatever its new number
+  /// and timing are. Lines are recognised by their words, in order. The
+  /// glossary, the rate limits and the watched time carry on as well.
+  void updateTimeline(SubtitleTimeline next, {TimingTrust? timingTrust}) {
+    if (_disposed) return;
+    if (timingTrust != null) _timingTrust = timingTrust;
+    final fresh = _setLines(next);
+    if (!_started) return;
+    _recall(fresh);
+    for (final batch in List<_Batch>.of(_batches)) {
+      // Nothing of it is in the film any more.
+      if (batch.lines.every((line) => line.index < 0)) {
+        _cancelBatch(batch, 'transcript changed');
+      }
+    }
+    _checkSeekRecovered();
+    _pump();
+    _changed();
+  }
+
+  /// Makes [next] the transcript and returns the lines it had not before.
+  List<_Line> _setLines(SubtitleTimeline next) {
+    final cues = next.cues;
+    final lines = List<_Line?>.filled(cues.length, null);
+    // The very same cue: a transcript that grew.
+    final kept = Set<_Line>.identity();
+    for (var i = 0; i < cues.length; i++) {
+      final at = _indexOf[cues[i]];
+      if (at != null && kept.add(_lines[at])) lines[i] = _lines[at];
+    }
+    // The same words elsewhere: better timing, or another transcript.
+    final byText = <String, Queue<_Line>>{};
+    for (final line in _lines) {
+      if (kept.contains(line)) continue;
+      line.index = -1;
+      (byText[line.cue.textKey] ??= Queue<_Line>()).add(line);
+    }
+    final fresh = <_Line>[];
+    final indexOf = Map<NormalizedCue, int>.identity();
+    for (var i = 0; i < cues.length; i++) {
+      final cue = cues[i];
+      indexOf[cue] = i;
+      var line = lines[i];
+      if (line == null && byText.isNotEmpty) {
+        final same = byText[cue.textKey];
+        if (same != null && same.isNotEmpty) line = same.removeFirst();
+      }
+      if (line == null) {
+        line = _Line(cue, i);
+        fresh.add(line);
+      } else {
+        line.moveTo(cue, i);
+      }
+      lines[i] = line;
+    }
+    _timeline = next;
+    _indexOf = indexOf;
+    _lines = lines.cast<_Line>().toList(growable: false);
+    return fresh;
   }
 
   /// Stops everything: cancels in-flight requests and timers. Cached and
@@ -413,7 +582,6 @@ class TranslationScheduler {
       _cancelBatch(batch, 'disposed');
     }
     _batches.clear();
-    _inFlightByCue.clear();
     for (final waiter in List<_GateWaiter>.of(_gateWaiters)) {
       waiter.complete(StartGateOutcome.stopped);
     }
@@ -436,8 +604,13 @@ class TranslationScheduler {
     if (showing.isEmpty) return const <AiDisplayCue>[];
     return <AiDisplayCue>[
       for (final cue in showing)
-        AiDisplayCue(source: cue, sinhala: _translated[_indexOf[cue]]),
+        AiDisplayCue(source: cue, sinhala: _lineOf(cue)?.sinhala),
     ];
+  }
+
+  _Line? _lineOf(NormalizedCue cue) {
+    final index = _indexOf[cue];
+    return index == null ? null : _lines[index];
   }
 
   /// The current state.
@@ -445,15 +618,14 @@ class TranslationScheduler {
     final playhead = clock.position;
     final ahead = readyAheadAt(playhead);
     final showing = timeline.cuesAt(playhead);
-    final fallbackShowing =
-        showing.any((cue) => !_translated.containsKey(_indexOf[cue]));
+    final fallbackShowing = showing.any((cue) => _lineOf(cue)?.sinhala == null);
     final AiSubtitleSessionPhase phase;
     if (_disposed) {
       phase = AiSubtitleSessionPhase.stopped;
     } else if (_degradedReason != null) {
       phase = AiSubtitleSessionPhase.degraded;
     } else if (ahead >= config.readyThreshold ||
-        _remainingAhead(playhead) == 0) {
+        timeline.isComplete && _remainingAhead(playhead) == 0) {
       phase = AiSubtitleSessionPhase.ready;
     } else {
       phase = AiSubtitleSessionPhase.catchingUp;
@@ -462,50 +634,52 @@ class TranslationScheduler {
       phase: phase,
       degradedReason: _degradedReason,
       readyAhead: ahead,
-      translatedCueCount: _translated.length,
+      translatedCueCount: translatedCueCount,
       totalCueCount: timeline.length,
       sessionGen: sessionGen,
       timelineGen: _timelineGen,
       timingTrust: timingTrust,
       isUsingFallbackEnglish: fallbackShowing,
+      lacksSinhala: _lacksSinhalaAt(playhead),
       activeProviderKind: provider.descriptor.kind,
       activeStorageBackend: storageBackend,
     );
   }
 
-  /// Media time from [playhead] covered by Sinhala without a gap. Cues that
-  /// failed for good do not break the run; the end of the transcript
-  /// counts as covered.
-  Duration readyAheadAt(Duration playhead) {
-    final cues = timeline.cues;
-    if (cues.isEmpty) return Duration.zero;
-    for (final cue in timeline.cuesAt(playhead)) {
-      final index = _indexOf[cue]!;
-      if (!_translated.containsKey(index) && !_fallback.contains(index)) {
-        return Duration.zero;
-      }
-    }
-    for (var i = timeline.lastStartingAtOrBefore(playhead) + 1;
-        i < cues.length;
+  bool _lacksSinhalaAt(Duration playhead) {
+    if (timeline.knownUntil(playhead) == playhead) return true;
+    for (var i = math.max(0, timeline.lastStartingAtOrBefore(playhead));
+        i < _lines.length;
         i++) {
-      if (_translated.containsKey(i) || _fallback.contains(i)) continue;
-      if (cues[i].isEmpty) continue;
-      final gap = cues[i].start - playhead;
-      return gap.isNegative ? Duration.zero : gap;
+      final line = _lines[i];
+      if (line.cue.end <= playhead || line.cue.isEmpty) continue;
+      return line.sinhala == null;
     }
-    final end = timeline.endTime - playhead;
-    return end.isNegative ? Duration.zero : end;
+    return false;
   }
 
-  int _remainingAhead(Duration playhead) {
-    var count = 0;
-    final cues = timeline.cues;
-    for (var i = 0; i < cues.length; i++) {
-      if (cues[i].end <= playhead) continue;
-      if (!_translated.containsKey(i) && !_fallback.contains(i)) count++;
+  /// Media time from [playhead] covered by Sinhala without a gap. Cues that
+  /// failed for good do not break the run; the end of the transcript
+  /// counts as covered, the end of what has been read of it does not.
+  Duration readyAheadAt(Duration playhead) {
+    if (_lines.isEmpty) return Duration.zero;
+    for (final cue in timeline.cuesAt(playhead)) {
+      if (!_lineOf(cue)!.isDone) return Duration.zero;
     }
-    return count;
+    var until = timeline.knownUntil(playhead) ?? timeline.endTime;
+    for (var i = timeline.lastStartingAtOrBefore(playhead) + 1;
+        i < _lines.length;
+        i++) {
+      final line = _lines[i];
+      if (line.isDone || line.cue.isEmpty) continue;
+      if (line.cue.start < until) until = line.cue.start;
+      break;
+    }
+    return until > playhead ? until - playhead : Duration.zero;
   }
+
+  int _remainingAhead(Duration playhead) =>
+      _lines.where((line) => line.cue.end > playhead && !line.isDone).length;
 
   /// Media-time rate of cues, per second of wall time at the current speed.
   double get _cueRate {
@@ -566,11 +740,7 @@ class TranslationScheduler {
         final showing = timeline.cuesAt(playhead);
         final first = showing.isNotEmpty ? showing.first : next;
         if (first == null) return StartGateOutcome.ready;
-        final index = _indexOf[first]!;
-        if (_translated.containsKey(index) || _fallback.contains(index)) {
-          return StartGateOutcome.ready;
-        }
-        return null;
+        return _lineOf(first)!.isDone ? StartGateOutcome.ready : null;
       case StartGatePolicy.hard:
         final remainingTime = timeline.endTime - playhead;
         final enoughAhead =
@@ -627,24 +797,38 @@ class TranslationScheduler {
     _seekTimer = null;
     if (_disposed) return;
     _timelineGen++;
-    final playhead = clock.position;
-    for (final batch in List<_Batch>.of(_batches)) {
-      final near = batch.cueIndexes.any((index) {
-        final cue = timeline.cues[index];
-        final distance = (cue.start - playhead).abs();
-        return distance <= config.seekKeepRadius || cue.contains(playhead);
-      });
-      if (near) {
-        // Still useful: adopt it into the new timeline generation.
-        batch.timelineGen = _timelineGen;
-      } else {
-        _cancelBatch(batch, 'seek');
-      }
-    }
     _awaitingSeekRecovery = true;
     _checkSeekRecovered();
+    _makeRoom();
     _pump();
     _changed();
+  }
+
+  /// Lets the lines needed now start at once.
+  ///
+  /// A seek cancels nothing by itself: the running requests are paid for,
+  /// and a viewer who skips around often comes back to those lines. Only
+  /// when every slot is taken does the request farthest from the playhead
+  /// give way, unless it is close enough to be needed too.
+  void _makeRoom() {
+    if (governor.inFlight < governor.concurrency) return;
+    final pending = _pendingLines();
+    if (pending.isEmpty || !_isDueSoon(pending.first)) return;
+    final playhead = clock.position;
+    _Batch? farthest;
+    var distance = config.seekKeepRadius;
+    for (final batch in _batches) {
+      final away = batch.lines
+          .map((line) => line.cue.contains(playhead)
+              ? Duration.zero
+              : (line.cue.start - playhead).abs())
+          .reduce((a, b) => a < b ? a : b);
+      if (away > distance) {
+        farthest = batch;
+        distance = away;
+      }
+    }
+    if (farthest != null) _cancelBatch(farthest, 'seek');
   }
 
   void _checkSeekRecovered() {
@@ -657,8 +841,7 @@ class TranslationScheduler {
       _awaitingSeekRecovery = false;
       return;
     }
-    final index = _indexOf[next]!;
-    if (_translated.containsKey(index)) {
+    if (_lineOf(next)?.sinhala != null) {
       _awaitingSeekRecovery = false;
       metrics.mark(
         AiSubtitleMetricEvent.seekRecovered,
@@ -673,10 +856,24 @@ class TranslationScheduler {
     _tickTimer = _timer(config.tick, () {
       _tickTimer = null;
       if (_disposed) return;
-      if (clock.playing) _pump();
+      if (clock.playing) {
+        _watched += config.tick;
+        _askAgainAfterHalt();
+        _pump();
+      }
       _checkGates();
       _scheduleTick();
     });
+  }
+
+  /// A daily quota starts over and a sign-in comes back while a film plays.
+  /// One more try now and then finds out; if the reason is still there,
+  /// nothing changes on screen.
+  void _askAgainAfterHalt() {
+    final since = _haltedAt;
+    if (since == null || _now() - since < config.haltRetry) return;
+    _haltedAt = null;
+    governor.resume();
   }
 
   void _scheduleRetry(Duration wait) {
@@ -696,26 +893,36 @@ class TranslationScheduler {
   // ---------------------------------------------------------------------
   // Journal.
 
-  void _loadFromJournal() {
+  /// Fills in [lines] whose Sinhala is known already, from an earlier
+  /// session or from the same words elsewhere in this one.
+  void _recall(List<_Line> lines) {
     final memory = journal;
-    if (memory == null && carriedTranslations.isEmpty) return;
-    final cues = timeline.cues;
-    for (var i = 0; i < cues.length; i++) {
-      final hit = memory?.lookup(cues[i].textKey, _contextHashes[i]);
-      final text = hit?.sinhala ?? carriedTranslations[cues[i].textKey];
-      if (text == null) continue;
-      final cue = _cueFromStoredText(cues[i], text);
-      if (cue != null) _translated[i] = cue;
+    if (memory == null && _known.isEmpty) return;
+    var found = false;
+    for (final line in lines) {
+      if (line.isDone) continue;
+      final key = line.cue.textKey;
+      final text =
+          memory?.lookup(key, _contextHashOf(line))?.sinhala ?? _known[key];
+      final cue = text == null ? null : _cueFromStoredText(line.cue, text);
+      if (cue == null) continue;
+      line.sinhala = cue;
+      _known[key] = cue.text;
+      found = true;
     }
-    if (_translated.isNotEmpty) _markFirstCue();
+    if (found) _markFirstCue();
   }
 
-  /// Every translated cue as English text key to stored Sinhala text, for
-  /// [carriedTranslations] of the next timeline.
-  Map<String, String> exportTranslations() => <String, String>{
-        for (final entry in _translated.entries)
-          timeline.cues[entry.key].textKey: entry.value.text,
-      };
+  String _contextHashOf(_Line line) => contextHash(<String>[
+        for (var i = math.max(0, line.index - kJournalContextCues);
+            i < line.index;
+            i++)
+          _lines[i].cue.text,
+      ]);
+
+  /// Every line of this session, English text key to Sinhala text, for a
+  /// scheduler that has to take over from this one.
+  Map<String, String> exportTranslations() => Map<String, String>.of(_known);
 
   static NormalizedCue? _cueFromStoredText(NormalizedCue source, String text) {
     final lines = <CueLine>[];
@@ -740,50 +947,44 @@ class TranslationScheduler {
   // ---------------------------------------------------------------------
   // Dispatch.
 
-  bool _isPending(int index) =>
-      !_translated.containsKey(index) &&
-      !_fallback.contains(index) &&
-      !_inFlightByCue.containsKey(index) &&
-      !timeline.cues[index].isEmpty;
-
-  Duration get _horizon {
-    final ratio = capacityRatio;
-    if (ratio != null && ratio > config.fullTitleCapacityRatio) {
-      return timeline.endTime;
-    }
-    return config.lookahead;
-  }
+  /// See [SchedulerConfig.lookahead].
+  Duration get _horizon =>
+      _watched >= config.wholeTitleAfter ? timeline.endTime : config.lookahead;
 
   /// Pending cue indexes in EDF order: cues still to show (by deadline),
   /// then recently passed cues within the look-behind (nearest first).
-  List<int> pendingInDeadlineOrder() {
+  List<int> pendingInDeadlineOrder() =>
+      <int>[for (final line in _pendingLines()) line.index];
+
+  List<_Line> _pendingLines() {
     final playhead = clock.position;
-    final cues = timeline.cues;
     final horizonEnd = playhead + _horizon;
     final behindStart = playhead - config.lookBehind;
-    final ahead = <int>[];
-    final behind = <int>[];
-    for (var i = 0; i < cues.length; i++) {
-      if (!_isPending(i)) continue;
-      final cue = cues[i];
+    final ahead = <_Line>[];
+    final behind = <_Line>[];
+    for (final line in _lines) {
+      if (!line.isPending) continue;
+      final cue = line.cue;
       if (cue.end > playhead) {
-        if (cue.start <= horizonEnd) ahead.add(i);
+        if (cue.start <= horizonEnd) ahead.add(line);
       } else if (cue.end > behindStart) {
-        behind.add(i);
+        behind.add(line);
       }
     }
     // Timeline order is start order, which is deadline order for cues still
     // to show. Look-behind cues go nearest-first after them.
-    return <int>[...ahead, ...behind.reversed];
+    return <_Line>[...ahead, ...behind.reversed];
   }
 
   /// Seconds until cue [index] is due at the current speed (zero or less
   /// when it is already showing).
   double deadlineSeconds(int index) {
-    final cue = timeline.cues[index];
-    final delta = cue.start - clock.position;
+    final delta = _lines[index].cue.start - clock.position;
     return delta.inMicroseconds / 1e6 / _speed;
   }
+
+  bool _isDueSoon(_Line line) =>
+      deadlineSeconds(line.index) <= config.patience.inMicroseconds / 1e6;
 
   /// The batch size for a batch whose first cue is due in
   /// [firstDeadlineSeconds].
@@ -824,21 +1025,20 @@ class TranslationScheduler {
     if (_disposed || !_started) return;
     if (_degradedReason != null && governor.haltedBy != null) return;
     while (true) {
-      final order = pendingInDeadlineOrder();
+      final order = _pendingLines();
       if (order.isEmpty) return;
       final first = order.first;
-      final work = _workFor(first);
-      var size = batchSizeFor(deadlineSeconds(first));
-      if (work.attempts >= config.maxAttempts - 1) {
+      var size = batchSizeFor(deadlineSeconds(first.index));
+      if (first.attempts >= config.maxAttempts - 1) {
         size = math.min(size, config.finalAttemptBatch);
       }
-      size = math.min(size, work.cap);
+      size = math.min(size, first.cap);
       final picked = _pickBatch(order, first, size);
-      final prompt = _buildPrompt(picked);
+      if (_canWait(picked, size)) return;
+      final request = _buildRequest(picked);
+      final prompt = request.prompt;
       if (prompt.items.isEmpty) {
-        for (final index in picked) {
-          _giveUp(index);
-        }
+        picked.forEach(_giveUp);
         continue;
       }
       final result = governor.tryAcquire(
@@ -860,71 +1060,78 @@ class TranslationScheduler {
           if (wait > Duration.zero) _scheduleRetry(wait);
           return;
         case GovernorPermit():
-          var batchCues = picked;
-          var bundle = prompt;
           final maxCues = result.maxCues;
-          if (maxCues != null && batchCues.length > maxCues) {
-            batchCues = batchCues.sublist(0, math.max(1, maxCues));
-            bundle = _buildPrompt(batchCues);
+          if (maxCues != null && picked.length > maxCues) {
+            final fewer = picked.sublist(0, math.max(1, maxCues));
+            _launch(fewer, _buildRequest(fewer), result);
+          } else {
+            _launch(picked, request, result);
           }
-          _launch(batchCues, bundle, result);
       }
     }
   }
 
-  _CueWork _workFor(int index) => _work.putIfAbsent(index, _CueWork.new);
+  /// Whether [picked] is better sent later: more lines are on their way, it
+  /// already takes the last ones known, and none of it is needed soon. A
+  /// handful of lines costs as much of a rate limit as a full batch, and
+  /// gives the model less to go by.
+  bool _canWait(List<_Line> picked, int size) =>
+      !timeline.isComplete &&
+      picked.length < math.min(size, config.initialSteadyBatch) &&
+      !_isDueSoon(picked.first) &&
+      _lines
+          .skip(picked.last.index + 1)
+          .every((line) => line.isDone || line.cue.isEmpty);
 
-  List<int> _pickBatch(List<int> order, int first, int size) {
-    final picked = <int>[first];
-    final eligible = order.toSet();
-    final reinforce = _workFor(first).reinforce;
+  List<_Line> _pickBatch(List<_Line> order, _Line first, int size) {
+    final picked = <_Line>[first];
+    final eligible = Set<_Line>.identity()..addAll(order);
     var limit = size;
-    final cues = timeline.cues;
-    for (var i = first + 1; i < cues.length && picked.length < limit; i++) {
-      if (_inFlightByCue.containsKey(i)) break;
-      if (!_isPending(i)) continue;
-      if (!eligible.contains(i)) break;
-      final work = _workFor(i);
-      if (work.reinforce != reinforce) break;
-      var cueLimit = work.cap;
-      if (work.attempts >= config.maxAttempts - 1) {
-        cueLimit = math.min(cueLimit, config.finalAttemptBatch);
+    for (var i = first.index + 1;
+        i < _lines.length && picked.length < limit;
+        i++) {
+      final line = _lines[i];
+      if (line.batch != null) break;
+      if (!line.isPending) continue;
+      if (!eligible.contains(line)) break;
+      if (line.reinforce != first.reinforce) break;
+      var lineLimit = line.cap;
+      if (line.attempts >= config.maxAttempts - 1) {
+        lineLimit = math.min(lineLimit, config.finalAttemptBatch);
       }
-      if (picked.length + 1 > cueLimit) break;
-      limit = math.min(limit, cueLimit);
-      picked.add(i);
+      if (picked.length + 1 > lineLimit) break;
+      limit = math.min(limit, lineLimit);
+      picked.add(line);
     }
     return picked;
   }
 
-  List<PromptItem> _itemsFor(int index) {
-    final cue = timeline.cues[index];
-    return <PromptItem>[
-      for (final item in SpeakerDashDecomposer.decompose(index + 1, cue))
-        if (!_itemTexts.containsKey(item.id)) item,
+  /// What is still missing of [line], as items for a request.
+  static List<_Item> _itemsOf(_Line line) {
+    final all = SpeakerDashDecomposer.decompose(line.index + 1, line.cue);
+    return <_Item>[
+      for (var part = 0; part < all.length; part++)
+        if (!line.parts.containsKey(part)) _Item(line, part, all[part]),
     ];
   }
 
-  PromptBundle _buildPrompt(List<int> cueIndexes) {
-    final items = <PromptItem>[
-      for (final index in cueIndexes) ..._itemsFor(index),
-    ];
-    final cues = timeline.cues;
-    final first = cueIndexes.first;
-    final last = cueIndexes.last;
+  _Request _buildRequest(List<_Line> lines) {
+    final wanted = <_Item>[for (final line in lines) ..._itemsOf(line)];
+    final items = <PromptItem>[for (final item in wanted) item.prompt];
     final before = <ContextPair>[];
-    for (var i = first - 1;
+    for (var i = lines.first.index - 1;
         i >= 0 && before.length < PromptBuilder.maxBefore;
         i--) {
-      final si = _translated[i];
+      final si = _lines[i].sinhala;
       if (si == null) continue;
-      before.insert(0, ContextPair(cues[i].text, si.text));
+      before.insert(0, ContextPair(_lines[i].cue.text, si.text));
     }
+    final last = lines.last.index;
     final after = <String>[
       for (var i = last + 1;
-          i < cues.length && i <= last + PromptBuilder.maxAfter;
+          i < _lines.length && i <= last + PromptBuilder.maxAfter;
           i++)
-        cues[i].text,
+        _lines[i].cue.text,
     ];
     final english = items.map((item) => item.english);
     final context = PromptContext(
@@ -933,57 +1140,48 @@ class TranslationScheduler {
       before: before,
       after: after,
     );
-    final forceJson = cueIndexes.any((index) => _workFor(index).forceJson);
+    final forceJson = lines.any((line) => line.forceJson);
     final protocol = forceJson ? ResponseProtocol.json : _protocol.current;
     final bundle =
         promptBuilder.build(items: items, context: context, protocol: protocol);
-    final reinforce = cueIndexes.any((index) => _workFor(index).reinforce);
-    if (!reinforce) return bundle;
-    return PromptBundle(
-      system: '${bundle.system}\n\n${config.faithfulFictionReinforcement}',
-      user: bundle.user,
-      items: bundle.items,
-      context: bundle.context,
-      protocol: bundle.protocol,
-      tone: bundle.tone,
-      sourceLanguage: bundle.sourceLanguage,
+    if (!lines.any((line) => line.reinforce)) return _Request(bundle, wanted);
+    return _Request(
+      PromptBundle(
+        system: '${bundle.system}\n\n${config.faithfulFictionReinforcement}',
+        user: bundle.user,
+        items: bundle.items,
+        context: bundle.context,
+        protocol: bundle.protocol,
+        tone: bundle.tone,
+        sourceLanguage: bundle.sourceLanguage,
+      ),
+      wanted,
     );
   }
 
-  void _launch(
-      List<int> cueIndexes, PromptBundle prompt, GovernorPermit permit) {
-    final batch = _Batch(
-      cueIndexes: cueIndexes,
-      sessionGen: sessionGen,
-      timelineGen: _timelineGen,
-      cancel: CancelTokenSource(),
-    );
+  void _launch(List<_Line> lines, _Request request, GovernorPermit permit) {
+    final batch = _Batch(lines: lines, cancel: CancelTokenSource());
     _batches.add(batch);
-    for (final index in cueIndexes) {
-      _inFlightByCue[index] = batch;
-      _workFor(index).attempts++;
+    for (final line in lines) {
+      line.batch = batch;
+      line.attempts++;
     }
-    unawaited(_run(batch, prompt, permit));
+    unawaited(_run(batch, request, permit));
   }
-
-  bool _isCurrent(_Batch batch) =>
-      !_disposed &&
-      !batch.cancelled &&
-      batch.sessionGen == sessionGen &&
-      batch.timelineGen == _timelineGen;
 
   void _cancelBatch(_Batch batch, String reason) {
     if (batch.cancelled) return;
     batch.cancelled = true;
     _batches.remove(batch);
-    for (final index in batch.cueIndexes) {
-      if (identical(_inFlightByCue[index], batch)) {
-        _inFlightByCue.remove(index);
-        // A cancelled attempt is not the cue's fault.
-        final work = _work[index];
-        if (work != null && work.attempts > 0) work.attempts--;
-      }
+    for (final line in batch.lines) {
+      if (!identical(line.batch, batch)) continue;
+      line.batch = null;
+      line.forgiveAttempt();
     }
+    _stopRequest(batch, reason);
+  }
+
+  static void _stopRequest(_Batch batch, String reason) {
     try {
       batch.cancel.cancel(reason);
     } catch (_) {}
@@ -994,30 +1192,18 @@ class TranslationScheduler {
 
   Future<void> _run(
     _Batch batch,
-    PromptBundle prompt,
+    _Request request,
     GovernorPermit permit,
   ) async {
     final started = _now();
-    final cues = timeline.cues;
-    final sources = <String, SourceItem>{};
-    final cueOfItem = <String, int>{};
-    for (final index in batch.cueIndexes) {
-      for (final item
-          in SpeakerDashDecomposer.decompose(index + 1, cues[index])) {
-        final id = item.id.toLowerCase();
-        sources[id] = SourceItem(
-          id: id,
-          english: item.english,
-          duration: cues[index].duration,
-          flags: cues[index].flags,
-        );
-        cueOfItem[id] = index;
-      }
-    }
-    final requested = <String>{
-      for (final item in prompt.items) item.id.toLowerCase(),
+    final prompt = request.prompt;
+    final items = <String, _Item>{
+      for (final item in request.items) item.id: item,
     };
-    final acceptedInBatch = <String, String>{};
+    final sources = <String, SourceItem>{
+      for (final item in request.items) item.id: item.source,
+    };
+    final accepted = <String, String>{};
     ClassifiedError? failure;
     var received = 0;
     final done = Completer<void>();
@@ -1026,20 +1212,18 @@ class TranslationScheduler {
     }
 
     void onEvent(TranslatedItem event) {
-      // Every emission is checked: results for an earlier session or a
-      // cancelled seek window are dropped.
-      if (!_isCurrent(batch)) return;
+      // Results of a cancelled request or an earlier session are dropped.
+      if (_disposed || batch.cancelled || done.isCompleted) return;
       switch (event) {
         case ItemOk():
           received++;
           final id = event.id.toLowerCase();
-          final source = sources[id];
-          if (source == null || !requested.contains(id)) return;
-          if (acceptedInBatch.containsKey(id)) return;
-          final si = _validateOne(source, event, sources, acceptedInBatch);
+          final item = items[id];
+          if (item == null || accepted.containsKey(id)) return;
+          final si = _validateOne(sources[id]!, event, sources, accepted);
           if (si == null) return;
-          acceptedInBatch[id] = si;
-          _commitItem(cueOfItem[id]!, id, si, source.english);
+          accepted[id] = si;
+          _commit(item, si);
         case ItemRejected():
           received++;
         case BatchFailed():
@@ -1073,7 +1257,7 @@ class TranslationScheduler {
     await done.future;
     batch.stopListening = null;
 
-    if (_disposed || batch.cancelled || batch.sessionGen != sessionGen) {
+    if (_disposed || batch.cancelled) {
       permit.release();
       // The freed slot can take the work that replaced this batch.
       _pump();
@@ -1081,35 +1265,38 @@ class TranslationScheduler {
     }
 
     _batches.remove(batch);
-    for (final index in batch.cueIndexes) {
-      if (identical(_inFlightByCue[index], batch)) _inFlightByCue.remove(index);
+    for (final line in batch.lines) {
+      if (identical(line.batch, batch)) line.batch = null;
     }
 
     final latency = _now() - started;
-    final missing = <String>[
-      for (final id in requested)
-        if (!acceptedInBatch.containsKey(id)) id,
+    final missing = <_Item>[
+      for (final item in request.items)
+        if (!accepted.containsKey(item.id)) item,
     ];
-    final cueFailed = <int>{for (final id in missing) cueOfItem[id]!};
+    final failed = Set<_Line>.identity()
+      ..addAll(missing.map((item) => item.line));
     final error = failure ??
         (received == 0 && missing.isNotEmpty
             ? const ClassifiedError(ErrorClass.malformed,
                 message: 'empty reply')
             : null);
+    if (error != null && error.errorClass != ErrorClass.cancelled) {
+      _lastError = error;
+    }
 
     if (error == null) {
       permit.succeeded(
-        cues: batch.cueIndexes.length - cueFailed.length,
+        cues: batch.lines.length - failed.length,
         latency: latency,
       );
       _completedBatches++;
-      if (_degradedReason == ErrorClass.offline ||
-          _degradedReason == ErrorClass.transient) {
-        _degradedReason = null;
-      }
     } else {
       switch (error.errorClass) {
         case ErrorClass.cancelled:
+          permit.release();
+        case ErrorClass.transient when accepted.isNotEmpty:
+          // Cut off half-way: the service works, so it is not held back.
           permit.release();
         case ErrorClass.malformed:
           permit.failed(error);
@@ -1127,8 +1314,8 @@ class TranslationScheduler {
       sessionGen: sessionGen,
       timelineGen: _timelineGen,
       fields: <String, Object?>{
-        'cues': batch.cueIndexes.length,
-        'accepted': acceptedInBatch.length,
+        'cues': batch.lines.length,
+        'accepted': accepted.length,
         'missing': missing.length,
         'latencyMs': latency.inMilliseconds,
         'protocol': prompt.protocol.name,
@@ -1136,7 +1323,8 @@ class TranslationScheduler {
       },
     );
 
-    _handleFailedCues(batch, cueFailed, error);
+    _handleFailedLines(failed, error);
+    if (accepted.isEmpty) _reportTrouble(error);
     _changed();
     _pump();
   }
@@ -1175,25 +1363,27 @@ class TranslationScheduler {
     return si;
   }
 
-  void _commitItem(int cueIndex, String itemId, String si, String english) {
-    _itemTexts[itemId] = si;
-    glossary.observe(english, si);
-    final source = timeline.cues[cueIndex];
-    final byId = <String, String>{};
-    for (final id in SpeakerDashDecomposer.idsFor(cueIndex + 1, source)) {
-      final text = _itemTexts[id];
-      if (text != null) byId[id] = text;
-    }
-    final cue = SpeakerDashDecomposer.reassemble(cueIndex + 1, source, byId);
+  void _commit(_Item item, String si) {
+    final line = item.line;
+    final source = line.cue;
+    line.parts[item.part] = si;
+    glossary.observe(item.prompt.english, si);
+    final ids = SpeakerDashDecomposer.idsFor(1, source);
+    final cue = SpeakerDashDecomposer.reassemble(1, source, <String, String>{
+      for (final entry in line.parts.entries)
+        if (entry.key < ids.length) ids[entry.key]: entry.value,
+    });
     if (cue == null) return;
-    _translated[cueIndex] = cue;
-    _work.remove(cueIndex);
+    _lastError = null;
+    line.sinhala = cue;
+    _known[source.textKey] = cue.text;
+    _endTrouble();
     final memory = journal;
     if (memory != null) {
       unawaited(memory.commitBatch(<JournalEntry>[
         JournalEntry(
           textKey: source.textKey,
-          contextHash: _contextHashes[cueIndex],
+          contextHash: _contextHashOf(line),
           sinhala: cue.text,
         ),
       ]).catchError((Object _) {}));
@@ -1213,22 +1403,22 @@ class TranslationScheduler {
     );
   }
 
-  void _handleFailedCues(
-      _Batch batch, Set<int> failed, ClassifiedError? error) {
+  void _handleFailedLines(Set<_Line> failed, ClassifiedError? error) {
     if (failed.isEmpty) return;
     final errorClass = error?.errorClass;
     switch (errorClass) {
       case ErrorClass.auth:
       case ErrorClass.dailyQuota:
       case ErrorClass.config:
-        for (final index in failed) {
-          _work[index]?.attempts--;
+        for (final line in failed) {
+          line.forgiveAttempt();
         }
+        _haltedAt = _now();
         _degrade(errorClass!);
         return;
       case ErrorClass.offline:
-        for (final index in failed) {
-          _work[index]?.attempts--;
+        for (final line in failed) {
+          line.forgiveAttempt();
         }
         _degrade(ErrorClass.offline);
         _scheduleRetry(governor.pauseRemaining > Duration.zero
@@ -1239,8 +1429,8 @@ class TranslationScheduler {
       case ErrorClass.rateLimited:
       case ErrorClass.cancelled:
         // Capacity problems: try again without counting it against the cue.
-        for (final index in failed) {
-          _work[index]?.attempts--;
+        for (final line in failed) {
+          line.forgiveAttempt();
         }
         final pause = governor.pauseRemaining;
         _scheduleRetry(pause > Duration.zero ? pause : config.tick);
@@ -1250,49 +1440,62 @@ class TranslationScheduler {
         return;
       case ErrorClass.malformed:
       case null:
-        for (final index in failed) {
-          final work = _workFor(index);
-          if (work.attempts >= config.maxAttempts) {
-            _giveUp(index);
-          } else if (work.attempts >= config.maxAttempts - 1) {
+        for (final line in failed) {
+          if (line.attempts >= config.maxAttempts) {
+            _giveUp(line);
+          } else if (line.attempts >= config.maxAttempts - 1) {
             // The final attempt: a small batch in strict JSON.
-            work.forceJson = true;
+            line.forceJson = true;
           }
         }
         return;
     }
   }
 
-  /// Refusal: halve the batch until single cues are refused, retry a single
-  /// cue once with the faithful-fiction reinforcement, then show it in
-  /// English so the queue never stalls on it.
-  void _bisect(Set<int> failed) {
-    final count = failed.length;
-    for (final index in failed) {
-      final work = _workFor(index);
-      // A refusal is not the cue's fault until it is down to one cue.
-      if (count > 1) {
-        work.attempts = math.max(0, work.attempts - 1);
-        work.cap = math.max(1, (count + 1) ~/ 2);
-        continue;
-      }
-      if (work.cap > 1) {
-        work.attempts = math.max(0, work.attempts - 1);
-        work.cap = 1;
-        continue;
-      }
-      if (!work.reinforce) {
-        work.reinforce = true;
-        continue;
-      }
-      _giveUp(index);
+  /// Called for a batch that brought no usable line. Without this, a
+  /// provider that never delivers looks like one that is about to: the
+  /// batches go on being retried and nothing says why there is no Sinhala.
+  void _reportTrouble(ClassifiedError? error) {
+    if (error?.errorClass == ErrorClass.cancelled) return;
+    // The error that stopped the provider for good stays the reason.
+    if (governor.haltedBy != null) return;
+    _uselessBatches++;
+    if (error != null && KeyFallbackProvider.isUnavailable(error)) {
+      // Orvix Managed is not set up on the server, and there is no key of
+      // the user's own to go on with. Only that key helps for now.
+      _degrade(ErrorClass.config);
+    } else if (_uselessBatches >= config.uselessBatchLimit) {
+      _degrade(error?.errorClass ?? ErrorClass.malformed);
     }
   }
 
-  void _giveUp(int index) {
-    _fallback.add(index);
-    _work.remove(index);
+  void _endTrouble() {
+    _uselessBatches = 0;
+    if (governor.haltedBy == null) _degradedReason = null;
   }
+
+  /// Refusal: halve the batch until single cues are refused, retry a single
+  /// cue once with the faithful-fiction reinforcement, then show it in
+  /// English so the queue never stalls on it.
+  void _bisect(Set<_Line> failed) {
+    final count = failed.length;
+    for (final line in failed) {
+      // A refusal is not the cue's fault until it is down to one cue.
+      if (count > 1) {
+        line.forgiveAttempt();
+        line.cap = math.max(1, (count + 1) ~/ 2);
+      } else if (line.cap > 1) {
+        line.forgiveAttempt();
+        line.cap = 1;
+      } else if (!line.reinforce) {
+        line.reinforce = true;
+      } else {
+        _giveUp(line);
+      }
+    }
+  }
+
+  static void _giveUp(_Line line) => line.gaveUp = true;
 
   void _degrade(ErrorClass reason) {
     if (_degradedReason == reason) return;

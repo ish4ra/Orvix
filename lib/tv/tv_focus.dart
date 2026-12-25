@@ -529,15 +529,13 @@ class TvTextFieldState extends State<TvTextField> {
   @override
   Widget build(BuildContext context) {
     final active = _focused || _editing;
-    final borderColor = _editing
-        ? TvColors.lime
-        : _focused
-            ? TvColors.primary
-            : TvColors.border;
-    OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: color, width: width),
-        );
+    // No outline at rest, a sharp lime ring under focus.
+    const ring = TvFieldBorder(
+      borderSide: BorderSide(
+        color: TvColors.primary,
+        width: TvMetrics.focusBorder,
+      ),
+    );
     final field = TextField(
       controller: widget.controller,
       focusNode: _node,
@@ -575,11 +573,22 @@ class TvTextFieldState extends State<TvTextField> {
         suffixIcon: _focused && !_editing
             ? const Icon(Icons.keyboard_rounded, color: TvColors.textMuted)
             : null,
+        labelStyle: const TextStyle(color: TvColors.textMuted),
+        floatingLabelStyle: TextStyle(
+          color: active ? TvColors.primary : TvColors.textMuted,
+        ),
+        hintStyle: const TextStyle(color: TvColors.textDim),
+        // 48 high. A label sits inside the field, above the text: with less
+        // padding such a field is 54 high.
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: widget.label == null ? 12 : 7,
+        ),
         filled: true,
         fillColor: active ? TvColors.cardFocused : TvColors.card,
-        enabledBorder:
-            border(borderColor, _focused ? TvMetrics.focusBorder : 1),
-        focusedBorder: border(borderColor, TvMetrics.focusBorder),
+        border: const TvFieldBorder(),
+        enabledBorder: active ? ring : const TvFieldBorder(),
+        focusedBorder: ring,
       ),
     );
     return SizedBox(width: widget.width, child: field);

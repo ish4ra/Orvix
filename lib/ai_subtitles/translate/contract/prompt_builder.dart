@@ -133,6 +133,18 @@ class PromptBundle {
   final ResponseProtocol protocol;
   final TranslationTone tone;
   final String sourceLanguage;
+
+  /// The same prompt for only [some] of its items.
+  PromptBundle withItems(List<PromptItem> some) => PromptBundle(
+        system: system,
+        user: PromptBuilder(tone: tone, sourceLanguage: sourceLanguage)
+            .buildUser(items: some, context: context),
+        items: List<PromptItem>.unmodifiable(some),
+        context: context,
+        protocol: protocol,
+        tone: tone,
+        sourceLanguage: sourceLanguage,
+      );
 }
 
 /// Builds the V2 translation prompt.

@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../ai_subtitles/secrets/ai_credential_sync.dart';
+import '../ai_subtitles/secrets/key_vault.dart';
 import '../ai_subtitles/ui/desktop/ai_subtitle_v2_desktop_settings.dart';
 import '../ai_subtitles/ui/phone/ai_subtitle_v2_phone_settings.dart';
 import '../ai_subtitles/ui/shared/ai_subtitle_v2_surface.dart';
@@ -12,6 +14,7 @@ import '../services/ai_sinhala_preferences_service.dart';
 import '../services/ai_sinhala_subtitle_service.dart';
 import '../services/ai_translation_credentials_service.dart';
 import '../services/online_subtitle_service.dart';
+import '../services/orvix_account_service.dart';
 import '../services/player_engine_preferences_service.dart';
 import '../services/source_start_preferences_service.dart';
 import '../services/subtitle_preferences_service.dart';
@@ -69,10 +72,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool? _skipSegments;
   bool _hasGeminiKey = false;
 
+  /// A Gemini key entered for Engine V2, which only Engine V2 uses.
+  bool _hasV2GeminiKey = false;
+
+  /// This page stays alive while Account syncs, and a sync can fill in both
+  /// the preferences and the Gemini key it shows.
+  final Listenable _accountSync = Listenable.merge([
+    OrvixAccountService.syncRevision,
+    OrvixAccountService.aiSubtitleCredentialRevision,
+  ]);
+
   @override
   void initState() {
     super.initState();
+    _accountSync.addListener(_load);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _accountSync.removeListener(_load);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -83,6 +103,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await SourceStartPreferencesService.get(_sourceStartSurface);
     final skipSegments = await SkipSegmentPreferencesService.isEnabled();
     final hasGeminiKey = await AiTranslationCredentialsService.hasGeminiApiKey();
+    var hasV2GeminiKey = false;
+    if (PlatformProfile.isAndroidTv && !hasGeminiKey) {
+      try {
+        hasV2GeminiKey =
+            await KeyVault().locate(AiSubtitleKeySlots.gemini) != null;
+      } catch (_) {
+        // Shown as not set.
+      }
+    }
     if (!mounted) return;
     setState(() {
       _aiSinhala = enabled;
@@ -92,6 +121,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _sourceStart = sourceStart;
       _skipSegments = skipSegments;
       _hasGeminiKey = hasGeminiKey;
+      _hasV2GeminiKey = hasV2GeminiKey;
     });
   }
 
@@ -165,7 +195,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'The current AI Sinhala engine needs a Gemini API key on this device before it starts. The key is stored in this device’s secure storage and is sent only to the Orvix translation endpoint, with each translation request.',
+                  'The current AI Sinhala engine needs a Gemini API key on this device before it starts. The key is stored in this device’s secure storage and, while you are signed in, in your Orvix account, so your other devices get it when they sync. It is sent with each translation request: to the Orvix translation endpoint, or directly to Google when Engine V2 is on.',
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -200,20 +230,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     );
-    controller.dispose();
+    // Not disposed here: the closing dialog still draws the field. Nothing
+    // else holds the controller, so it goes away with the dialog.
     if (saved == null || saved.trim().isEmpty) return;
     await AiTranslationCredentialsService.setGeminiApiKey(saved);
-    if (!mounted) return;
-    setState(() => _hasGeminiKey = true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Gemini API key saved securely on this device.')),
-    );
+    if (mounted) setState(() => _hasGeminiKey = true);
+    final sync = await OrvixAccountService.aiTranslationKeySaved();
+    _showGeminiKeyMessage(switch (sync) {
+      ProviderCredentialSyncResult.synced =>
+        'Gemini API key saved and synced to your Orvix account.',
+      ProviderCredentialSyncResult.localOnly =>
+        'Gemini API key saved securely on this device.',
+      ProviderCredentialSyncResult.failed =>
+        'Gemini API key saved on this device. It did not reach your Orvix account yet; Sync now tries again.',
+      ProviderCredentialSyncResult.notKept =>
+        'Gemini API key saved on this device. Your Orvix account did not keep it, so other devices cannot get it from there. ${AiCredentialSummary.pairOnTv}',
+    });
   }
 
   Future<void> _removeGeminiKey() async {
     await AiTranslationCredentialsService.clearGeminiApiKey();
+    if (mounted) setState(() => _hasGeminiKey = false);
+    final sync = await OrvixAccountService.aiTranslationKeyRemoved();
+    _showGeminiKeyMessage(switch (sync) {
+      ProviderCredentialSyncResult.synced =>
+        'Gemini API key removed from this device and your Orvix account.',
+      ProviderCredentialSyncResult.localOnly =>
+        'Gemini API key removed from this device.',
+      ProviderCredentialSyncResult.failed ||
+      ProviderCredentialSyncResult.notKept =>
+        'Gemini API key removed from this device. Your Orvix account still has it; the next sync removes it.',
+    });
+  }
+
+  void _showGeminiKeyMessage(String message) {
     if (!mounted) return;
-    setState(() => _hasGeminiKey = false);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _setAiSinhala(bool enabled) async {
@@ -358,7 +411,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           key: const ValueKey('tv-settings-start-auto'),
                           label: _tvSourceStartLabels[
                               SourceStartMode.autoPlayBest]!,
-                          icon: Icons.play_circle_outline_rounded,
+                          icon: Icons.play_circle_rounded,
                           selected:
                               _sourceStart == SourceStartMode.autoPlayBest,
                           onPressed: () =>
@@ -413,15 +466,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: Icons.key_rounded,
                     title: 'Gemini translation key',
                     subtitle:
-                        'Required for AI Sinhala. Stored in this device’s secure storage.',
-                    value: _hasGeminiKey ? 'Configured' : 'Not set',
+                        'Required for AI Sinhala. A key added on your phone or computer arrives with Sync now on the Account page.',
+                    value: _hasGeminiKey
+                        ? 'Configured'
+                        : _hasV2GeminiKey
+                            ? 'Engine V2 only'
+                            : 'Not set',
                     onPressed: _manageTvGeminiKey,
                   ),
                   const AiSubtitleV2TvEntry(),
                 ]),
                 _tvSection('Built-in addon stack', const [
                   TvInfoCard(
-                    icon: Icons.local_movies_outlined,
+                    icon: Icons.local_movies_rounded,
                     title: 'AIO Metadata + Cinemeta',
                     text:
                         'Rich metadata first, with Cinemeta v3 as the built-in movie/series fallback.',
@@ -441,7 +498,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ]),
                 _tvSection('Diagnostics', const [
                   TvInfoCard(
-                    icon: Icons.shield_outlined,
+                    icon: Icons.shield_rounded,
                     title: 'Diagnostics',
                     text:
                         'Orvix uses limited technical diagnostics to improve reliability, performance, and compatibility across devices. Orvix does not store raw IP addresses, precise location, or unique hardware identifiers.',

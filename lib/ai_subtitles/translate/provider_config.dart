@@ -62,20 +62,32 @@ class EndpointPolicy {
 
   /// Whether [host] is on this machine or a private network.
   static bool isPrivateHost(String host) {
-    var h = host.toLowerCase();
-    if (h.startsWith('[') && h.endsWith(']')) h = h.substring(1, h.length - 1);
-    if (h.endsWith('.')) h = h.substring(0, h.length - 1);
-    if (h == 'localhost' || h.endsWith('.localhost')) return true;
+    if (isThisMachine(host)) return true;
+    final h = _bare(host);
     if (h.endsWith('.local') && h.length > '.local'.length) return true;
-    if (h == '::1' || h == '0:0:0:0:0:0:0:1') return true;
     final octets = _ipv4(h);
     if (octets == null) return false;
     final a = octets[0];
     final b = octets[1];
-    return a == 127 ||
-        a == 10 ||
+    return a == 10 ||
         (a == 172 && b >= 16 && b <= 31) ||
         (a == 192 && b == 168);
+  }
+
+  /// Whether [host] is a loopback name or address, which means another
+  /// machine on every other device.
+  static bool isThisMachine(String host) {
+    final h = _bare(host);
+    if (h == 'localhost' || h.endsWith('.localhost')) return true;
+    if (h == '::1' || h == '0:0:0:0:0:0:0:1') return true;
+    return _ipv4(h)?.first == 127;
+  }
+
+  static String _bare(String host) {
+    var h = host.toLowerCase();
+    if (h.startsWith('[') && h.endsWith(']')) h = h.substring(1, h.length - 1);
+    if (h.endsWith('.')) h = h.substring(0, h.length - 1);
+    return h;
   }
 
   static List<int>? _ipv4(String host) {
