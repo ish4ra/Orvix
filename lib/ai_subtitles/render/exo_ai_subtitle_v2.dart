@@ -56,7 +56,8 @@ class ExoAiSubtitleV2 {
   /// screen is still creating it (see [bindPlayer]). [mediaContext] and
   /// [startsAt], the position a resumed film goes on at, are only called
   /// once the engine is being created. [userOffset] is the screen's current
-  /// subtitle delay.
+  /// subtitle delay. [beforePlayback]: the video has not been opened yet, so
+  /// "Translate full subtitle before playing" applies when it is on.
   static Future<ExoAiSubtitleV2?> attachIfEnabled({
     required Future<bool> Function() aiSinhalaEnabled,
     required String title,
@@ -68,6 +69,7 @@ class ExoAiSubtitleV2 {
     Future<Duration> Function()? startsAt,
     TranscriptSourcesFactory? transcriptSources,
     Duration userOffset = Duration.zero,
+    bool beforePlayback = false,
   }) async {
     final prefs = preferences ?? V2EnginePreferences();
     if (!await shouldAttach(
@@ -77,6 +79,8 @@ class ExoAiSubtitleV2 {
       return null;
     }
     final start = await startsAt?.call() ?? Duration.zero;
+    final wholeTitleFirst =
+        beforePlayback && await prefs.isPretranslateFullEnabled();
     MediaContext? media;
     if (mediaContext != null) {
       try {
@@ -112,6 +116,7 @@ class ExoAiSubtitleV2 {
         episode: episode,
       ),
       media: media,
+      wholeTitleFirst: wholeTitleFirst,
     ));
     return ExoAiSubtitleV2._(clock, controller);
   }

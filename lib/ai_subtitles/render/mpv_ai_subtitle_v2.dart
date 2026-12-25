@@ -23,6 +23,12 @@ import 'sinhala_subtitle_layer.dart';
 class MpvAiSubtitleV2 {
   MpvAiSubtitleV2._(this.clock, this.controller);
 
+  /// Replaces the controller [attachIfEnabled] creates once the kill switch
+  /// and AI Sinhala are both on. Tests only.
+  @visibleForTesting
+  static AiSubtitleController Function(V2EnginePreferences preferences)?
+      debugControllerFactory;
+
   final MediaKitClock clock;
   final AiSubtitleController controller;
   bool _disposed = false;
@@ -36,7 +42,9 @@ class MpvAiSubtitleV2 {
   ///
   /// [mediaContext] describes the playing file for the transcript race, and
   /// [startsAt] is the position a resumed film goes on at. Both are only
-  /// called once the engine is being created.
+  /// called once the engine is being created. [beforePlayback]: the video has
+  /// not been opened yet, so "Translate full subtitle before playing" applies
+  /// when it is on.
   static Future<MpvAiSubtitleV2?> attachIfEnabled({
     required mk.Player player,
     required Future<bool> Function() aiSinhalaEnabled,
@@ -48,6 +56,7 @@ class MpvAiSubtitleV2 {
     Future<Duration> Function()? startsAt,
     TranscriptSourcesFactory? transcriptSources,
     Duration userOffset = Duration.zero,
+    bool beforePlayback = false,
   }) async {
     final prefs = preferences ?? V2EnginePreferences();
     if (!await shouldAttach(
@@ -57,6 +66,8 @@ class MpvAiSubtitleV2 {
       return null;
     }
     final start = await startsAt?.call() ?? Duration.zero;
+    final wholeTitleFirst =
+        beforePlayback && await prefs.isPretranslateFullEnabled();
     MediaContext? media;
     if (mediaContext != null) {
       try {
@@ -68,14 +79,15 @@ class MpvAiSubtitleV2 {
       }
     }
     final clock = MediaKitClock(player, startingAt: start);
-    final controller = AiSubtitleController(
-      preferences: prefs,
-      managedAuth: AppManagedAuth.current(),
-      transcriptSources: media == null
-          ? null
-          : transcriptSources ??
-              AppTranscriptSources.factory(item: item, episode: episode),
-    )
+    final controller = (debugControllerFactory?.call(prefs) ??
+        AiSubtitleController(
+          preferences: prefs,
+          managedAuth: AppManagedAuth.current(),
+          transcriptSources: media == null
+              ? null
+              : transcriptSources ??
+                  AppTranscriptSources.factory(item: item, episode: episode),
+        ))
       ..attachClock(clock)
       ..setUserOffset(userOffset);
     unawaited(controller.startSession(
@@ -83,6 +95,7 @@ class MpvAiSubtitleV2 {
           mediaIdentityFor(title: title, item: item, episode: episode),
       metadata: metadataFor(title: title, item: item, episode: episode),
       media: media,
+      wholeTitleFirst: wholeTitleFirst,
     ));
     return MpvAiSubtitleV2._(clock, controller);
   }

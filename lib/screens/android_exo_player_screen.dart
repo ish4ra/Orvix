@@ -8,6 +8,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../ai_subtitles/render/exo_ai_subtitle_v2.dart';
+import '../ai_subtitles/render/full_translation_hold.dart';
+import '../ai_subtitles/render/full_translation_screen.dart';
 import '../ai_subtitles/render/sinhala_subtitle_layer.dart';
 import '../ai_subtitles/schedule/session_report.dart';
 import '../ai_subtitles/schedule/session_state.dart';
@@ -25,6 +27,7 @@ import '../services/online_subtitle_service.dart';
 import '../services/orvix_exo_player.dart';
 import '../services/platform_profile.dart';
 import '../services/player_orientation_controller.dart';
+import '../services/screen_awake_service.dart';
 import '../services/skip_segment_service.dart';
 import '../services/subtitle_file_picker.dart';
 import '../services/subtitle_preferences_service.dart';
@@ -393,6 +396,12 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   ExoAiSubtitleV2? _aiV2;
   int _aiV2Gen = 0;
 
+  /// "Translate full subtitle before playing": the film is not opened before
+  /// this lets it go. Null at any other time, and always with the option off.
+  FullTranslationHold? _fullTranslation;
+  bool _translateFullFirst = false;
+  Future<void>? _aiV2FirstAttach;
+
   /// Counts subtitle choices, so a slow download never undoes a later one.
   int _subtitleAction = 0;
   // V2 attached once in this session, so the subtitle menu offers it again
@@ -428,7 +437,9 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         PlayerOrientationController(isTv: _tv);
     unawaited(_start());
     unawaited(_loadSkipSegments());
-    if (widget.allowAiSinhalaV2) unawaited(_attachAiV2IfEnabled());
+    if (widget.allowAiSinhalaV2) {
+      _aiV2FirstAttach = _attachAiV2IfEnabled(beforePlayback: true);
+    }
   }
 
   bool _fullscreenRequested = false;
@@ -465,7 +476,43 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   Future<void> _start() async {
     await _loadPreferences();
     if (!mounted || _closing) return;
+    if (_translateFullFirst) {
+      await _waitForFullTranslation();
+      if (!mounted || _closing) return;
+    }
     await _open();
+  }
+
+  /// Keeps the film closed until its whole subtitle is translated or the
+  /// viewer starts it. Returns at once when AI Sinhala V2 is not running.
+  Future<void> _waitForFullTranslation() async {
+    try {
+      await _aiV2FirstAttach;
+    } catch (_) {}
+    final v2 = _aiV2;
+    if (!mounted || _closing || v2 == null || !v2.controller.isPreparing) {
+      return;
+    }
+    final hold = FullTranslationHold(v2.controller);
+    hold.addListener(_onFullTranslationChanged);
+    setState(() => _fullTranslation = hold);
+    unawaited(ScreenAwakeService.hold(true));
+    final release = await hold.released;
+    unawaited(ScreenAwakeService.hold(false));
+    _log.add('aiV2', {'fullTranslation': release.name});
+    if (mounted && !_closing) {
+      setState(() => _fullTranslation = null);
+      if (release == FullTranslationRelease.cancelled) {
+        unawaited(_close());
+      } else {
+        _surfaceFocus.requestFocus();
+      }
+    }
+    hold.dispose();
+  }
+
+  void _onFullTranslationChanged() {
+    if (mounted && !_closing) setState(() {});
   }
 
   Future<void> _loadPreferences() async {
@@ -482,6 +529,9 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       final directOutput =
           _tv && await ExoPlayerPreferencesService.directOutput();
       final aiV2Switch = await V2EnginePreferences().isV2EngineEnabled();
+      final translateFullFirst = widget.allowAiSinhalaV2 &&
+          aiV2Switch &&
+          await V2EnginePreferences().isPretranslateFullEnabled();
       if (!mounted) return;
       setState(() {
         _style = style;
@@ -494,6 +544,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
         _savedAudioLanguage = audioLanguage;
         _directOutput = directOutput;
         _aiV2Switch = aiV2Switch;
+        _translateFullFirst = translateFullFirst;
       });
     } catch (_) {
       // Defaults stay in place; playback and subtitles still work.
@@ -1276,7 +1327,11 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   /// Creates AI Sinhala V2 over this player when the kill switch and AI
   /// Sinhala are both on (see [ExoAiSubtitleV2.attachIfEnabled]).
   /// [asked]: the user chose AI Sinhala in the subtitle menu.
-  Future<void> _attachAiV2IfEnabled({bool asked = false}) async {
+  /// [beforePlayback]: the film has not been opened yet.
+  Future<void> _attachAiV2IfEnabled({
+    bool asked = false,
+    bool beforePlayback = false,
+  }) async {
     if (!widget.allowAiSinhalaV2 && !asked) return;
     if (_closing || _aiV2 != null) return;
     final gen = ++_aiV2Gen;
@@ -1288,6 +1343,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
       item: widget.item,
       episode: widget.episode,
       userOffset: _subtitleOffset,
+      beforePlayback: beforePlayback,
       // Only called once the V2 kill switch is on (see attachIfEnabled).
       mediaContext: () => ExoAiSubtitleV2.mediaContextFor(
         url: widget.url,
@@ -1844,6 +1900,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
+    // There is no film to control yet.
+    if (_fullTranslation?.isVisible ?? false) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (_error == null && _panel == _ExoPanel.none) {
       if (key == LogicalKeyboardKey.mediaPlayPause) {
@@ -2009,6 +2067,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
   }) async {
     if (_closing) return;
     _closing = true;
+    _fullTranslation?.cancel();
     // Before the pause below, so it is not read as the host pausing.
     _watchParty?.detach();
     _watchParty = null;
@@ -2071,6 +2130,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_orientation.exit());
     _closing = true;
+    _fullTranslation?.cancel();
     _watchParty?.detach();
     _watchParty = null;
     _detachAiV2();
@@ -2304,6 +2364,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                     child: _errorView(),
                   ),
                 if (_panel != _ExoPanel.none) _panelView(),
+                if (_fullTranslation case final hold? when hold.isVisible)
+                  FullTranslationScreen(hold: hold, title: widget.title),
               ],
             ),
           ),
