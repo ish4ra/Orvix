@@ -35,6 +35,7 @@ import '../services/watch_party/watch_party_player_adapter.dart';
 import '../services/watch_party/watch_party_service.dart';
 import '../services/watch_party/watch_party_session.dart';
 import '../tv/tv_theme.dart';
+import '../tv/tv_widgets.dart';
 import '../widgets/player_loading_overlay.dart';
 import '../widgets/watch_party_player_overlay.dart';
 
@@ -158,7 +159,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   SkipSegment? _activeSkipSegment;
   bool _skipSegmentDismissed = false;
   bool _skipSegmentsEnabled = true;
-  final FocusNode _focusNode = FocusNode();
+  // On TV the film takes no part in moving between the controls: it covers
+  // the whole screen, so it would always be the nearest target.
+  final FocusNode _focusNode =
+      FocusNode(skipTraversal: PlatformProfile.isAndroidTv);
+  final FocusNode _tvPlayFocus = FocusNode();
+  final FocusNode _tvSkipFocus = FocusNode();
   AiPreparedSubtitle? _preparedAiSubtitle;
   String? _generatedAiSubtitlePath;
   String? _generatedAiSubtitleLabel;
@@ -971,6 +977,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
           orElse: () => null,
         );
     if (identical(current, _activeSkipSegment)) return;
+    // The button goes away: the remote works on the film again.
+    if (current == null && _tvSkipFocus.hasFocus) _focusNode.requestFocus();
     setState(() {
       _activeSkipSegment = current;
       _skipSegmentDismissed = false;
@@ -989,6 +997,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     await widget.playback.player.seek(target);
     _afterSeek(target);
     if (!mounted) return;
+    if (PlatformProfile.isAndroidTv) _focusNode.requestFocus();
     setState(() {
       _skipSegmentDismissed = true;
       _activeSkipSegment = null;
@@ -1016,6 +1025,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Widget _skipSegmentOverlay() {
     final segment = _activeSkipSegment!;
+    if (PlatformProfile.isAndroidTv) {
+      return Positioned(
+        right: 48,
+        bottom: _controlsVisible ? _tvControlsHeight : 48,
+        child: _TvPlayerAction(
+          focusNode: _tvSkipFocus,
+          icon: Icons.skip_next_rounded,
+          label: segment.label,
+          surface: true,
+          // Alone on the film, one press of OK skips. It never takes the
+          // remote away from the controls.
+          takesFocus: !_controlsVisible,
+          onPressed: _skipActiveSegment,
+          onFocusChange: (_) {},
+        ),
+      );
+    }
     final compact = !_desktop && MediaQuery.sizeOf(context).shortestSide < 600;
     return Positioned(
       left: compact ? 14 : 28,
@@ -3535,13 +3561,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _scheduleHide() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted &&
-          !_seeking &&
-          !_tvControlFocused &&
-          _nextCountdown == 0) {
-        setState(() => _controlsVisible = false);
-      }
+      if (!mounted || _seeking || _nextCountdown != 0) return;
+      // The failure card on TV has the only control on screen.
+      if (_tvControlFocused && _error != null) return;
+      setState(() => _controlsVisible = false);
+      if (PlatformProfile.isAndroidTv) _focusTvFilm();
     });
+  }
+
+  /// The controls are hidden, so the remote must not stay on one of them: it
+  /// goes to "Skip intro" while that is offered, else to the film. An open
+  /// menu keeps it.
+  void _focusTvFilm() {
+    if (!_tvControlFocused && !_focusNode.hasPrimaryFocus) return;
+    final skip = _activeSkipSegment != null && !_skipSegmentDismissed;
+    (skip ? _tvSkipFocus : _focusNode).requestFocus();
   }
 
   void _showControls() {
@@ -3551,11 +3585,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   void _handleTvControlFocus(bool focused) {
     _tvControlFocused = focused;
-    if (focused) {
-      _hideTimer?.cancel();
-      if (!_controlsVisible && mounted) {
-        setState(() => _controlsVisible = true);
-      }
+    if (focused && mounted) {
+      _showControls();
     } else {
       _scheduleHide();
     }
@@ -3817,6 +3848,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // and ActivateIntent handle DPAD/OK. The root player shortcut layer should
     // only own keys while the video surface itself has focus.
     if (PlatformProfile.isAndroidTv && !node.hasPrimaryFocus) {
+      // They stay on screen while the remote is in use.
+      if (_controlsVisible) _scheduleHide();
       return KeyEventResult.ignored;
     }
 
@@ -3842,7 +3875,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
         (key == LogicalKeyboardKey.arrowUp ||
             key == LogicalKeyboardKey.arrowDown)) {
       _showControls();
-      return KeyEventResult.ignored;
+      // The film covers the whole screen, so there is nothing above or below
+      // it for plain focus traversal to find.
+      _tvPlayFocus.requestFocus();
+      return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyM) {
       _toggleMute();
@@ -5317,8 +5353,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0D120E),
-      showDragHandle: true,
+      backgroundColor: PlatformProfile.isAndroidTv
+          ? TvColors.card
+          : const Color(0xFF0D120E),
+      showDragHandle: !PlatformProfile.isAndroidTv,
       isScrollControlled: true,
       constraints: const BoxConstraints(maxWidth: 860),
       builder: (sheetContext) => StatefulBuilder(
@@ -5371,7 +5409,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         .toList(growable: false);
 
                 return Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
+                  padding: EdgeInsets.fromLTRB(
+                      22, PlatformProfile.isAndroidTv ? 22 : 4, 22, 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -5533,11 +5572,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0B120D),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF263827)),
-      ),
+      decoration: _sheetGroup(const Color(0xFF0B120D)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -5639,11 +5674,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0B120D),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF263827)),
-      ),
+      decoration: _sheetGroup(const Color(0xFF0B120D)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -5661,9 +5692,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Earlier/later works for embedded, local and OpenSubtitles tracks. The adjustment is only for this playback session.',
-            style: TextStyle(fontSize: 12, color: Color(0xFF9CA99E)),
+            style: PlatformProfile.isAndroidTv
+                ? TvText.caption
+                : const TextStyle(fontSize: 12, color: Color(0xFF9CA99E)),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -5728,8 +5761,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0D120E),
-      showDragHandle: true,
+      backgroundColor: PlatformProfile.isAndroidTv
+          ? TvColors.card
+          : const Color(0xFF0D120E),
+      showDragHandle: !PlatformProfile.isAndroidTv,
       isScrollControlled: true,
       constraints: const BoxConstraints(maxWidth: 760),
       builder: (sheetContext) => StatefulBuilder(
@@ -5738,7 +5773,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
             constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(sheetContext).height * .72),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 4, 22, 28),
+              padding: EdgeInsets.fromLTRB(
+                  22, PlatformProfile.isAndroidTv ? 22 : 4, 22, 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -5896,11 +5932,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF111A13),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFF263827)),
-                      ),
+                      decoration: _sheetGroup(const Color(0xFF111A13)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -5922,12 +5954,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                 : _autoSyncSamples.isNotEmpty
                                     ? 'Auto-synced from this video’s embedded English subtitle timing. Adjust only if it still looks off.'
                                     : 'Orvix is using release-matched timing. Adjust only if this source is still out of sync.',
-                            style: TextStyle(
-                              color: Theme.of(sheetContext)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                              fontSize: 12,
-                            ),
+                            style: PlatformProfile.isAndroidTv
+                                ? TvText.caption
+                                : TextStyle(
+                                    color: Theme.of(sheetContext)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                    fontSize: 12,
+                                  ),
                           ),
                           const SizedBox(height: 10),
                           Wrap(
@@ -6046,6 +6080,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       );
     }
     _focusNode.dispose();
+    _tvPlayFocus.dispose();
+    _tvSkipFocus.dispose();
     unawaited(_restoreAndroidMobilePlayerMode().catchError((_) {}));
     super.dispose();
   }
@@ -6194,14 +6230,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                             : _subtitleBottomOffset,
                     fontSize: _effectiveSubtitleFontSize(context),
                   ),
-                AnimatedOpacity(
-                  opacity: _controlsVisible ? 1 : 0,
-                  duration: const Duration(milliseconds: 180),
-                  child: IgnorePointer(
-                    ignoring: !_controlsVisible,
-                    child: _controls(context),
+                if (_error == null || !PlatformProfile.isAndroidTv)
+                  AnimatedOpacity(
+                    opacity: _controlsVisible ? 1 : 0,
+                    duration: const Duration(milliseconds: 180),
+                    child: IgnorePointer(
+                      ignoring: !_controlsVisible,
+                      child: _controls(context),
+                    ),
                   ),
-                ),
                 // Keep the failure card above the controls overlay. The
                 // overlay's full-screen gradient otherwise takes the first
                 // click on the card's Back button and only hides the
@@ -6223,6 +6260,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Widget _nextEpisodeOverlay() {
+    if (PlatformProfile.isAndroidTv) return _tvNextEpisodeOverlay();
     final compact = !_desktop && MediaQuery.sizeOf(context).shortestSide < 600;
     return Positioned(
       right: compact ? 14 : 28,
@@ -6274,6 +6312,61 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  Widget _tvNextEpisodeOverlay() {
+    return Positioned(
+      right: 48,
+      bottom: _tvControlsHeight,
+      child: Container(
+        width: 320,
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+        decoration: BoxDecoration(
+          color: TvColors.card,
+          borderRadius: BorderRadius.circular(TvMetrics.radius + 4),
+          boxShadow: tvLift,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Up next', style: TvText.caption),
+            const SizedBox(height: 4),
+            Text(
+              widget.nextEpisodeLabel ?? 'Next episode',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TvText.section,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Playing in $_nextCountdown seconds',
+              style: TvText.caption,
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                _TvPlayerAction(
+                  icon: Icons.skip_next_rounded,
+                  label: 'Play now',
+                  surface: true,
+                  takesFocus: true,
+                  onPressed: _playNext,
+                  onFocusChange: (_) {},
+                ),
+                const SizedBox(width: 8),
+                _TvPlayerAction(
+                  icon: Icons.close_rounded,
+                  label: 'Cancel',
+                  onPressed: _cancelNext,
+                  onFocusChange: (_) {},
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _errorView(BuildContext context) {
     if (PlatformProfile.isAndroidTv) {
       return ColoredBox(
@@ -6286,32 +6379,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
               children: [
                 const Icon(
                   Icons.error_outline_rounded,
-                  size: 52,
-                  color: Colors.white,
+                  size: 40,
+                  color: TvColors.textMuted,
                 ),
-                const SizedBox(height: 18),
-                const Text(
-                  'Could not start playback',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
+                const Text('Could not start playback', style: TvText.title),
+                const SizedBox(height: 8),
                 Text(
                   _error!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Color(0xFFB8BDBA),
-                    fontSize: 14,
-                    height: 1.45,
-                  ),
+                  style: TvText.body,
                 ),
-                const SizedBox(height: 22),
+                const SizedBox(height: 20),
                 _TvPlayerAction(
                   icon: Icons.arrow_back_rounded,
                   label: 'Back to sources',
+                  surface: true,
+                  takesFocus: true,
                   onPressed: _handleBackButton,
                   onFocusChange: _handleTvControlFocus,
                 ),
@@ -6346,180 +6430,197 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
+  /// The lower edge of the picture that the controls on Android TV take, with
+  /// a gap. "Skip intro" and "Up next" sit above it.
+  static const _tvControlsHeight = 128.0;
+
+  /// MPV's controls on Android TV: the look and the order of the ExoPlayer
+  /// controls, so that the remote works the same way in both players.
   Widget _tvControls(BuildContext context) {
     final player = widget.playback.player;
-    return Container(
+    return DecoratedBox(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            Color(0xB8000000),
+            Color(0xB3000000),
             Color(0x00000000),
             Color(0x00000000),
-            Color(0xE8000000),
+            Color(0x99000000),
+            Color(0xF2000000),
           ],
-          stops: [0, .24, .58, 1],
+          stops: [0, .2, .45, .7, 1],
         ),
       ),
       child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
-              child: Row(
+        child: Padding(
+          // Inside the 5% overscan-safe area of a TV picture.
+          padding: const EdgeInsets.fromLTRB(48, 28, 48, 28),
+          child: Column(
+            children: [
+              Row(
                 children: [
                   _TvPlayerAction(
                     icon: Icons.arrow_back_rounded,
                     semanticLabel: 'Back',
+                    surface: true,
                     onPressed: _handleBackButton,
                     onFocusChange: _handleTvControlFocus,
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Text(
                       widget.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: TvText.section,
                     ),
                   ),
                 ],
               ),
-            ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(38, 0, 38, 28),
-              child: StreamBuilder<Duration>(
-                stream: player.stream.duration,
-                initialData: player.state.duration,
-                builder: (context, durationSnapshot) {
-                  final duration = durationSnapshot.data ?? Duration.zero;
-                  return StreamBuilder<Duration>(
-                    stream: player.stream.position,
-                    initialData: player.state.position,
-                    builder: (context, positionSnapshot) {
-                      final position = positionSnapshot.data ?? Duration.zero;
-                      return StreamBuilder<Duration>(
-                        stream: player.stream.buffer,
-                        initialData: player.state.buffer,
-                        builder: (context, bufferSnapshot) {
-                          final buffered = bufferSnapshot.data ?? Duration.zero;
-                          final durationMs =
-                              duration.inMilliseconds.clamp(1, 1 << 31);
-                          final playedFraction =
-                              (position.inMilliseconds / durationMs)
-                                  .clamp(0.0, 1.0)
-                                  .toDouble();
-                          final bufferedFraction =
-                              (buffered.inMilliseconds / durationMs)
-                                  .clamp(playedFraction, 1.0)
-                                  .toDouble();
-
-                          return Column(
-                            children: [
-                              Row(
-                                children: [
-                                  Text(
-                                    _format(position),
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: _TvProgressBar(
-                                      played: playedFraction,
-                                      buffered: bufferedFraction,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Text(
-                                    _format(duration),
-                                    style: const TextStyle(
-                                      color: Color(0xFFC0C4C1),
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 18),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  _TvPlayerAction(
-                                    icon: Icons.replay_10_rounded,
-                                    semanticLabel: 'Back 10 seconds',
-                                    onPressed: () => _seekRelative(
-                                      const Duration(seconds: -10),
-                                    ),
-                                    onFocusChange: _handleTvControlFocus,
-                                  ),
-                                  const SizedBox(width: 14),
-                                  StreamBuilder<bool>(
-                                    stream: player.stream.playing,
-                                    initialData: player.state.playing,
-                                    builder: (context, snapshot) =>
-                                        _TvPlayerAction(
-                                      icon: snapshot.data == true
-                                          ? Icons.pause_rounded
-                                          : Icons.play_arrow_rounded,
-                                      semanticLabel: snapshot.data == true
-                                          ? 'Pause'
-                                          : 'Play',
-                                      prominent: true,
-                                      onPressed: player.playOrPause,
-                                      onFocusChange: _handleTvControlFocus,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 14),
-                                  _TvPlayerAction(
-                                    icon: Icons.forward_10_rounded,
-                                    semanticLabel: 'Forward 10 seconds',
-                                    onPressed: () => _seekRelative(
-                                      const Duration(seconds: 10),
-                                    ),
-                                    onFocusChange: _handleTvControlFocus,
-                                  ),
-                                  const SizedBox(width: 24),
-                                  _TvPlayerAction(
-                                    icon: Icons.subtitles_rounded,
-                                    label: 'Audio & Subtitles',
-                                    onPressed: _showTracks,
-                                    onFocusChange: _handleTvControlFocus,
-                                  ),
-                                  const SizedBox(width: 14),
-                                  _TvPlayerAction(
-                                    icon: Icons.aspect_ratio_rounded,
-                                    label: _resizeMode.label,
-                                    semanticLabel:
-                                        'Video size ${_resizeMode.label}',
-                                    onPressed: () =>
-                                        _setResizeMode(_resizeMode.next),
-                                    onFocusChange: _handleTvControlFocus,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          );
-                        },
-                      );
-                    },
-                  );
-                },
+              const Spacer(),
+              _tvTimeline(player),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  _TvPlayerAction(
+                    icon: Icons.replay_10_rounded,
+                    semanticLabel: 'Back 10 seconds',
+                    onPressed: () =>
+                        _seekRelative(const Duration(seconds: -10)),
+                    onFocusChange: _handleTvControlFocus,
+                  ),
+                  const SizedBox(width: 8),
+                  StreamBuilder<bool>(
+                    stream: player.stream.playing,
+                    initialData: player.state.playing,
+                    builder: (context, snapshot) => _TvPlayerAction(
+                      focusNode: _tvPlayFocus,
+                      icon: snapshot.data == true
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      semanticLabel: snapshot.data == true ? 'Pause' : 'Play',
+                      prominent: true,
+                      onPressed: player.playOrPause,
+                      onFocusChange: _handleTvControlFocus,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _TvPlayerAction(
+                    icon: Icons.forward_10_rounded,
+                    semanticLabel: 'Forward 10 seconds',
+                    onPressed: () => _seekRelative(const Duration(seconds: 10)),
+                    onFocusChange: _handleTvControlFocus,
+                  ),
+                  Container(
+                    width: 1,
+                    height: 20,
+                    margin: const EdgeInsets.only(left: 14, right: 14),
+                    color: Colors.white.withValues(alpha: .16),
+                  ),
+                  _TvPlayerAction(
+                    icon: Icons.closed_caption_rounded,
+                    label: 'Audio & Subtitles',
+                    onPressed: _showTracks,
+                    onFocusChange: _handleTvControlFocus,
+                  ),
+                  const SizedBox(width: 4),
+                  StreamBuilder<double>(
+                    stream: player.stream.rate,
+                    initialData: player.state.rate,
+                    builder: (context, snapshot) => _TvPlayerAction(
+                      icon: Icons.speed_rounded,
+                      label: _tvRateLabel(snapshot.data ?? 1),
+                      semanticLabel: 'Playback speed',
+                      onPressed: () => unawaited(_chooseTvRate()),
+                      onFocusChange: _handleTvControlFocus,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  _TvPlayerAction(
+                    icon: Icons.aspect_ratio_rounded,
+                    label: _resizeMode.label,
+                    semanticLabel: 'Video size ${_resizeMode.label}',
+                    onPressed: () => _setResizeMode(_resizeMode.next),
+                    onFocusChange: _handleTvControlFocus,
+                  ),
+                ],
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  Widget _tvTimeline(mk.Player player) {
+    const timeStyle = TextStyle(
+      color: TvColors.text,
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
+      fontFeatures: [FontFeature.tabularFigures()],
+    );
+    return StreamBuilder<Duration>(
+      stream: player.stream.duration,
+      initialData: player.state.duration,
+      builder: (context, _) => StreamBuilder<Duration>(
+        stream: player.stream.position,
+        initialData: player.state.position,
+        builder: (context, _) {
+          final duration = player.state.duration;
+          final position = player.state.position;
+          final known = duration > Duration.zero;
+          double part(Duration value) => known
+              ? (value.inMilliseconds / duration.inMilliseconds)
+                  .clamp(0.0, 1.0)
+                  .toDouble()
+              : 0;
+          final played = part(position);
+          final buffered = part(player.state.buffer);
+          final left =
+              position < duration ? duration - position : Duration.zero;
+          return Row(
+            children: [
+              Text(_format(position), style: timeStyle),
+              const SizedBox(width: 16),
+              Expanded(
+                child: _TvProgressBar(
+                  played: played,
+                  buffered: buffered > played ? buffered : played,
+                ),
+              ),
+              if (known) ...[
+                const SizedBox(width: 16),
+                Text(
+                  '-${_format(left)}',
+                  style: timeStyle.copyWith(color: TvColors.textMuted),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  String _tvRateLabel(double rate) {
+    final text = rate.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    return '${text}x';
+  }
+
+  Future<void> _chooseTvRate() async {
+    final player = widget.playback.player;
+    final rate = await showTvOptionsDialog<double>(
+      context,
+      title: 'Playback speed',
+      options: [
+        for (final rate in const [.5, .75, 1.0, 1.25, 1.5, 2.0])
+          (rate, _tvRateLabel(rate)),
+      ],
+      selected: player.state.rate,
+    );
+    if (rate != null && mounted && !_closing) await player.setRate(rate);
   }
 
   Widget _resizeModeMenu() {
@@ -6551,6 +6652,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Widget _controls(BuildContext context) {
+    if (PlatformProfile.isAndroidTv) return _tvControls(context);
     final player = widget.playback.player;
     final compact = !_desktop && MediaQuery.sizeOf(context).shortestSide < 600;
     return Container(
@@ -6928,102 +7030,131 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 }
 
+/// A control over the film on Android TV, with the look of the ExoPlayer
+/// controls: solid lime with black content under focus, at rest only the
+/// icon and label.
 class _TvPlayerAction extends StatefulWidget {
   const _TvPlayerAction({
     required this.icon,
     required this.onPressed,
     required this.onFocusChange,
+    this.focusNode,
     this.label,
     this.semanticLabel,
     this.prominent = false,
+    this.surface = false,
+    this.takesFocus = false,
   });
 
   final IconData icon;
   final VoidCallback onPressed;
   final ValueChanged<bool> onFocusChange;
+  final FocusNode? focusNode;
   final String? label;
   final String? semanticLabel;
+
+  /// Play/Pause: larger, on a dark surface.
   final bool prominent;
+
+  /// Keeps a dark surface at rest, away from the dark lower edge.
+  final bool surface;
+
+  /// Takes the focus from the film as soon as it appears.
+  final bool takesFocus;
 
   @override
   State<_TvPlayerAction> createState() => _TvPlayerActionState();
 }
 
 class _TvPlayerActionState extends State<_TvPlayerAction> {
+  late final FocusNode _node = widget.focusNode ?? FocusNode();
   bool _focused = false;
 
   @override
+  void initState() {
+    super.initState();
+    if (!widget.takesFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _node.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    if (widget.focusNode == null) _node.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final size = widget.prominent ? 64.0 : TvMetrics.controlHeight;
-    const lime = TvColors.primary;
+    final label = widget.label;
+    final size = widget.prominent
+        ? 48.0
+        : label == null && !widget.surface
+            ? TvMetrics.buttonHeight
+            : TvMetrics.controlHeight;
+    final foreground = _focused ? TvColors.onPrimary : TvColors.text;
+    final radius = BorderRadius.circular(
+        widget.prominent ? TvMetrics.radius : TvMetrics.controlRadius);
     return Semantics(
       button: true,
-      label: widget.semanticLabel ?? widget.label,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 90),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: widget.prominent
-                ? (_focused
-                    ? const [lime, lime]
-                    : const [lime, Color(0xFF92D934)])
-                : (_focused
-                    ? const [Color(0xFF29411C), Color(0xFF182315)]
-                    : const [Color(0xDD141915), Color(0xDD0E120F)]),
-          ),
-          borderRadius: BorderRadius.circular(widget.prominent ? 32 : 14),
-          border: Border.all(
+      label: widget.semanticLabel ?? label,
+      child: AnimatedScale(
+        scale: _focused ? TvMetrics.focusScale : 1,
+        duration: TvMetrics.focusDuration,
+        child: AnimatedContainer(
+          duration: TvMetrics.focusDuration,
+          decoration: BoxDecoration(
             color: _focused
-                ? lime
-                : widget.prominent
-                    ? lime.withValues(alpha: .75)
-                    : const Color(0x554F6550),
-            width: _focused ? 2.2 : 1,
+                ? TvColors.primary
+                : widget.prominent || widget.surface
+                    ? TvColors.cardRaised.withValues(alpha: .86)
+                    : Colors.transparent,
+            borderRadius: radius,
+            boxShadow: _focused ? tvLift : null,
           ),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            focusColor: Colors.transparent,
-            hoverColor: Colors.transparent,
-            splashColor: Colors.transparent,
-            borderRadius: BorderRadius.circular(widget.prominent ? 32 : 14),
-            onFocusChange: (value) {
-              setState(() => _focused = value);
-              widget.onFocusChange(value);
-            },
-            onTap: widget.onPressed,
-            child: SizedBox(
-              height: size,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: widget.label == null ? 0 : 16,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: widget.label == null ? size - 2 : 30,
-                      child: Icon(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              focusNode: _node,
+              focusColor: Colors.transparent,
+              hoverColor: Colors.transparent,
+              splashColor: Colors.transparent,
+              borderRadius: radius,
+              onFocusChange: (value) {
+                setState(() => _focused = value);
+                widget.onFocusChange(value);
+              },
+              onTap: widget.onPressed,
+              child: SizedBox(
+                height: size,
+                width: label == null ? size : null,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: label == null ? 0 : 12,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TvIcon(
                         widget.icon,
-                        color: widget.prominent ? Colors.black : Colors.white,
-                        size: widget.prominent ? 34 : 26,
+                        color: foreground,
+                        size: widget.prominent
+                            ? 28
+                            : label == null && !widget.surface
+                                ? 24
+                                : TvMetrics.buttonIcon,
                       ),
-                    ),
-                    if (widget.label != null) ...[
-                      const SizedBox(width: 8),
-                      Text(
-                        widget.label!,
-                        style: TextStyle(
-                          color:
-                              widget.prominent ? Colors.black : Colors.white,
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w700,
+                      if (label != null) ...[
+                        const SizedBox(width: 7),
+                        Text(
+                          label,
+                          style: TvText.control.copyWith(color: foreground),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -7045,38 +7176,41 @@ class _TvProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Widget part(double fraction, Color color) => FractionallySizedBox(
+          alignment: Alignment.centerLeft,
+          widthFactor: fraction,
+          heightFactor: 1,
+          child: ColoredBox(color: color),
+        );
     return SizedBox(
-      height: 5,
+      height: 4,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(99),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: Color(0xFF252D27)),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: SizedBox(
-                    width: constraints.maxWidth * buffered,
-                    child: const ColoredBox(color: Color(0xFF526644)),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: SizedBox(
-                    width: constraints.maxWidth * played,
-                    child: const ColoredBox(color: TvColors.primary),
-                  ),
-                ),
-              ],
-            );
-          },
+        borderRadius: BorderRadius.circular(2),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: Colors.white.withValues(alpha: .16)),
+            part(buffered, Colors.white.withValues(alpha: .18)),
+            part(played, TvColors.primary),
+          ],
         ),
       ),
     );
   }
 }
+
+/// A group of buttons in the track sheet; on TV a plain neutral surface, like
+/// every other panel there.
+BoxDecoration _sheetGroup(Color color) => PlatformProfile.isAndroidTv
+    ? BoxDecoration(
+        color: TvColors.surface,
+        borderRadius: BorderRadius.circular(TvMetrics.radius),
+      )
+    : BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF263827)),
+      );
 
 class _TrackHeading extends StatelessWidget {
   const _TrackHeading({required this.icon, required this.text});
@@ -7111,6 +7245,16 @@ class _AiSinhalaSwitchTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (PlatformProfile.isAndroidTv) {
+      return TvSettingsTile(
+        icon: Icons.translate_rounded,
+        title: 'AI Sinhala',
+        subtitle: detail,
+        toggle: value,
+        enabled: !busy,
+        onPressed: () => onChanged(!value),
+      );
+    }
     final primary = Theme.of(context).colorScheme.primary;
     return Container(
       decoration: BoxDecoration(
@@ -7157,6 +7301,19 @@ class _TrackTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (PlatformProfile.isAndroidTv) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: TvListRow(
+          icon: selected
+              ? Icons.radio_button_checked_rounded
+              : Icons.radio_button_off_rounded,
+          title: title,
+          subtitle: detail,
+          onPressed: onTap,
+        ),
+      );
+    }
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(

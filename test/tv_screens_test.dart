@@ -783,7 +783,11 @@ void main() {
         reason: 'Continue Watching shows progress');
     // Same card language as Windows and phones: title, episode line, time.
     expect(find.byType(TvContinueCard), findsNWidgets(2));
-    expect(find.text('Movie  •  2023'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byType(TvContinueCard),
+            matching: find.text('Movie  •  2023')),
+        findsOneWidget);
     expect(find.text('1h left'), findsOneWidget);
     expect(find.text('S01E02  •  Second'), findsOneWidget);
     expect(find.text('40m left'), findsOneWidget);

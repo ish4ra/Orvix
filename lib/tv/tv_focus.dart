@@ -578,11 +578,11 @@ class TvTextFieldState extends State<TvTextField> {
           color: active ? TvColors.primary : TvColors.textMuted,
         ),
         hintStyle: const TextStyle(color: TvColors.textDim),
-        // The label sits inside the field, so a labelled field needs less
-        // padding for the same height.
+        // 48 high. A label sits inside the field, above the text: with less
+        // padding such a field is 54 high.
         contentPadding: EdgeInsets.symmetric(
           horizontal: 16,
-          vertical: widget.label == null ? 16 : 9,
+          vertical: widget.label == null ? 12 : 7,
         ),
         filled: true,
         fillColor: active ? TvColors.cardFocused : TvColors.card,

@@ -389,7 +389,7 @@ class _TvNavigation extends StatelessWidget {
                   final itemHeight = compact
                       ? _compactItemHeight(
                           constraints.maxHeight - 2 * vertical - 40 - brandGap)
-                      : TvMetrics.controlHeight;
+                      : _itemHeight;
                   return Padding(
                     padding: EdgeInsets.symmetric(vertical: vertical),
                     child: Column(
@@ -436,13 +436,15 @@ class _TvNavigation extends StatelessWidget {
     );
   }
 
-  /// Row height on a compact screen (960x540): 44 points, the most that
-  /// shows all nine entries at once. With [fitCompact],
-  /// a menu longer than [available] (Watch Party adds an entry) tightens its
-  /// rows just enough to stay on screen, never below 36, instead of running
-  /// off the bottom.
+  /// Row height of an entry: a main control.
+  static const _itemHeight = TvMetrics.buttonHeight;
+
+  /// Row height on a compact screen (960x540), where nine entries fit at
+  /// their own height. With [fitCompact], a menu longer than [available]
+  /// tightens its rows just enough to stay on screen, never below 36,
+  /// instead of running off the bottom.
   double _compactItemHeight(double available) {
-    const natural = 44.0;
+    const natural = _itemHeight;
     final rows = destinations.length;
     final dividers = secondaryStart == null ? 0.0 : _TvNavDivider.compactHeight;
     if (!fitCompact ||
@@ -594,7 +596,7 @@ class _TvNavItem extends StatelessWidget {
                           selected
                               ? destination.selectedIcon
                               : destination.icon,
-                          size: 25,
+                          size: 22,
                           color: foreground,
                           semanticLabel: null,
                         ),
@@ -617,10 +619,10 @@ class _TvNavItem extends StatelessWidget {
                                   : selected
                                       ? TvColors.text
                                       : TvColors.textMuted,
-                              fontSize: 17,
+                              fontSize: 15,
                               height: 1.1,
                               fontWeight: focused || selected
-                                  ? FontWeight.w700
+                                  ? FontWeight.w600
                                   : FontWeight.w500,
                             ),
                           ),

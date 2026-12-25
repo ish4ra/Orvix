@@ -403,10 +403,13 @@ void main() {
       expect(boxOf(tester, second).color, TvColors.cardRaised);
       for (final key in [first, second]) {
         expect(boxOf(tester, key).border, isNull);
-        expect(boxOf(tester, key).boxShadow, isNull);
         expect(boxOf(tester, key).borderRadius,
-            BorderRadius.circular(TvMetrics.radius));
+            BorderRadius.circular(TvMetrics.controlRadius));
       }
+      // The focused button is lifted by a soft black shadow, never a glow.
+      expect(boxOf(tester, first).boxShadow, tvLift);
+      expect(boxOf(tester, second).boxShadow, isNull);
+      expect(tvLift.single.color.withValues(alpha: 1), _black);
       expect(tester.widget<Text>(find.text('Play')).style!.color, _black);
       expect(
           tester.widget<Icon>(find.byIcon(Icons.play_arrow_rounded)).color,
@@ -421,6 +424,7 @@ void main() {
       final resting = tester.getRect(find.byKey(second));
       await _press(tester, _right);
       expect(boxOf(tester, first).color, TvColors.cardRaised);
+      expect(boxOf(tester, first).boxShadow, isNull);
       expect(boxOf(tester, second).color, _lime);
       expect(tester.widget<Text>(find.text('Play')).style!.color, _lime,
           reason: 'the main action keeps its lime label at rest');
@@ -563,7 +567,8 @@ void main() {
       expect(find.bySemanticsLabel('Orvix'), findsOneWidget);
     });
 
-    testWidgets('nothing that is pressed is small', (tester) async {
+    testWidgets('controls are compact: 40 for buttons, 36 for the rest',
+        (tester) async {
       await pump(
         tester,
         Column(
@@ -577,14 +582,45 @@ void main() {
           ],
         ),
       );
-      expect(tester.getSize(find.byType(TvButton)).height,
-          greaterThanOrEqualTo(56));
+      expect(tester.getSize(find.byType(TvButton)).height, 40);
       for (final type in [TvTab, FilledButton, TextButton, IconButton]) {
-        expect(tester.getSize(find.byType(type)).height,
-            greaterThanOrEqualTo(52),
-            reason: '$type');
+        expect(tester.getSize(find.byType(type)).height, 36, reason: '$type');
       }
-      expect(tester.widget<Text>(find.text('Play')).style!.fontSize, 18);
+      expect(tester.widget<Text>(find.text('Play')).style!.fontSize, 15);
+      expect(tester.widget<Text>(find.text('Season 1')).style!.fontSize, 14);
+    });
+
+    testWidgets('a button across a form grows no more than a short one',
+        (tester) async {
+      const wide = ValueKey('wide'), short = ValueKey('short');
+      await pump(
+        tester,
+        SizedBox(
+          width: 560,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TvButton(
+                key: wide,
+                label: 'Sign in',
+                expanded: true,
+                autofocus: true,
+                onPressed: () {},
+              ),
+              TvButton(key: short, label: 'Cancel', onPressed: () {}),
+            ],
+          ),
+        ),
+      );
+      double growth(Key key) {
+        final scale = tester.widget<AnimatedScale>(find.descendant(
+            of: find.byKey(key), matching: find.byType(AnimatedScale)));
+        return (scale.scale - 1) * tester.getSize(find.byKey(key)).width;
+      }
+
+      expect(growth(wide), inInclusiveRange(2, 6));
+      await _press(tester, _down);
+      expect(growth(short), inInclusiveRange(2, 6));
     });
   });
 

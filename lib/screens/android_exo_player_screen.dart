@@ -32,6 +32,7 @@ import '../services/watch_party/watch_party_player_adapter.dart';
 import '../services/watch_party/watch_party_service.dart';
 import '../services/watch_party/watch_party_session.dart';
 import '../tv/tv_theme.dart';
+import '../tv/tv_widgets.dart';
 import '../widgets/exo_direct_surface.dart';
 import '../widgets/exo_subtitle_view.dart';
 import '../widgets/player_loading_overlay.dart';
@@ -2812,8 +2813,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
     final speed = value.speed <= 0 ? 1.0 : value.speed;
     const timeStyle = TextStyle(
       color: TvColors.text,
-      fontSize: 15,
-      fontWeight: FontWeight.w700,
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
       fontFeatures: [FontFeature.tabularFigures()],
     );
 
@@ -2897,7 +2898,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                   children: [
                     _ExoTvButton(
                       focusNode: _backFocus,
-                      kind: _ExoTvButtonKind.transport,
+                      kind: _ExoTvButtonKind.back,
                       icon: Icons.arrow_back_rounded,
                       semanticLabel: 'Back',
                       onPressed: () => unawaited(_close()),
@@ -2918,10 +2919,10 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: TvColors.text,
-                    fontSize: 26,
+                    fontSize: 24,
                     height: 1.2,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: -.5,
+                    letterSpacing: -.4,
                   ),
                 ),
                 // The scrub time bubble needs this space.
@@ -2929,7 +2930,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                   opacity: _scrubTarget == null ? 1 : .15,
                   child: _tvMetadata(value),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Text(
@@ -2977,7 +2978,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     _ExoTvButton(
@@ -3017,8 +3018,8 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                     ),
                     Container(
                       width: 1,
-                      height: 28,
-                      margin: const EdgeInsets.only(left: 12, right: 8),
+                      height: 20,
+                      margin: const EdgeInsets.only(left: 14, right: 10),
                       color: Colors.white.withValues(alpha: .16),
                     ),
                     Expanded(
@@ -3093,7 +3094,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Color(0xFFCCCCCC),
-                fontSize: 14.5,
+                fontSize: 14,
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -3175,7 +3176,7 @@ class _AndroidExoPlayerScreenState extends State<AndroidExoPlayerScreen>
                           title,
                           style: TextStyle(
                             color: _Chrome.text,
-                            fontSize: 19,
+                            fontSize: _tv ? 18 : 19,
                             fontWeight: _tv ? FontWeight.w700 : FontWeight.w900,
                           ),
                         ),
@@ -3982,8 +3983,8 @@ class _InfoRow extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: _Chrome.muted,
-                  fontSize: _Chrome.tv ? 14 : 12.5,
-                  fontWeight: FontWeight.w700,
+                  fontSize: _Chrome.tv ? 13.5 : 12.5,
+                  fontWeight: _Chrome.tv ? FontWeight.w500 : FontWeight.w700,
                 ),
               ),
             ),
@@ -3992,7 +3993,7 @@ class _InfoRow extends StatelessWidget {
                 value,
                 style: TextStyle(
                   color: _Chrome.text,
-                  fontSize: _Chrome.tv ? 14 : 12.5,
+                  fontSize: _Chrome.tv ? 13.5 : 12.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -4025,8 +4026,8 @@ class _NoticeChip extends StatelessWidget {
             text,
             style: TextStyle(
               color: _Chrome.text,
-              fontSize: _Chrome.tv ? 15 : 13,
-              fontWeight: FontWeight.w700,
+              fontSize: _Chrome.tv ? 14 : 13,
+              fontWeight: _Chrome.tv ? FontWeight.w600 : FontWeight.w700,
             ),
           ),
         ),
@@ -4068,6 +4069,9 @@ class _TimelineState extends State<_Timeline> {
 
   @override
   Widget build(BuildContext context) {
+    final track = _Chrome.tv ? (_focused ? 6.0 : 4.0) : (_focused ? 7.0 : 5.0);
+    final knob =
+        _Chrome.tv ? (_focused ? 20.0 : 10.0) : (_focused ? 18.0 : 12.0);
     return Semantics(
       slider: true,
       label: 'Timeline',
@@ -4092,7 +4096,7 @@ class _TimelineState extends State<_Timeline> {
                   clipBehavior: Clip.none,
                   children: [
                     Container(
-                      height: _focused ? 7 : 5,
+                      height: track,
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: .16),
                         borderRadius: BorderRadius.circular(99),
@@ -4101,7 +4105,7 @@ class _TimelineState extends State<_Timeline> {
                     FractionallySizedBox(
                       widthFactor: widget.buffered,
                       child: Container(
-                        height: _focused ? 7 : 5,
+                        height: track,
                         decoration: BoxDecoration(
                           color: Colors.white.withValues(alpha: .30),
                           borderRadius: BorderRadius.circular(99),
@@ -4111,7 +4115,7 @@ class _TimelineState extends State<_Timeline> {
                     FractionallySizedBox(
                       widthFactor: widget.played,
                       child: Container(
-                        height: _focused ? 7 : 5,
+                        height: track,
                         decoration: BoxDecoration(
                           color: _Chrome.lime,
                           borderRadius: BorderRadius.circular(99),
@@ -4136,15 +4140,18 @@ class _TimelineState extends State<_Timeline> {
                                 color: _Chrome.tv
                                     ? TvColors.primary
                                     : Colors.white,
-                                borderRadius: BorderRadius.circular(9),
+                                borderRadius: BorderRadius.circular(
+                                    _Chrome.tv ? TvMetrics.controlRadius : 9),
                               ),
                               child: ExcludeSemantics(
                                 child: Text(
                                   widget.bubble!,
                                   style: TextStyle(
                                     color: _Chrome.onLime,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w800,
+                                    fontSize: _Chrome.tv ? 15 : 17,
+                                    fontWeight: _Chrome.tv
+                                        ? FontWeight.w600
+                                        : FontWeight.w800,
                                     fontFeatures: const [
                                       FontFeature.tabularFigures(),
                                     ],
@@ -4164,8 +4171,8 @@ class _TimelineState extends State<_Timeline> {
                       child: Align(
                         alignment: Alignment(widget.played * 2 - 1, 0),
                         child: Container(
-                          width: _focused ? (_Chrome.tv ? 24 : 18) : 12,
-                          height: _focused ? (_Chrome.tv ? 24 : 18) : 12,
+                          width: knob,
+                          height: knob,
                           decoration: BoxDecoration(
                             color: _focused && !_Chrome.tv
                                 ? ExoPlayerColors.lightLime
@@ -4224,7 +4231,9 @@ class _ExoButtonState extends State<_ExoButton> {
   @override
   Widget build(BuildContext context) {
     final tv = PlatformProfile.isAndroidTv;
-    final size = widget.prominent ? (tv ? 64.0 : 60.0) : (tv ? 50.0 : 46.0);
+    final size = widget.prominent
+        ? (tv ? 48.0 : 60.0)
+        : (tv ? TvMetrics.buttonHeight : 46.0);
     final radius = BorderRadius.circular(tv
         ? TvMetrics.controlRadius
         : widget.prominent
@@ -4235,7 +4244,7 @@ class _ExoButtonState extends State<_ExoButton> {
       button: true,
       label: widget.semanticLabel ?? widget.label,
       child: AnimatedScale(
-        scale: _focused && tv ? 1.06 : 1.0,
+        scale: _focused && tv ? TvMetrics.focusScale : 1.0,
         duration: const Duration(milliseconds: 120),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
@@ -4273,18 +4282,22 @@ class _ExoButtonState extends State<_ExoButton> {
                 height: size,
                 child: Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: widget.label == null ? 0 : (tv ? 18 : 14),
+                    horizontal: widget.label == null ? 0 : (tv ? 16 : 14),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       SizedBox(
-                        width: widget.label == null ? size - 2 : 24,
+                        width: widget.label == null
+                            ? size - 2
+                            : (tv ? TvMetrics.buttonIcon : 24),
                         child: Icon(
                           widget.icon,
                           color: foreground,
-                          size: widget.prominent ? 32 : 24,
+                          size: widget.prominent
+                              ? (tv ? 28 : 32)
+                              : (tv ? TvMetrics.buttonIcon : 24),
                         ),
                       ),
                       if (widget.label != null) ...[
@@ -4294,7 +4307,7 @@ class _ExoButtonState extends State<_ExoButton> {
                           style: TextStyle(
                             color: foreground,
                             fontSize: tv ? 15 : 13,
-                            fontWeight: tv ? FontWeight.w700 : FontWeight.w800,
+                            fontWeight: tv ? FontWeight.w600 : FontWeight.w800,
                           ),
                         ),
                       ],
@@ -4323,7 +4336,7 @@ class _PanelNote extends StatelessWidget {
           text,
           style: TextStyle(
             color: _Chrome.muted,
-            fontSize: _Chrome.tv ? 13.5 : 12.5,
+            fontSize: _Chrome.tv ? 13 : 12.5,
             height: 1.35,
           ),
         ),
@@ -4344,11 +4357,15 @@ class _PanelHeader extends StatelessWidget {
             color: _Chrome.tv ? TvColors.textDim : ExoPlayerColors.muted,
             fontSize: _Chrome.tv ? 13 : 11,
             letterSpacing: _Chrome.tv ? .8 : 1.1,
-            fontWeight: _Chrome.tv ? FontWeight.w700 : FontWeight.w800,
+            fontWeight: _Chrome.tv ? FontWeight.w600 : FontWeight.w800,
           ),
         ),
       );
 }
+
+/// The corners of a focused or selected menu row.
+BorderRadius get _panelRowRadius =>
+    BorderRadius.circular(_Chrome.tv ? TvMetrics.controlRadius : 12);
 
 class _PanelTile extends StatefulWidget {
   const _PanelTile({
@@ -4388,8 +4405,9 @@ class _PanelTileState extends State<_PanelTile> {
                 ? _Chrome.lime
                 : _Chrome.text)
             : _Chrome.muted;
+    final radius = _panelRowRadius;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: EdgeInsets.symmetric(vertical: _Chrome.tv ? 1 : 3),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 110),
         decoration: BoxDecoration(
@@ -4400,7 +4418,7 @@ class _PanelTileState extends State<_PanelTile> {
                   : widget.selected
                       ? _Chrome.card
                       : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: radius,
           border: Border.all(
             color: _focused && !tvFocus
                 ? _Chrome.lime
@@ -4414,7 +4432,7 @@ class _PanelTileState extends State<_PanelTile> {
             focusNode: widget.focusNode,
             canRequestFocus: widget.enabled,
             focusColor: Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: radius,
             onFocusChange: (value) => setState(() => _focused = value),
             onTap: widget.enabled ? widget.onPressed : null,
             child: Container(
@@ -4422,12 +4440,14 @@ class _PanelTileState extends State<_PanelTile> {
                 minHeight: _Chrome.tv ? TvMetrics.controlHeight : 0,
               ),
               padding: _Chrome.tv
-                  ? const EdgeInsets.symmetric(horizontal: 14, vertical: 9)
+                  ? const EdgeInsets.symmetric(horizontal: 11, vertical: 6)
                   : const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
               child: Row(
                 children: [
                   if (widget.icon != null) ...[
-                    Icon(widget.icon, color: color, size: _Chrome.tv ? 24 : 20),
+                    Icon(widget.icon,
+                        color: color,
+                        size: _Chrome.tv ? TvMetrics.controlIcon : 20),
                     const SizedBox(width: 12),
                   ],
                   Expanded(
@@ -4440,8 +4460,9 @@ class _PanelTileState extends State<_PanelTile> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: color,
-                            fontSize: _Chrome.tv ? 16.5 : 14,
-                            fontWeight: FontWeight.w700,
+                            fontSize: _Chrome.tv ? 14.5 : 14,
+                            fontWeight:
+                                _Chrome.tv ? FontWeight.w600 : FontWeight.w700,
                           ),
                         ),
                         if (widget.subtitle != null)
@@ -4453,7 +4474,7 @@ class _PanelTileState extends State<_PanelTile> {
                               color: tvFocus
                                   ? const Color(0xB8000000)
                                   : _Chrome.muted,
-                              fontSize: _Chrome.tv ? 13.5 : 12,
+                              fontSize: _Chrome.tv ? 13 : 12,
                             ),
                           ),
                       ],
@@ -4465,7 +4486,7 @@ class _PanelTileState extends State<_PanelTile> {
                       color: tvFocus
                           ? TvColors.onPrimary
                           : _Chrome.lime,
-                      size: _Chrome.tv ? 24 : 20,
+                      size: _Chrome.tv ? TvMetrics.controlIcon : 20,
                     ),
                 ],
               ),
@@ -4542,11 +4563,11 @@ class _AdjustTileState extends State<_AdjustTile> {
             borderRadius: BorderRadius.circular(10),
             onTap: onPressed,
             child: SizedBox(
-              width: _Chrome.tv ? 44 : 40,
-              height: _Chrome.tv ? 44 : 40,
+              width: _Chrome.tv ? 36 : 40,
+              height: _Chrome.tv ? 32 : 40,
               child: Icon(
                 icon,
-                size: _Chrome.tv ? 26 : 20,
+                size: _Chrome.tv ? TvMetrics.controlIcon : 20,
                 color: _tvFocus
                     ? TvColors.onPrimary
                     : _focused
@@ -4561,21 +4582,23 @@ class _AdjustTileState extends State<_AdjustTile> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: EdgeInsets.symmetric(vertical: _Chrome.tv ? 1 : 3),
       child: Focus(
         focusNode: widget.focusNode,
         onKeyEvent: _onKey,
         onFocusChange: (value) => setState(() => _focused = value),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 110),
-          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          padding: _Chrome.tv
+              ? const EdgeInsets.fromLTRB(11, 2, 2, 2)
+              : const EdgeInsets.fromLTRB(12, 4, 4, 4),
           decoration: BoxDecoration(
             color: _tvFocus
                 ? TvColors.primary
                 : _focused
                     ? _Chrome.lime.withValues(alpha: .14)
                     : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: _panelRowRadius,
             border: Border.all(
               color: _focused && !_tvFocus
                   ? _Chrome.lime
@@ -4599,8 +4622,9 @@ class _AdjustTileState extends State<_AdjustTile> {
                               : _focused
                                   ? _Chrome.lime
                                   : _Chrome.text,
-                          fontSize: _Chrome.tv ? 16.5 : 14,
-                          fontWeight: FontWeight.w700,
+                          fontSize: _Chrome.tv ? 14.5 : 14,
+                          fontWeight:
+                              _Chrome.tv ? FontWeight.w600 : FontWeight.w700,
                         ),
                       ),
                       if (widget.hint != null)
@@ -4634,7 +4658,7 @@ class _AdjustTileState extends State<_AdjustTile> {
                     ),
                   ),
                 SizedBox(
-                  width: _Chrome.tv ? 100 : 92,
+                  width: 92,
                   child: Text(
                     widget.value,
                     textAlign: TextAlign.center,
@@ -4644,9 +4668,9 @@ class _AdjustTileState extends State<_AdjustTile> {
                       color: _tvFocus
                           ? TvColors.onPrimary
                           : _Chrome.lime,
-                      fontSize: _Chrome.tv ? 16.5 : 14,
+                      fontSize: _Chrome.tv ? 14.5 : 14,
                       fontWeight:
-                          _Chrome.tv ? FontWeight.w700 : FontWeight.w800,
+                          _Chrome.tv ? FontWeight.w600 : FontWeight.w800,
                     ),
                   ),
                 ),
@@ -4662,10 +4686,14 @@ class _AdjustTileState extends State<_AdjustTile> {
 }
 
 enum _ExoTvButtonKind {
-  /// Play/Pause: the one strong control.
+  /// Play/Pause: the one strong control, on a dark surface.
   primary,
 
-  /// Skip back/forward and Back: a dark square, quiet until focused.
+  /// Back, alone in the upper corner: on a dark surface, because the picture
+  /// is bright there.
+  back,
+
+  /// Skip back/forward.
   transport,
 
   /// A labelled tool (Subtitles, Audio, speed, picture, next episode).
@@ -4675,8 +4703,9 @@ enum _ExoTvButtonKind {
   icon,
 }
 
-/// Android TV player button: a dark surface at rest that stays readable over a
-/// bright picture, solid lime with black content under focus.
+/// Android TV player button: solid lime with black content under focus. At
+/// rest only the icon and label, straight on the dark lower edge of the
+/// picture, so the film stays free of boxes.
 class _ExoTvButton extends StatefulWidget {
   const _ExoTvButton({
     required this.icon,
@@ -4711,14 +4740,17 @@ class _ExoTvButtonState extends State<_ExoTvButton> {
     final kind = widget.kind;
     final tool = kind == _ExoTvButtonKind.tool;
     final size = switch (kind) {
-      _ExoTvButtonKind.primary => 64.0,
+      _ExoTvButtonKind.primary => 48.0,
+      _ExoTvButtonKind.transport => TvMetrics.buttonHeight,
       _ => TvMetrics.controlHeight,
     };
+    final surface = kind == _ExoTvButtonKind.primary ||
+        kind == _ExoTvButtonKind.back;
     final fill = focused
         ? TvColors.primary
-        : tool
-            ? Colors.transparent
-            : TvColors.cardRaised.withValues(alpha: .86);
+        : surface
+            ? TvColors.cardRaised.withValues(alpha: .86)
+            : Colors.transparent;
     final foreground = focused ? TvColors.onPrimary : TvColors.text;
     final showLabel = widget.label != null && tool;
     // Icon buttons name themselves in a small label above while focused,
@@ -4729,9 +4761,9 @@ class _ExoTvButtonState extends State<_ExoTvButton> {
         ? TvMetrics.radius
         : TvMetrics.controlRadius);
     final iconSize = switch (kind) {
-      _ExoTvButtonKind.primary => 38.0,
-      _ExoTvButtonKind.transport => 30.0,
-      _ => 26.0,
+      _ExoTvButtonKind.primary => 28.0,
+      _ExoTvButtonKind.transport => 24.0,
+      _ => TvMetrics.buttonIcon,
     };
     final button = Semantics(
       button: true,
@@ -4741,7 +4773,11 @@ class _ExoTvButtonState extends State<_ExoTvButton> {
         duration: const Duration(milliseconds: 120),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          decoration: BoxDecoration(color: fill, borderRadius: radius),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: radius,
+            boxShadow: focused ? tvLift : null,
+          ),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
@@ -4761,23 +4797,19 @@ class _ExoTvButtonState extends State<_ExoTvButton> {
                 width: tool ? null : size,
                 child: Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: showLabel ? 10 : 0,
+                    horizontal: showLabel ? 12 : 0,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(widget.icon, color: foreground, size: iconSize),
+                      TvIcon(widget.icon, color: foreground, size: iconSize),
                       if (showLabel) ...[
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 7),
                         Text(
                           widget.label!,
                           maxLines: 1,
-                          style: TextStyle(
-                            color: foreground,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: TvText.control.copyWith(color: foreground),
                         ),
                       ],
                     ],
@@ -4796,7 +4828,7 @@ class _ExoTvButtonState extends State<_ExoTvButton> {
       children: [
         button,
         Positioned(
-          bottom: size + 10,
+          bottom: size + 8,
           right: 0,
           child: IgnorePointer(
             child: AnimatedOpacity(
@@ -4804,10 +4836,11 @@ class _ExoTvButtonState extends State<_ExoTvButton> {
               duration: const Duration(milliseconds: 120),
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: TvColors.cardRaised,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius:
+                      BorderRadius.circular(TvMetrics.controlRadius),
                 ),
                 child: Text(
                   widget.label!,
@@ -4815,8 +4848,8 @@ class _ExoTvButtonState extends State<_ExoTvButton> {
                   softWrap: false,
                   style: const TextStyle(
                     color: TvColors.text,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -4868,19 +4901,19 @@ class _TvBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
         decoration: BoxDecoration(
-          color: const Color(0xD92A2A2A),
+          color: const Color(0xB32A2A2A),
           borderRadius: BorderRadius.circular(TvMetrics.badgeRadius),
         ),
         child: Text(
           text,
           maxLines: 1,
           style: const TextStyle(
-            color: TvColors.text,
+            color: Color(0xFFE2E2E2),
             fontSize: 13,
-            height: 1.25,
-            fontWeight: FontWeight.w700,
+            height: 1.3,
+            fontWeight: FontWeight.w600,
             letterSpacing: .2,
           ),
         ),
@@ -4909,9 +4942,9 @@ class _TvClock extends StatelessWidget {
           time(now),
           style: const TextStyle(
             color: TvColors.text,
-            fontSize: 22,
+            fontSize: 18,
             height: 1.2,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
             fontFeatures: [FontFeature.tabularFigures()],
           ),
         ),
@@ -4920,8 +4953,8 @@ class _TvClock extends StatelessWidget {
             'Ends at ${time(now.add(remaining!))}',
             style: const TextStyle(
               color: Color(0xFFCCCCCC),
-              fontSize: 14,
-              height: 1.35,
+              fontSize: 13,
+              height: 1.4,
               fontWeight: FontWeight.w500,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
@@ -4960,7 +4993,7 @@ class _TvPromptState extends State<_TvPrompt> {
   @override
   Widget build(BuildContext context) {
     final foreground = _focused ? TvColors.onPrimary : TvColors.text;
-    final radius = BorderRadius.circular(TvMetrics.radius);
+    final radius = BorderRadius.circular(TvMetrics.controlRadius);
     return Semantics(
       button: true,
       label: widget.label,
@@ -4980,7 +5013,7 @@ class _TvPromptState extends State<_TvPrompt> {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    height: 4,
+                    height: 3,
                     child: ColoredBox(
                       color: foreground.withValues(alpha: .2),
                       child: Align(
@@ -5007,12 +5040,13 @@ class _TvPromptState extends State<_TvPrompt> {
                     onFocusChange: (value) => setState(() => _focused = value),
                     onTap: widget.onPressed,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 12, 24, 12),
+                      padding: const EdgeInsets.fromLTRB(14, 9, 18, 9),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(widget.icon, color: foreground, size: 26),
-                          const SizedBox(width: 12),
+                          Icon(widget.icon,
+                              color: foreground, size: TvMetrics.buttonIcon),
+                          const SizedBox(width: 10),
                           ExcludeSemantics(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -5020,11 +5054,8 @@ class _TvPromptState extends State<_TvPrompt> {
                               children: [
                                 Text(
                                   widget.label,
-                                  style: TextStyle(
-                                    color: foreground,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                  style: TvText.button
+                                      .copyWith(color: foreground),
                                 ),
                                 if (widget.detail != null)
                                   ConstrainedBox(
@@ -5038,7 +5069,7 @@ class _TvPromptState extends State<_TvPrompt> {
                                         color: _focused
                                             ? const Color(0xB8000000)
                                             : TvColors.textMuted,
-                                        fontSize: 13.5,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
@@ -5145,9 +5176,9 @@ class _TvBufferingIndicator extends StatelessWidget {
     if (status.phase == ExoBufferPhase.brief) {
       content = Container(
         key: const ValueKey('exo-tv-buffering-ring'),
-        width: 52,
-        height: 52,
-        padding: const EdgeInsets.all(14),
+        width: 44,
+        height: 44,
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: Colors.black.withValues(alpha: .45),
           shape: BoxShape.circle,
@@ -5158,7 +5189,7 @@ class _TvBufferingIndicator extends StatelessWidget {
       content = Container(
         key: const ValueKey('exo-tv-buffering-pill'),
         constraints: const BoxConstraints(maxWidth: 460),
-        padding: const EdgeInsets.fromLTRB(16, 11, 22, 11),
+        padding: const EdgeInsets.fromLTRB(14, 9, 18, 9),
         decoration: BoxDecoration(
           color: TvColors.surface.withValues(alpha: .88),
           borderRadius: BorderRadius.circular(TvMetrics.radius),
@@ -5177,8 +5208,8 @@ class _TvBufferingIndicator extends StatelessWidget {
                     status.title ?? '',
                     style: const TextStyle(
                       color: TvColors.text,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   if (status.detail != null) ...[
@@ -5189,7 +5220,7 @@ class _TvBufferingIndicator extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: TvColors.textMuted,
-                        fontSize: 13.5,
+                        fontSize: 13,
                         height: 1.3,
                         fontWeight: FontWeight.w500,
                       ),
