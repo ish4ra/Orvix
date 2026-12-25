@@ -15,6 +15,7 @@ class FullTranslationProgress {
     this.problem,
     this.isStopped = false,
     this.foundNoSubtitle = false,
+    this.endsEarly = false,
   });
 
   /// The English subtitle is still being looked for or read. What is there
@@ -45,6 +46,10 @@ class FullTranslationProgress {
   /// No English subtitle was found for the title.
   final bool foundNoSubtitle;
 
+  /// Only a part of the English subtitle could be read, and no source is left
+  /// that could bring the rest.
+  final bool endsEarly;
+
   /// Whole percent, 100 only once every line is there.
   int get percent => total == 0 ? 0 : translated * 100 ~/ total;
 
@@ -55,6 +60,7 @@ class FullTranslationProgress {
       return switch (problem) {
         ErrorClass.dailyQuota => 'Daily translation limit reached',
         ErrorClass.auth => 'Translation needs a sign-in or key',
+        null when endsEarly => 'Only a part of the subtitle could be read',
         _ => 'Translation stopped',
       };
     }
@@ -85,6 +91,7 @@ class FullTranslationProgress {
         ErrorClass.config => managed
             ? '$ready Add your own AI key in Settings.'
             : '$ready Check the AI provider in Settings.',
+        null when endsEarly => '$ready You can start with them.',
         _ => '$ready Something unexpected happened.',
       };
     }
@@ -122,11 +129,22 @@ class FullTranslationProgress {
       other.providerKind == providerKind &&
       other.problem == problem &&
       other.isStopped == isStopped &&
-      other.foundNoSubtitle == foundNoSubtitle;
+      other.foundNoSubtitle == foundNoSubtitle &&
+      other.endsEarly == endsEarly;
 
   @override
-  int get hashCode => Object.hash(isReading, isDone, translated, total,
-      readShare, provider, providerKind, problem, isStopped, foundNoSubtitle);
+  int get hashCode => Object.hash(
+      isReading,
+      isDone,
+      translated,
+      total,
+      readShare,
+      provider,
+      providerKind,
+      problem,
+      isStopped,
+      foundNoSubtitle,
+      endsEarly);
 
   @override
   String toString() => 'FullTranslationProgress($translated/$total'

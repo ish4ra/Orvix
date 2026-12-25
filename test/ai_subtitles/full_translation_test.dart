@@ -15,7 +15,9 @@ import 'package:orvix/ai_subtitles/acquire/sources/transcript_source.dart';
 import 'package:orvix/ai_subtitles/ai_subtitle_controller.dart';
 import 'package:orvix/ai_subtitles/core/normalized_cue.dart';
 import 'package:orvix/ai_subtitles/core/source_identity.dart';
+import 'package:orvix/ai_subtitles/core/subtitle_timeline.dart';
 import 'package:orvix/ai_subtitles/render/full_translation_hold.dart';
+import 'package:orvix/ai_subtitles/schedule/full_translation.dart';
 import 'package:orvix/ai_subtitles/schedule/session_state.dart';
 import 'package:orvix/ai_subtitles/translate/provider_registry.dart';
 import 'package:orvix/ai_subtitles/translate/validation/error_taxonomy.dart';
@@ -109,7 +111,11 @@ class _Evening {
   int get linesSent =>
       translator.calls.fold(0, (sum, call) => sum + call.ids.length);
 
-  Future<void> begin({bool wholeTitleFirst = true}) async {
+  Future<void> begin({
+    bool wholeTitleFirst = true,
+    bool waitsForEmbedded = true,
+    Duration? mediaDuration = _length,
+  }) async {
     await controller.startSession(
       mediaIdentity: 'tt0000042',
       wholeTitleFirst: wholeTitleFirst,
@@ -117,12 +123,18 @@ class _Evening {
         mediaUrl: 'https://cdn.example.invalid/film.mkv',
         title: 'Film',
         releaseName: 'Film.2160p.mkv',
-        mediaDuration: _length,
+        mediaDuration: mediaDuration,
       ),
     );
     hold = FullTranslationHold(controller);
     addTearDown(hold.dispose);
     unawaited(hold.released.then((how) => release = how));
+    // The store is looked at first, however long the disk takes for it.
+    for (var i = 0; i < 500 && !embedded.opened && release == null; i++) {
+      if (controller.fullTranslation.total > 0) break;
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      if (!waitsForEmbedded) break;
+    }
     await settle();
   }
 
@@ -161,7 +173,7 @@ class _Evening {
   }
 
   /// The first [count] lines were read out of the video.
-  void read(int count, {bool isComing = true}) {
+  void read(int count, {bool isComing = true, bool knowsLength = true}) {
     final all = film ?? _film;
     final isFinal = count >= all.length;
     embedded.emit(CueChunk(
@@ -172,7 +184,7 @@ class _Evening {
       coveredTo: isFinal ? _length : all[count - 1].end,
       isFinal: isFinal,
       wholeTrackIsComing: isComing,
-      mediaDuration: _length,
+      mediaDuration: knowsLength ? _length : null,
     ));
   }
 
@@ -183,6 +195,18 @@ class _Evening {
     final showing = controller.displayAt(at);
     return showing.isNotEmpty && showing.every((cue) => cue.isTranslated);
   }
+}
+
+/// Finished with everything but the saving.
+class _SlowToSave extends AiSubtitleController {
+  final Completer<void> saved = Completer<void>();
+
+  @override
+  FullTranslationProgress get fullTranslation => const FullTranslationProgress(
+      isReading: false, isDone: true, translated: 1, total: 1);
+
+  @override
+  Future<void> flushTranslations() => saved.future;
 }
 
 void main() {
@@ -494,7 +518,7 @@ void main() {
           ),
         ],
       );
-      await e.begin();
+      await e.begin(waitsForEmbedded: false);
       await e.passUntilReleased();
       expect(e.release, FullTranslationRelease.ready,
           reason: 'the film never played, so its position never moved');
@@ -525,6 +549,93 @@ void main() {
       expect(e.requests, requests);
       expect(e.isSinhalaAt(_film[40].start), isTrue);
     });
+  });
+
+  for (final (what, endOfTrack) in <(String, void Function(_Evening))>[
+    ('breaks off', (e) => unawaited(e.embedded.finish())),
+    ('has no known length', (e) {}),
+  ]) {
+    test('a subtitle that $what: what there is gets translated, and it says so',
+        () async {
+      final e = _Evening();
+      final knowsLength = what == 'breaks off';
+      await e.begin(mediaDuration: knowsLength ? _length : null);
+      e.read(130, knowsLength: knowsLength);
+      await e.settle();
+      endOfTrack(e);
+      await e.pass(const Duration(seconds: 40), done: () => e.addon.opened);
+      expect(e.addon.opened, isTrue, reason: 'others are asked for the rest');
+      e.addon
+          .emit(const SourceFailed('addon', reason: 'nothing', notFound: true));
+      await e.addon.finish();
+      await e.pass(const Duration(minutes: 3),
+          done: () => e.hold.progress.isStopped);
+      final progress = e.hold.progress;
+      expect(progress.isStopped, isTrue);
+      expect(progress.headline, 'Only a part of the subtitle could be read');
+      expect(progress.detail, startsWith('130 of 130 lines are ready.'));
+      expect(e.release, isNull);
+      e.hold.playNow();
+      await e.settle();
+      expect(e.release, FullTranslationRelease.early);
+      expect(e.isSinhalaAt(_film[129].start), isTrue);
+    });
+  }
+
+  test('coming back while the last lines are saved does not cut that short',
+      () async {
+    final e = _SlowToSave();
+    addTearDown(e.dispose);
+    final hold = FullTranslationHold(e);
+    addTearDown(hold.dispose);
+    FullTranslationRelease? release;
+    unawaited(hold.released.then((how) => release = how));
+    await pumpEventQueue();
+    hold.didChangeAppLifecycleState(AppLifecycleState.paused);
+    hold.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await pumpEventQueue();
+    expect(release, isNull);
+    e.saved.complete();
+    await pumpEventQueue();
+    expect(release, FullTranslationRelease.ready);
+  });
+
+  test('a refused line that comes twice in a better subtitle is not new work',
+      () async {
+    final film = dialogueCues(60, spacing: const Duration(seconds: 6));
+    final e = _Evening(film: film);
+    await e.begin();
+    e.readAll();
+    await e.passUntilReleased();
+    final scheduler = e.controller.scheduler!;
+    SubtitleTimeline twice(NormalizedCue cue) => SubtitleTimeline([
+          ...film,
+          cue.copyWith(
+              start: const Duration(hours: 1),
+              end: const Duration(hours: 1, seconds: 2)),
+        ]);
+    expect(scheduler.hasLinesOf(SubtitleTimeline(film)), isTrue);
+    expect(scheduler.hasLinesOf(twice(film.first)), isTrue,
+        reason: 'its translation is known');
+
+    final refusing = _Evening(
+      film: film,
+      instead: (call, _) {
+        for (final item in call.request.items) {
+          if (item.english != film.first.text) call.item(item.id);
+        }
+        call.close();
+        return true;
+      },
+    );
+    await refusing.begin();
+    refusing.readAll();
+    await refusing.passUntilReleased();
+    final other = refusing.controller.scheduler!;
+    expect(other.isWholeTitleDone, isTrue);
+    expect(other.translatedCueCount, film.length - 1);
+    expect(other.hasLinesOf(SubtitleTimeline(film)), isTrue);
+    expect(other.hasLinesOf(twice(film.first)), isFalse);
   });
 
   test('the film does not start behind another app', () async {

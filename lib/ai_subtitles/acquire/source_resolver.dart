@@ -280,7 +280,16 @@ class SourceResolver {
   }
 
   /// Every line of the video's own track is on its way and will be here soon.
-  bool get isEmbeddedTrackComing => _embeddedIsComing || _embeddedFinal;
+  bool get isEmbeddedTrackComing =>
+      _embeddedFinal || _embeddedIsComing && _embeddedDuration != null;
+
+  /// Whether the rest of an incomplete [current] can still be expected: a
+  /// source is at work, or about to start. Without the length of the title its
+  /// own track never counts as complete.
+  bool get isRestComing =>
+      isSearchingElsewhere ||
+      _running.isNotEmpty &&
+          !((_current?.isProgressive ?? false) && _embeddedDuration == null);
 
   /// How long the title is, once its own track was opened.
   Duration? get embeddedDuration => _embeddedDuration;
@@ -491,7 +500,9 @@ class SourceResolver {
       SourceFailed(:final reason) => reason,
     };
     if (source.id == config.leadSourceId) {
-      if (update is CueChunk && update.wholeTrackIsComing) {
+      if (update is CueChunk &&
+          update.wholeTrackIsComing &&
+          update.mediaDuration != null) {
         // It delivers. If it stops doing so, it says so.
         _leadTimer?.call();
         _leadTimer = null;

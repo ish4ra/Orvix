@@ -55,6 +55,7 @@ class FullTranslationHold extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _stallTimer;
   bool _isVisible = false;
   bool _isSaving = false;
+  bool _isSaved = false;
   bool _isSlow = false;
   bool _isDisposed = false;
 
@@ -97,6 +98,7 @@ class FullTranslationHold extends ChangeNotifier with WidgetsBindingObserver {
     if (_isSaving) return;
     _isSaving = true;
     await controller.flushTranslations();
+    _isSaved = true;
     _startWhenSeen();
   }
 
@@ -111,7 +113,7 @@ class FullTranslationHold extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (controller.fullTranslation.isDone && _isSaving) _startWhenSeen();
+    if (_isSaved) _startWhenSeen();
   }
 
   void _watchForStall() {

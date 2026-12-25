@@ -106,7 +106,12 @@ class ExoNativeBridgeContractTest(unittest.TestCase):
 
     def test_screen_stays_awake_while_dart_asks_for_it(self):
         # A film that waits for its subtitle has no player yet.
-        self.assertIn('"holdScreenOn"', KOTLIN)
+        handler = KOTLIN.index('if (call.method == "holdScreenOn") {')
+        self.assertLess(handler, KOTLIN.index('val id = number(call, "id")'))
+        self.assertRegex(
+            KOTLIN[handler:handler + 250],
+            r'screenOnRequested = call\.argument<Boolean>\("on"\) == true\s+updateKeepScreenOn\(\)',
+        )
         self.assertIn(
             "val playing = screenOnRequested || sessions.values.any { it.isPlayingNow() }",
             KOTLIN,

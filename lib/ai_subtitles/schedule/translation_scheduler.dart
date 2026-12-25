@@ -429,6 +429,9 @@ class TranslationScheduler {
 
   /// The video waits for the translation, so no line is due yet.
   bool _preparing;
+
+  /// See [setRestIsComing].
+  bool _restIsComing = true;
   bool _disposed = false;
   bool _firstCueMarked = false;
   bool _awaitingSeekRecovery = false;
@@ -500,24 +503,43 @@ class TranslationScheduler {
 
   /// The whole transcript is known and nothing of it is left to translate.
   /// Lines that failed for good count as finished: they stay in English.
-  bool get isWholeTitleDone =>
-      timeline.isComplete &&
+  bool get isWholeTitleDone => timeline.isComplete && isKnownPartDone;
+
+  /// Nothing of what is known so far is left to translate.
+  bool get isKnownPartDone =>
       _lines.every((line) => line.isDone || line.cue.isEmpty);
+
+  /// Whether the rest of an incomplete transcript can still be expected. If
+  /// not, the last few lines do not wait for more to share a request with.
+  void setRestIsComing(bool isComing) {
+    if (_restIsComing == isComing) return;
+    _restIsComing = isComing;
+    if (!isComing) _pump();
+  }
 
   /// Whether [other] has only lines of this session, so that going on with
   /// it (for its timing) needs no further request.
   bool hasLinesOf(SubtitleTimeline other) {
-    final mine = <String>{for (final line in _lines) line.cue.textKey};
-    return other.cues.every((cue) =>
-        cue.isEmpty ||
-        _known.containsKey(cue.textKey) ||
-        mine.contains(cue.textKey));
+    // A line without a translation can be moved, but not doubled.
+    final mine = <String, int>{};
+    for (final line in _lines) {
+      mine.update(line.cue.textKey, (count) => count + 1, ifAbsent: () => 1);
+    }
+    for (final cue in other.cues) {
+      final key = cue.textKey;
+      if (cue.isEmpty || _known.containsKey(key)) continue;
+      final left = mine[key] ?? 0;
+      if (left == 0) return false;
+      mine[key] = left - 1;
+    }
+    return true;
   }
 
   /// The video starts now: from here on the lines have deadlines.
   void endPreparation() {
     if (!_preparing) return;
     _preparing = false;
+    _restIsComing = true;
     _pump();
   }
 
@@ -1131,6 +1153,7 @@ class TranslationScheduler {
   /// gives the model less to go by.
   bool _canWait(List<_Line> picked, int size) =>
       !timeline.isComplete &&
+      _restIsComing &&
       picked.length <
           (_hasNoDeadline(picked.first)
               ? size

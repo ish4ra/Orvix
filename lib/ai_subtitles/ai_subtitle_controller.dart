@@ -216,6 +216,9 @@ class AiSubtitleController extends ChangeNotifier {
   /// No transcript is to be had but the video's own track, and all of it is
   /// needed before the video starts.
   bool _readWholeTrack = false;
+
+  /// No source is left that could bring the rest of the transcript.
+  bool _restIsMissing = false;
   TranscriptResolved? _held;
   Duration? _heldSince;
   late final Duration Function() _now = _monotonicNow ?? _stopwatch();
@@ -334,8 +337,9 @@ class AiSubtitleController extends ChangeNotifier {
       );
     }
     final timeline = scheduler.timeline;
+    final endsEarly = _restIsMissing && !timeline.isComplete;
     return FullTranslationProgress(
-      isReading: !timeline.isComplete,
+      isReading: !timeline.isComplete && !endsEarly,
       isDone: scheduler.isWholeTitleDone,
       translated: scheduler.translatedCueCount,
       total: scheduler.spokenCueCount,
@@ -345,8 +349,9 @@ class AiSubtitleController extends ChangeNotifier {
       problem: reason,
       isStopped: switch (reason) {
         ErrorClass.auth || ErrorClass.dailyQuota || ErrorClass.config => true,
-        _ => false,
+        _ => endsEarly && scheduler.isKnownPartDone,
       },
+      endsEarly: endsEarly,
     );
   }
 
@@ -426,6 +431,7 @@ class AiSubtitleController extends ChangeNotifier {
     // At once: the player looks at [isPreparing] right after this call.
     _wholeTitle = wholeTitleFirst;
     _preparing = wholeTitleFirst;
+    _restIsMissing = false;
     await _stopAcquisition();
     await _stopScheduler();
     if (_disposed || gen != _sessionGen) return;
@@ -578,6 +584,20 @@ class AiSubtitleController extends ChangeNotifier {
     }
     if (held.isProgressive) _readWholeTrack = true;
     _releaseHeld();
+  }
+
+  /// Looks whether the rest of the transcript is still on its way. Returns
+  /// whether that has changed.
+  bool _lookForRest() {
+    final scheduler = _scheduler;
+    if (!_preparing || scheduler == null) return false;
+    final isMissing = _held == null &&
+        !scheduler.timeline.isComplete &&
+        !(_sourceResolver?.isRestComing ?? true);
+    scheduler.setRestIsComing(!isMissing);
+    if (_restIsMissing == isMissing) return false;
+    _restIsMissing = isMissing;
+    return true;
   }
 
   void _releaseHeld() {
@@ -936,7 +956,11 @@ class AiSubtitleController extends ChangeNotifier {
       _heartbeat = null;
       if (_disposed) return;
       _decideHeld();
-      if (_look(_clock?.playing ?? false ? _beat : Duration.zero)) _changed();
+      final restChanged = _lookForRest();
+      if (_look(_clock?.playing ?? false ? _beat : Duration.zero) ||
+          restChanged) {
+        _changed();
+      }
       _scheduleHeartbeat();
     });
   }
